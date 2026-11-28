@@ -314,6 +314,22 @@ void ApexLegends::EmitStaticProp(entity_t &e) {
                 worldBounds.maxs.z() = std::max(worldBounds.maxs.z(), world.z());
             }
 
+            // The prop's triangles block baked light, unless the entity opts out
+            // with "disableshadows" (the Source key).
+            if (!e.intForKey("disableshadows")) {
+                const auto toWorld = [&](const Vector3 &p) {
+                    const Vector3 local = p * scale;
+                    return Vector3(m[0][0] * local.x() + m[1][0] * local.y() + m[2][0] * local.z() + origin.x(),
+                                   m[0][1] * local.x() + m[1][1] * local.y() + m[2][1] * local.z() + origin.y(),
+                                   m[0][2] * local.x() + m[1][2] * local.y() + m[2][2] * local.z() + origin.z());
+                };
+                for (const AssMeshWalker* mesh : meshes) {
+                    mesh->forEachFace([&](const Vector3 (&xyz)[3], const Vector2 (&)[3]) {
+                        ApexLegends::AddBakeOccluderTriangle(toWorld(xyz[0]), toWorld(xyz[1]), toWorld(xyz[2]));
+                    });
+                }
+            }
+
             uint32_t propIndex = static_cast<uint32_t>(ApexLegends::Bsp::gameLumpProps.size() - 1);
             if (prop.solid != 0) ApexLegends::AddCollisionStaticProp(propIndex, worldBounds);
             ApexLegends::Bsp::staticPropShadowBounds.emplace_back(propIndex, worldBounds);

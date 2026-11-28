@@ -1865,8 +1865,30 @@ namespace {
 std::unique_ptr<Respawn::Bake::Occluders> g_occluders;
 // Every visible or sky brush: what seals the playable space (probe placement).
 std::unique_ptr<Respawn::Bake::Occluders> g_sealers;
+// Thin closed prisms around static prop triangles (as Titanfall 2 shadows
+// recovered meshes), added to the light occluders but not to the sealers.
+std::vector<Respawn::Bake::Brush> g_propPrisms;
 
 Respawn::Bake::V3 ToV3(const Vector3 &v) { return {v.x(), v.y(), v.z()}; }
+}
+
+void ApexLegends::AddBakeOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c) {
+    using Respawn::Bake::V3;
+    const V3 p[3] = {ToV3(a), ToV3(b), ToV3(c)};
+    const V3 cross = Respawn::Bake::cross(p[1] - p[0], p[2] - p[0]);
+    if (Respawn::Bake::length(cross) < 1e-8) return;
+    const V3 n = Respawn::Bake::normalize(cross);
+    constexpr double thickness = 0.025;
+    Respawn::Bake::Brush prism;
+    prism.mins = Respawn::Bake::vmin(p[0], Respawn::Bake::vmin(p[1], p[2])) - V3{thickness, thickness, thickness};
+    prism.maxs = Respawn::Bake::vmax(p[0], Respawn::Bake::vmax(p[1], p[2])) + V3{thickness, thickness, thickness};
+    const double d = Respawn::Bake::dot(n, p[0]);
+    prism.planes = {{n.x, n.y, n.z, d + thickness}, {-n.x, -n.y, -n.z, -d + thickness}};
+    for (int k = 0; k < 3; ++k) {
+        const V3 edge = Respawn::Bake::normalize(Respawn::Bake::cross(p[(k + 1) % 3] - p[k], n));
+        prism.planes.push_back({edge.x, edge.y, edge.z, Respawn::Bake::dot(edge, p[k])});
+    }
+    g_propPrisms.push_back(std::move(prism));
 }
 
 void ApexLegends::BuildLightOccluders(const entity_t &world) {
@@ -1891,7 +1913,8 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
         sealers.push_back(out);
         if (!sky && !translucent) brushes.push_back(std::move(out));
     }
-    Sys_Printf("  %zu occluder brushes for lighting\n", brushes.size());
+    Sys_Printf("  %zu occluder brushes and %zu prop triangles for lighting\n", brushes.size(), g_propPrisms.size());
+    brushes.insert(brushes.end(), g_propPrisms.begin(), g_propPrisms.end());
     g_occluders = std::make_unique<Respawn::Bake::Occluders>(std::move(brushes));
     g_sealers = std::make_unique<Respawn::Bake::Occluders>(std::move(sealers));
     HIPRTTrace::SetCpuFallback([](const Vector3 &origin, const Vector3 &dir, float maxDist,
@@ -1994,7 +2017,15 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
     for (const WorldLight_t &light : ApexLegends::Bsp::worldLights) {
         if ((light.type == emit_point || light.type == emit_spotlight) && BakeLocalLight(light)) statics.push_back(&light);
     }
-    constexpr int kSkyRays = 32;
+    // Sky rays per texel and the filter radius (texels, 0 = off) that smooths
+    // sky visibility within each chart, as the Titanfall baker does. Each
+    // texel rotates the ray spiral by a hash, so neighbours sample different
+    // directions: a fixed spiral turns occluder edges into jagged bands.
+    int kSkyRays = 32, kSkyFilter = 1;
+    entities[0].read_keyvalue(kSkyRays, "_skysamples");
+    entities[0].read_keyvalue(kSkyFilter, "_skyfilter");
+    kSkyRays = std::clamp(kSkyRays, 1, 256);
+    kSkyFilter = std::clamp(kSkyFilter, 0, 8);
     constexpr double kAmbientScale = 0.04;  // TF2 baker default, calibrated on retail SKY A
     constexpr float kFar = 65536.0f, kRayOffset = 0.5f;
 
@@ -2011,8 +2042,17 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
         const Vector3 n = surf.plane.normal();
         Vector3 t, b;
         ComputeSurfaceBasis(surf.plane, t, b);
-        for (int y = 0; y < surf.rect.height; y++) {
-            for (int x = 0; x < surf.rect.width; x++) {
+        const int width = surf.rect.width, height = surf.rect.height;
+        const std::size_t count = (std::size_t)width * height;
+        std::vector<Vector3> starts(count);
+        std::vector<uint8_t> usable(count, 0);
+        std::vector<float> fractions(count, 0.0f);
+        std::vector<Vector3> bents(count, n);
+
+        // Pass 1: ray start per texel and its sky visibility.
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                const std::size_t i = (size_t)y * width + x;
                 // Start just off the surface; nudge within the texel when the
                 // centre is buried in a touching brush.
                 Vector3 start = ComputeTexelWorldPos(surf, (float)x, (float)y) + n * kRayOffset;
@@ -2026,17 +2066,65 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                     }
                     if (!freed) { buried++; continue; }  // dilation fills it from neighbours
                 }
+                starts[i] = start;
+                usable[i] = 1;
 
-                // Sky: cosine-weighted hemisphere, fixed spiral.
+                // Sky: cosine-weighted hemisphere, golden-angle spiral rotated per texel.
+                const uint32_t seed = Respawn::Bake::detail::hash(uint32_t(i * 2654435761u + s * 40503u));
+                const float rotate = (seed & 0xffff) / 65536.0f;
                 int open = 0;
                 Vector3 bent(0, 0, 0);
                 for (int k = 0; k < kSkyRays; k++) {
-                    const float z = std::sqrt((k + 0.5f) / kSkyRays), r = std::sqrt(1.0f - z * z), a = k * 2.39996323f;
+                    const float u = (k + 0.5f) / kSkyRays;
+                    const float a = 6.28318531f * std::fmod(k * 0.618033989f + rotate, 1.0f);
+                    const float r = std::sqrt(u), z = std::sqrt(1.0f - u);
                     const Vector3 dir = t * (r * std::cos(a)) + b * (r * std::sin(a)) + n * z;
                     if (!OccludersBlocked(start, start + dir * kFar)) { open++; bent = bent + dir; }
                 }
-                const float fraction = open / float(kSkyRays);
-                const Vector3 skyVector = open ? vector3_normalised(bent) * std::cbrt(fraction) : Vector3(0, 0, 0);
+                fractions[i] = open / float(kSkyRays);
+                bents[i] = open ? vector3_normalised(bent) : n;
+            }
+        }
+        // Tent filter over unburied texels of this (planar) chart.
+        if (kSkyFilter > 0) {
+            std::vector<float> fOut(fractions);
+            std::vector<Vector3> bOut(bents);
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    const std::size_t i = (size_t)y * width + x;
+                    if (!usable[i]) continue;
+                    float sum = 0.0f, total = 0.0f;
+                    Vector3 dir(0, 0, 0);
+                    for (int dy = -kSkyFilter; dy <= kSkyFilter; dy++) {
+                        const int yy = y + dy;
+                        if (yy < 0 || yy >= height) continue;
+                        for (int dx = -kSkyFilter; dx <= kSkyFilter; dx++) {
+                            const int xx = x + dx;
+                            if (xx < 0 || xx >= width) continue;
+                            const std::size_t j = (size_t)yy * width + xx;
+                            if (!usable[j]) continue;
+                            const float w = float(kSkyFilter + 1 - std::abs(dx)) * float(kSkyFilter + 1 - std::abs(dy));
+                            sum += fractions[j] * w;
+                            dir = dir + bents[j] * w;
+                            total += w;
+                        }
+                    }
+                    fOut[i] = sum / total;
+                    bOut[i] = vector3_length(dir) > 1e-6f ? vector3_normalised(dir) : n;
+                }
+            }
+            fractions.swap(fOut);
+            bents.swap(bOut);
+        }
+
+        // Pass 2: sun, local lights and encoding.
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                const std::size_t i = (size_t)y * width + x;
+                if (!usable[i]) continue;
+                const Vector3 start = starts[i];
+                const float fraction = fractions[i];
+                const Vector3 skyVector = fraction > 0.0f ? bents[i] * std::cbrt(fraction) : Vector3(0, 0, 0);
                 const std::size_t environment = ApexLegends::LightEnvironmentAt(start);
                 const WorldLight_t *sun = suns[environment < suns.size() ? environment : 0];
                 const WorldLight_t *ambient = ambients[environment < ambients.size() ? environment : 0];

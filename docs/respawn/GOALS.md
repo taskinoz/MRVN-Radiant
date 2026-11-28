@@ -124,6 +124,9 @@ because a retail-complete map needs AI and titan navigation.
   bounce and chart filtering. Apex has no bounce. In Apex, props and patches
   don't occlude baked light, and the 32-ray sky term leaves jagged bands on some
   walls.
+  - 29 November 2026 (APEX-19): Apex props now occlude baked light, and the
+    sky term is rotated per texel and filtered, which fixes the bands.
+    Patches and bounce remain open.
 - [x] **ALL-13 Heap address in the Apex sky-ambient light** `[wrong]`: in some
   Apex builds the `emit_skyambient` world light's `normal.x/.y` (lump 0x36,
   +0x18) holds a 64-bit heap address that changes run to run, where it should
@@ -632,6 +635,29 @@ shadows and trigger touch also work.
   - **Not covered:** more than two environments in game. Apex S3 has no
     in-map menu stage, so "menu isolation" means volume isolation here.
 - [ ] **APEX-19 Lightmap quality** `[missing]`: see ALL-11.
+  - Progress 29 November 2026
+    (`.local/respawn/apex-bake-20261128/`, `build_bake.py`, `lmdump.py`):
+    - **Static props block baked light.** `prop_static` triangles from the
+      editor copy become thin prisms in the light occluders, the same way
+      Titanfall 2 handles recovered meshes. They are not added to the probe
+      sealers. `disableshadows 1` opts a prop out.
+    - **Sky term.** Each texel rotates the golden-angle spiral by a hash, as
+      the shared baker does. Then a tent filter (radius 1) smooths sky
+      visibility and the bent direction within the chart, skipping buried
+      texels. Worldspawn `_skysamples` (default 32, 1–256) and `_skyfilter`
+      (default 1, 0–8) override these.
+      - Before, every texel used the same 32 directions, so occluder edges
+        turned into faceted bands. Compare `before/lm_p0_sky.png` and
+        `after/lm_p0_sky.png`.
+    - **Regression:** all 75 results pass.
+    - **In game** (R5Reloaded, `apex-bake-contact.png`): the barrels now cast
+      a baked sun shadow on the floor (row 2) where the old build cast
+      none.
+  - Still open:
+    - patches don't occlude: their charts are fitted planes, so patch prisms
+      could shadow their own texels;
+    - no bounce light;
+    - no comparison with retail lightmaps.
 
 ### Materials, models and packaging
 

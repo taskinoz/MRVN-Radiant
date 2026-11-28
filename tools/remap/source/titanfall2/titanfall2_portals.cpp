@@ -567,6 +567,66 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
     if (cellBounds.empty())
         Error("Visibility needs more than %zu cells even with brushes under %g units as detail; "
               "mark small brushes detail", Respawn::MaxVisibilityCells, thresholds.back());
+    // Each sealed sky room (the open region around a sky_camera) becomes one
+    // cell, placed after the others, as in every retail TF1/TF2 map with a 3D
+    // sky. The skybox view draws only the sky_camera's cell, so a room split
+    // over several cells loses everything outside the camera's cell.
+    {
+        auto leafAt = [&](const Vector3 &point) {
+            node_t *node = tree.headnode;
+            while (node->planenum != PLANENUM_LEAF) {
+                const auto &plane = mapplanes[node->planenum].plane;
+                node = node->children[vector3_dot(point, plane.normal()) - plane.dist() >= 0 ? 0 : 1];
+            }
+            return node;
+        };
+        std::vector<const node_t *> spawns;
+        for (const entity_t &e : entities) {
+            Vector3 origin;
+            if ((e.classname_is("info_player_start") || striEqualPrefix(e.classname(), "info_spawnpoint_human"))
+                && e.read_keyvalue(origin, "origin"))
+                spawns.push_back(leafAt(origin + Vector3(0, 0, 16)));
+        }
+        std::vector<std::size_t> roomOf(cellBounds.size(), SIZE_MAX);
+        std::size_t rooms = 0;
+        for (const entity_t &e : entities) {
+            Vector3 origin;
+            if (!e.classname_is("sky_camera") || !e.read_keyvalue(origin, "origin")) continue;
+            node_t *start = leafAt(origin);
+            if (start->opaque || !ids.count(start) || roomOf[ids.at(start)] != SIZE_MAX) continue;
+            std::unordered_set<const node_t *> reached{start};
+            std::vector<node_t *> stack{start};
+            while (!stack.empty()) {
+                node_t *leaf = stack.back(); stack.pop_back();
+                for (const portal_t *p = leaf->portals; p;) {
+                    const int side = p->nodes[1] == leaf;
+                    node_t *other = p->nodes[1 - side];
+                    if (p->onnode && !other->opaque && ids.count(other) && reached.insert(other).second) stack.push_back(other);
+                    p = p->next[side];
+                }
+            }
+            if (std::any_of(spawns.begin(), spawns.end(), [&](const node_t *s) { return reached.count(s) != 0; })) {
+                Sys_Warning("sky_camera '%s' shares open space with the player spawns; seal its sky room so it "
+                            "becomes one visibility cell\n", e.valueForKey("targetname"));
+                continue;
+            }
+            for (const node_t *leaf : reached) roomOf[ids.at(leaf)] = rooms;
+            ++rooms;
+        }
+        if (rooms) {
+            std::vector<std::size_t> remap(cellBounds.size());
+            std::vector<MinMax> bounds;
+            for (std::size_t c = 0; c < cellBounds.size(); ++c)
+                if (roomOf[c] == SIZE_MAX) { remap[c] = bounds.size(); bounds.push_back(cellBounds[c]); }
+            const std::size_t firstRoom = bounds.size();
+            bounds.resize(firstRoom + rooms);
+            for (std::size_t c = 0; c < cellBounds.size(); ++c)
+                if (roomOf[c] != SIZE_MAX) { remap[c] = firstRoom + roomOf[c]; bounds[remap[c]].extend(cellBounds[c]); }
+            for (auto &entry : ids) entry.second = remap[entry.second];
+            Sys_Printf("%9zu sky rooms merged into %zu visibility cells (%zu cells before)\n", rooms, rooms, cellBounds.size());
+            cellBounds = std::move(bounds);
+        }
+    }
     B::cells_stub.resize(cellBounds.size());
     B::cellBSPNodes_stub.resize(1);
     std::function<void(const node_t *, std::size_t)> emitTree = [&](const node_t *node, std::size_t index) {
@@ -651,6 +711,34 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
 }
 
 
+/*
+    Cell flag 0x2 marks a 3D skybox cell: retail TF1 Angel City and Colony
+    flag exactly the cells holding their sky_cameras (value 3, the last two
+    cells), and no others. Without it R1Delta draws only the 2D sky.
+*/
+static void MarkSkyCameraCells() {
+    const auto &nodes = B::cellBSPNodes_stub;
+    for (const entity_t &e : entities) {
+        if (!e.classname_is("sky_camera")) continue;
+        Vector3 origin;
+        if (!e.read_keyvalue(origin, "origin")) continue;
+        std::size_t n = 0;
+        while (n < nodes.size() && nodes[n].plane >= 0) {
+            const Plane3f &p = B::planes[nodes[n].plane];
+            n = p.a * origin.x() + p.b * origin.y() + p.c * origin.z() - p.d >= 0 ? nodes[n].child : nodes[n].child + 1;
+        }
+        if (n >= nodes.size() || nodes[n].child >= B::cells_stub.size()) continue;
+        Titanfall::Cell_t &cell = B::cells_stub[nodes[n].child];
+        if (B::cells_stub.size() == 1) {
+            Sys_Warning("sky_camera at (%g %g %g): a 3D skybox needs its own visibility cell; set worldspawn "
+                        "\"_viewportals\" \"1\" and seal the sky room\n", origin.x(), origin.y(), origin.z());
+            continue;
+        }
+        cell.flags |= 2;
+        Sys_Printf("%9s sky_camera '%s' in visibility cell %u\n", "", e.valueForKey("targetname"), nodes[n].child);
+    }
+}
+
 void Titanfall2::EmitVisibility(const entity_t &world) {
     ClearPortals();
     PortalGeometry geometry;
@@ -669,6 +757,7 @@ void Titanfall2::EmitVisibility(const entity_t &world) {
         cell.portalCount = B::portals_stub.size();
         if (cell.portalCount) cell.flags |= 4;
         B::cells_stub.push_back(cell);
+        MarkSkyCameraCells();  // warns: a single cell can't hold a 3D sky
         Titanfall::EmitVisTree();
         geometry.Finish();
         return;
@@ -679,6 +768,7 @@ void Titanfall2::EmitVisibility(const entity_t &world) {
     std::vector<std::vector<std::size_t>> cellObjects;
     std::vector<MinMax> cellBounds;
     BuildVisibilityCells(world, boxes, cellObjects, cellBounds);
+    MarkSkyCameraCells();
     // One access root per cell, followed by each root's geometric child tree.
     // World meshes split along the cells (Shared::splitFaceByCells) belong to
     // their own cell only, as retail meshes mostly do; portals make them visible

@@ -72,6 +72,29 @@ def entity(classname, body="", **keys):
     return "{\n" + "\n".join(lines) + ("\n" + body if body else "") + "\n}"
 
 
+def sky_backdrop(centre=(0, 0, -8192), size=256, brightness=200):
+    """A clear sky for test maps: a lit, closed room with a fog-free sky_camera.
+
+    Sky brushes show the sky_camera's view, as retail S3 maps use a 3D skybox.
+    Without one the engine draws nothing there, so the previous frame shows
+    through (seen as a warm cast in the APEX-18 shots). Returns (world brushes,
+    entities); keep the room outside the playable space.
+    """
+    x, y, z = centre
+    h, w = size // 2, 16
+    brushes = [box(x - h - w, y - h - w, z - h - w, x + h + w, y + h + w, z - h),
+               box(x - h - w, y - h - w, z + h, x + h + w, y + h + w, z + h + w),
+               box(x - h - w, y - h - w, z - h, x - h, y + h + w, z + h),
+               box(x + h, y - h - w, z - h, x + h + w, y + h + w, z + h),
+               box(x - h, y - h - w, z - h, x + h, y - h, z + h),
+               box(x - h, y + h, z - h, x + h, y + h + w, z + h)]
+    entities = [entity("sky_camera", origin=f"{x} {y} {z}", angles="0 0 0", scale="1", skyscale="1000",
+                       use_angles="0", useworldfog="0", fogenable="0", targetname="skybox_cam_level"),
+                entity("light", origin=f"{x} {y} {z}", _light=f"200 220 255 {brightness}", _quadratic_attn="0",
+                       _linear_attn="0", _constant_attn="1")]
+    return brushes, entities
+
+
 ROOM, WALL, HEIGHT = 1024, 64, 512
 BARRELS = ((400, 0, 0), (400, 300, 30), (600, -300, 60))
 

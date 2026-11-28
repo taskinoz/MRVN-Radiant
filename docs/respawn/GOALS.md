@@ -609,7 +609,7 @@ shadows and trigger touch also work.
       shadow: the engine alpha-tests the material's texture.
     - The first attempt had pointed the sun upward (`angles` pitch −70 without
       `pitch`) and had no sky, so no sun reached the floor.
-- [ ] **APEX-18 Shadow environments** `[done, awaiting HV-05]`: multi-environment
+- [x] **APEX-18 Shadow environments**: multi-environment
   stress, menu/gameplay isolation and a controlled shadow image comparison.
   - **Retail rule** (S3 Firing Range, 28 November 2026): `light_environment`
     `*0` owns everything outside any volume. A `light_environment_volume` brush
@@ -771,7 +771,6 @@ otherwise.
 | --- | --- | --- |
 | HV-03 | Open each gamepack in MRVN-Radiant and check the generated `retail_entities.ent` loads | ALL-06 |
 | HV-04 | A RenderDoc/PIX draw-count capture of the Apex cell fixture, or a convar that locks visibility | APEX-06, making multi-cell the default |
-| HV-05 | Check `.local/respawn/apex-envs-20261128/apex-envs-contact.png` (two light environments) | APEX-18 |
 
 Agents: add new rows here when work waits on the user, and remove them when
 answered.
@@ -794,7 +793,7 @@ answered.
   `mp_mrvn_cells`) in RenderDoc or PIX from room A facing the end wall, and
   compare the draw count with the `one` build. Or name a convar you know
   locks visibility.
-- [ ] **HV-05 Apex light environments**:
+- [x] **HV-05 Apex light environments**:
   `.local/respawn/apex-envs-20261128/apex-envs-contact.png`. The map is one
   yard, with environment `*0` (white sun) in the west half and `*1` (warm sun,
   opposite direction) in the east half.
@@ -808,6 +807,14 @@ answered.
   - Open question for your judgement: the far floor in the top-left view looks
     warm even though the camera is in `*0`. It could be fog or the distant
     cubemap.
+  - Answered by the user, 29 November 2026. The warm far floor was the
+    previous frame showing through the sky: the test map had sky brushes but
+    no `sky_camera`, so the engine drew nothing there. The fix is to give test
+    maps a clear sky.
+    - `apex_native_regression.sky_backdrop()` now adds a lit, closed room with
+      a fog-free `sky_camera`, which is how retail S3 renders its sky.
+    - Rebuilt with it (`envs-sky`, `shot-sky/contact.png`), the sky shows the
+      backdrop room in every view, with no stale frame.
 - [ ] **HV-03 Editor entity definitions**: open MRVN-Radiant with each gamepack
   (TitanfallOnline, Titanfall2, ApexLegends) and check that the entity list
   loads with the new `retail_entities.ent` classes and no XML errors.

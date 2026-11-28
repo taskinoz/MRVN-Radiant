@@ -174,6 +174,21 @@ edges.
   no large-map proof.
 - [ ] **TF1-06 3D skybox and sky camera** `[unproven]`: no TF1 native check of
   a `sky_camera` scene.
+  - Progress 29 November 2026 (`.local/respawn/tf1-sky-20261129/`,
+    `build_sky.py`, R1Delta 3.0):
+    - **2D sky:** a sky-roofed yard renders a black sky unless worldspawn sets
+      `skyname`, as every retail TF1 map does (Angel City `sky_fog`, Colony
+      `sky_day_mountains_blue_hdr`). With `skyname "sky_fog"` the sky draws
+      (`tf1-sky-contact.png` against `tf1-sky-contact-skyname.png`).
+    - **3D sky: not working yet.** I added a lit sky room 8,192 units below
+      with a `sky_camera` and a tall pillar 600 units north of it. The
+      camera uses retail's keys (`scale 1`, `skyscale 1000`,
+      `targetname skybox_cam_level`, then `spawnclass reFog` as well) and is
+      written to `_env.ent` as in retail. The pillar never shows through the
+      sky (`tf1-sky-refog.png`).
+  - Next: diff a retail sky_camera map's cell, portal and sky-surface data
+    against ours. Retail sky rooms sit in their own cells, and this fixture
+    is a single cell.
 
 ### Collision and physics
 
@@ -362,7 +377,18 @@ also work.
   strings, if any engine path exists. Feeds ALL-09.
 - [ ] **TF2-15 CMA value** `[wrong]`: the placeholder is 5.0 near menu anchors
   and 1.0 elsewhere. The in-game A/B contradicts a simple multiplier.
-- [ ] **TF2-16 CRC value** `[wrong]`: always written as 0. Semantics unknown.
+- [x] **TF2-16 CRC value** `[wrong]`: always written as 0. Semantics unknown.
+  - Closed 29 November 2026: keep 0
+    (`.local/respawn/tf2-crc-20261129/vtf_crc.py`).
+    - The `CRC` VTF resource is non-zero and different in every retail
+      cubemap: 13 TF2 and five Apex files.
+    - It matches no CRC32 of the VTF's own bytes: the payload, the header,
+      the top mip, the CMA block, or the file with the field zeroed. So it
+      is most likely taken over the source image before BC6H encoding, as
+      vtex does, and can't be derived from the output.
+    - The engine doesn't check it. Retail TF2 single-cubemap VTFs
+      (`cubemapdefault*.vtf`, `cNNN.vtf`) ship with no CRC resource at all,
+      and our zero-CRC cubemaps render in Northstar and R5Reloaded (HV-01).
 - [x] **TF2-17 Cubemap mesh assignment** `[wrong]`: the nearest-centre rule
   matches retail on only 30–100% of meshes. Needs a rule that matches a
   measured majority.
@@ -436,8 +462,21 @@ also work.
 - [ ] **TF2-24 Production RPak and STBSP writers** `[missing]`: `pack_vpk.py`
   is for small tests and `rpak.py` is read-only. Texture streaming (STBSP) and
   every shader pass are needed.
-- [ ] **TF2-25 Unknown game-lump versions** `[research]`: decode them or reject
+- [x] **TF2-25 Unknown game-lump versions** `[research]`: decode them or reject
   them explicitly.
+  - Done 29 November 2026:
+    - **Retail survey:** every sampled TF2 map carries exactly one game-lump
+      entry, `sprp` version 13. TF1 uses `sprp` version 12.
+    - **`game_lump.py`** already marks any other entry or version
+      `decoded: false` and refuses to relocate it.
+    - **Compiler reader:** `Titanfall::LoadAndParseGameLump`
+      (`titanfall_decompile.cpp`) is now a bounds-checked directory reader.
+      - It decodes `sprp` v12 (84-byte placements after the leaf table) and
+        v13 (64-byte placements), including angles.
+      - It skips any other entry or version with a warning naming it. Before,
+        it read every `sprp` as v12 and ignored the leaf table.
+      - That reader is reached only through `-convert`, which is stubbed out
+        at present (`g_game->load` is commented out).
 - [ ] **TF2-26 Clean cold load** `[unproven]`: a prop-heavy map with custom
   assets loads from a clean deployment, with missing assets recorded as
   failures. `build_northstar_test_mod.py` still records

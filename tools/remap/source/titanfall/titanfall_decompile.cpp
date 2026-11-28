@@ -104,37 +104,87 @@ void Titanfall::ParseLoadedBSP() {
     entities.insert(entities.end(), Titanfall::Ent::entities.begin(), Titanfall::Ent::entities.end());
 }
 
+/*
+    The game lump is a Source-style directory: a u32 entry count, then
+    {id, u16 flags, u16 version, u32 absolute offset, u32 length} per entry.
+    Only "sprp" (stored as "prps") is known: version 12 (TF1 v29, 84-byte
+    placements after a u16 leaf table) and version 13 (TF2 v37, 64-byte
+    placements). Every other entry or version is skipped with a warning rather
+    than read with the wrong layout (TF2-25); retail TF1 and TF2 maps carry only
+    these two. Offsets are bounds-checked against the BSP.
+*/
 void Titanfall::LoadAndParseGameLump(rbspHeader_t* header) {
-    // Load gamelump
-    int offset = header->lumps[R1_LUMP_GAME_LUMP].offset;
-    int length = header->lumps[R1_LUMP_GAME_LUMP].length;
-    
-    Titanfall::Bsp::gameLumpHeader = *(Titanfall::GameLumpHeader_t*)((byte*)header + offset);
-    
-    offset = Titanfall::Bsp::gameLumpHeader.offset;
-    Titanfall::Bsp::gameLumpPathHeader = *(Titanfall::GameLumpPathHeader_t*)((byte*)header + offset);
+    const byte *base = (const byte *)header;
+    const uint32_t lumpOffset = header->lumps[R1_LUMP_GAME_LUMP].offset;
+    const uint32_t lumpLength = header->lumps[R1_LUMP_GAME_LUMP].length;
+    if (lumpLength < 4) return;
+    const byte *lump = base + lumpOffset;
+    auto u32 = [](const byte *p) { uint32_t v; memcpy(&v, p, 4); return v; };
+    auto u16 = [](const byte *p) { uint16_t v; memcpy(&v, p, 2); return v; };
 
-    offset += sizeof(Titanfall::GameLumpPathHeader_t);
-    length = Titanfall::Bsp::gameLumpPathHeader.numPaths * sizeof(Titanfall::GameLumpPath_t);
-    Titanfall::Bsp::gameLumpPaths = { (Titanfall::GameLumpPath_t*)((byte*)header + offset), (Titanfall::GameLumpPath_t*)((byte*)header + offset + length) };
-
-    offset += Titanfall::Bsp::gameLumpPaths.size() * sizeof(Titanfall::GameLumpPath_t);
-    Titanfall::Bsp::gameLumpPropHeader = *(Titanfall::GameLumpPropHeader_t*)((byte*)header + offset);
-    
-    offset += sizeof(Titanfall::GameLumpPropHeader_t);
-    length = Titanfall::Bsp::gameLumpPropHeader.numProps * sizeof(Titanfall::GameLumpProp_t);
-    Titanfall::Bsp::gameLumpProps = { (Titanfall::GameLumpProp_t*)((byte*)header + offset), (Titanfall::GameLumpProp_t*)((byte*)header + offset + length) };
-    
-
-    // Parse gamelump
-    for( Titanfall::GameLumpProp_t &prop : Titanfall::Bsp::gameLumpProps ) {
-        entity_t &model = Titanfall::Ent::entities.emplace_back();
-
-        model.setKeyValue( "classname", "prop_static" );
-        model.setKeyValue( "model", Titanfall::Bsp::gameLumpPaths.at( prop.modelName ).path );
-        StringOutputStream ss;
-        ss << prop.origin[0] << " " << prop.origin[1] << " " << prop.origin[2];
-        model.setKeyValue( "origin", ss.c_str() );
+    const uint32_t count = u32(lump);
+    if (4 + uint64_t(count) * 16 > lumpLength) {
+        Sys_Warning("GAME_LUMP directory (%u entries) exceeds the lump; static props skipped\n", count);
+        return;
+    }
+    for (uint32_t e = 0; e < count; ++e) {
+        const byte *entry = lump + 4 + e * 16;
+        const uint16_t version = u16(entry + 6);
+        const uint32_t offset = u32(entry + 8), length = u32(entry + 12);
+        if (memcmp(entry, "prps", 4) != 0) {
+            Sys_Warning("Unknown GAME_LUMP entry '%.4s' v%u skipped\n", (const char *)entry, version);
+            continue;
+        }
+        if (version != 12 && version != 13) {
+            Sys_Warning("GAME_LUMP sprp version %u is not decoded (12: TF1, 13: TF2); static props skipped\n", version);
+            continue;
+        }
+        if (offset < lumpOffset || uint64_t(offset) + length > uint64_t(lumpOffset) + lumpLength) {
+            Sys_Warning("GAME_LUMP sprp v%u lies outside the lump; static props skipped\n", version);
+            continue;
+        }
+        const byte *data = base + offset, *end = data + length;
+        auto need = [&](const byte *p, uint64_t n) { return p + n <= end; };
+        if (!need(data, 4)) continue;
+        const uint32_t numPaths = u32(data);
+        const byte *cursor = data + 4;
+        if (!need(cursor, uint64_t(numPaths) * 128)) { Sys_Warning("sprp model names exceed the entry\n"); continue; }
+        std::vector<std::string> paths;
+        for (uint32_t i = 0; i < numPaths; ++i)
+            paths.emplace_back((const char *)cursor + i * 128, strnlen((const char *)cursor + i * 128, 128));
+        cursor += uint64_t(numPaths) * 128;
+        if (version == 12) {
+            if (!need(cursor, 4)) continue;
+            const uint32_t leaves = u32(cursor);
+            cursor += 4;
+            if (!need(cursor, uint64_t(leaves) * 2)) { Sys_Warning("sprp leaf table exceeds the entry\n"); continue; }
+            cursor += uint64_t(leaves) * 2;
+        }
+        if (!need(cursor, 12)) continue;
+        const uint32_t numProps = u32(cursor);
+        cursor += 12;
+        const std::size_t stride = version == 12 ? 84 : 64;
+        const std::size_t modelField = version == 12 ? 24 : 28;  // u16 model index
+        if (!need(cursor, uint64_t(numProps) * stride)) {
+            Sys_Warning("sprp v%u: %u placements exceed the entry; static props skipped\n", version, numProps);
+            continue;
+        }
+        for (uint32_t i = 0; i < numProps; ++i) {
+            const byte *p = cursor + i * stride;
+            float origin[3], angles[3];
+            memcpy(origin, p, 12);
+            memcpy(angles, p + 12, 12);
+            const uint16_t model = u16(p + modelField);
+            if (model >= paths.size()) {
+                Sys_Warning("sprp placement %u: model index %u outside the name table\n", i, model);
+                continue;
+            }
+            entity_t &prop = Titanfall::Ent::entities.emplace_back();
+            prop.setKeyValue("classname", "prop_static");
+            prop.setKeyValue("model", paths[model].c_str());
+            prop.setKeyValue("origin", StringOutputStream(64)(origin[0], " ", origin[1], " ", origin[2]).c_str());
+            prop.setKeyValue("angles", StringOutputStream(64)(angles[0], " ", angles[1], " ", angles[2]).c_str());
+        }
     }
 }
 

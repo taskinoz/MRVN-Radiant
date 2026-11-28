@@ -478,6 +478,7 @@ def attempt(session, checks, output, timeout):
         control.initialize()
         time.sleep(5)  # let the main menu finish initialising
         control.console('map ' + session['map'])
+        requested = time.monotonic()
         while True:
             if process.poll() is not None:
                 raise RuntimeError(f'R1Delta exited with code {process.returncode} while loading the map')
@@ -487,7 +488,9 @@ def attempt(session, checks, output, timeout):
             if state.get('in_game') and state.get('current_map', '').lower() in (session['map'].lower(),
                                                                               session['map'].lower() + '.bsp'):
                 break
-            time.sleep(2)
+            time.sleep(0.25)
+        # From the map command to in-game, at the 0.25 s poll granularity.
+        report['load_seconds'] = round(time.monotonic() - requested, 2)
         while True:  # the local player spawns after the map loads
             try:
                 if control.squirrel('printl( "[MRVN] PLAYERS " + GetPlayerArray().len() )') != ['PLAYERS 0']:

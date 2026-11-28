@@ -199,7 +199,7 @@ def zip_tree(root, archive):
 
 
 def package(maps, map_name, name, version, output, description='', assets=None, shader_vpk=None,
-            strict=False, validator=None, base_vpk=None, asset_source=None):
+            strict=False, validator=None, base_vpk=None, asset_source=None, add_physics_triangles=True):
     if not MAP.fullmatch(map_name) or not NAME.fullmatch(name) or not VERSION.fullmatch(version):
         raise ValueError('expected an mp_ map name, a simple package name and an x.y.z version')
     if linked(maps) or not maps.is_dir():
@@ -234,15 +234,27 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
         raise ValueError(f'--strict: not shipped or in mp_common: {(missing + unverified)[:10]}')
 
     output.mkdir(parents=True, exist_ok=False)
+    # remap leaves PHYSICS_TRIANGLES (0x46) empty. Without it R1Delta rebuilds
+    # the hulls at load, which crashed in vphysics.dll on a compiled map with
+    # triangle collision (TF1-01, 29 November 2026), so add the generated lump.
+    physics_bsp = None
+    lumps = inventory['lumps']
+    if (add_physics_triangles and lumps[0x45]['length'] and not lumps[0x46]['length']
+            and not any(entry['external_files'] for entry in lumps)):
+        from physics_triangles import write_lump
+        physics_bsp = output / f'.{map_name}.physics.bsp'
+        write_lump(bsp, physics_bsp)
     tfo = output / 'tfo' / name
     r1 = output / 'r1delta' / name
     for level_root in (tfo / 'mod' / 'maps', r1 / 'maps'):
         level_root.mkdir(parents=True)
         for item in files:
-            shutil.copyfile(item, level_root / item.name)
+            shutil.copyfile(physics_bsp if physics_bsp and item == bsp else item, level_root / item.name)
         if graph is not None:
             (level_root / 'graphs').mkdir()
             shutil.copyfile(graph, level_root / 'graphs' / graph.name)
+    if physics_bsp:
+        physics_bsp.unlink()
     for relative, source in shipped.items():
         for root in (tfo / 'mod', r1):
             target = root / relative
@@ -259,7 +271,8 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
                                        encoding='utf-8')
 
     manifest = {'map': map_name, 'name': name, 'version': version, 'bsp_version': 29,
-                'navigation_graph': graph is not None, 'dependencies': deps,
+                'navigation_graph': graph is not None, 'physics_triangles_added': physics_bsp is not None,
+                'dependencies': deps,
                 'missing': missing, 'unverified': unverified, 'collected_from_asset_source': sorted(collected),
                 'files': {}}
     for path in sorted(output.rglob('*')):
@@ -304,11 +317,13 @@ def main():
     p.add_argument('--asset-source', type=Path,
                    help='loose tree to collect unshipped, non-mp_common materials from (VMT + VTFs)')
     p.add_argument('--strict', action='store_true', help='fail if any material/model is missing or unverified')
+    p.add_argument('--no-physics-triangles', action='store_true',
+                   help='ship the BSP as compiled, without generating PHYSICS_TRIANGLES (0x46)')
     p.add_argument('--output', type=Path, required=True)
     args = p.parse_args()
     manifest = package(args.maps, args.map, args.name, args.version, args.output, args.description,
                        args.assets, args.shader_vpk, args.strict, base_vpk=args.base_vpk,
-                       asset_source=args.asset_source)
+                       asset_source=args.asset_source, add_physics_triangles=not args.no_physics_triangles)
     print(json.dumps({k: manifest[k] for k in ('map', 'name', 'version', 'navigation_graph', 'missing', 'unverified',
                                                'collected_from_asset_source')}, indent=2))
 

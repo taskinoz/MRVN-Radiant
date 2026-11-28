@@ -158,6 +158,29 @@ edges.
   retail lump the writer omits. The engine rebuilds the hulls at load. Either
   emit the decoded hulls (`tools/respawn/physics_triangles.py`) and measure load
   time, or document the cold-load cost.
+  - Progress 29 November 2026 (`.local/respawn/tf1-phystri-20261129/`): **it
+    is required, not just faster.**
+    - A fresh compile of the TF1 Coliseum port (triangle collision, empty
+      0x46) crashed R1Delta 3.0.5 during the map load, every time: 2 of 2
+      attempts, plus 9 of 9 for the older build. The fault is
+      `vphysics.dll+0xBC19`, a write access violation while the engine
+      rebuilds the hulls.
+    - The same BSPs with the lump from `physics_triangles.py --write`
+      loaded every time (4 of 4), and their floor traces are correct.
+    - Brush-only fixtures never hit this.
+    - Load time on retail Angel City (about 4,000 TRICOLL headers): 8.0,
+      8.8 and 12.0 s to in-game with the retail lump, against 11.9, 13.3 and
+      16.4 s with it emptied. The renamed copy later crashes in
+      `materialsystem_dx11` with or without the lump: an asset issue.
+    - `build_tf1_package.py` now adds the generated lump when a map has
+      TRICOLL headers, an empty 0x46 and no sidecars
+      (`physics_triangles_added` in the manifest; `--no-physics-triangles`
+      opts out).
+    - `r1_harness.py` reports `load_seconds`.
+  - Still open:
+    - the native remap writer, so that a BSP loaded straight from the
+      compiler is safe too;
+    - the same check in TFO.
 - [ ] **TF1-02 Field semantics for unvalidated records** `[unproven]`: 9 of 70
   written lump types have no schema in `validate_records.py`, and semantic
   parity is unverified for every row of
@@ -172,7 +195,7 @@ edges.
 - [ ] **TF1-05 Visibility on large maps** `[unproven]`: cells and portals are
   generated, but native culling, water portals and opt-in portal geometry have
   no large-map proof.
-- [ ] **TF1-06 3D skybox and sky camera** `[unproven]`: no TF1 native check of
+- [x] **TF1-06 3D skybox and sky camera** `[unproven]`: no TF1 native check of
   a `sky_camera` scene.
   - Progress 29 November 2026 (`.local/respawn/tf1-sky-20261129/`,
     `build_sky.py`, R1Delta 3.0):
@@ -186,9 +209,25 @@ edges.
       `targetname skybox_cam_level`, then `spawnclass reFog` as well) and is
       written to `_env.ent` as in retail. The pillar never shows through the
       sky (`tf1-sky-refog.png`).
-  - Next: diff a retail sky_camera map's cell, portal and sky-surface data
-    against ours. Retail sky rooms sit in their own cells, and this fixture
-    is a single cell.
+  - Solved 29 November 2026 (`git log`: "TF1/TF2 3D skybox"):
+    - **Retail rule** (Angel City and Colony, plus all seven sampled TF2 maps
+      with a 3D sky): each `sky_camera`'s sealed room is one visibility cell,
+      flagged 0x2 (value 3) and placed last. No other cell carries 0x2. The
+      skybox view draws only that cell.
+    - **Compiler:** with `_viewportals "1"` it now merges every leaf reachable
+      from a `sky_camera` into one cell, orders it last and sets 0x2. If the
+      room shares open space with the player spawns it skips the merge and
+      warns. A single-cell build warns that a 3D sky needs `_viewportals`.
+      Maps without a `sky_camera` are byte-identical: all 77 regression
+      BSPs, and all 75 results pass.
+    - **In game** (`sky-merged-contact.png`):
+      - R1Delta and Northstar both draw the whole sky room, walls and pillar,
+        through the yard's sky.
+      - With the room split over several cells, both drew only the pillar
+        against black (`tf1-sky-cells.png`, `tf2-sky-contact.png` bottom).
+      - Without the flag, R1Delta drew no 3D sky at all.
+      - Northstar also draws the 3D sky in a single-cell build.
+    - **2D sky:** set worldspawn `skyname`, as every retail map does.
 
 ### Collision and physics
 
@@ -491,6 +530,15 @@ also work.
 - [ ] **TF2-29 Retail gameplay entities** `[research]`: ziplines, titan spawns
   (`info_spawnpoint_titan`), dropship paths, minimap, loading screen and 3D
   sky, all checked in game.
+  - Progress 29 November 2026:
+    - **3D sky:** done, see TF1-06; checked in Northstar.
+    - **Ziplines (`move_rope`) and custom loading screens:** checked in
+      Northstar on 2 November 2026 (Gravemind, "Map entities, safety volumes
+      and Northstar gameplay adaptation").
+    - **Still open:** titan spawns (a titanfall needs a navmesh, TF2-30),
+      dropship paths (`path_track`, only retail Angel City) and the minimap.
+    - The class inventory is in
+      `.local/respawn/entity-corpus-20261127/tf2.json`.
 
 ### Navigation and AI
 

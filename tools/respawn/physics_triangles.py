@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TF1 PHYSICS_TRIANGLES (lump 0x46): parser, validator and hull generator.
+"""TF1 and TF2 PHYSICS_TRIANGLES (lump 0x46): parser, validator and hull generator.
 
 Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 Original code. Layout read from retail v29 maps and the TFO vphysics.dll
@@ -24,6 +24,11 @@ The retail hull is IVP's qhull-based root hull of the header's triangles,
 whose face order, triangulation and virtual bits vary between translated
 copies of identical geometry. build_hull() therefore produces an equivalent
 hull (same convex shape and limits), not retail's exact bytes.
+
+remap writes this lump itself (respawn/physics_triangles.h) and reorders header
+vertices so a hull always fits. This script cannot: on older remap builds, whose
+large headers spread hull vertices past 256 indices, its hulls leave geometry
+outside and props fall through it. Recompile such maps instead of patching them.
 """
 import argparse
 import json
@@ -531,8 +536,8 @@ def load_headers(path):
     from tricoll import triangle_indices
     from validate_records import load_raw_payload, load_records
     inv = inspect(Path(path))
-    if inv["version_raw"] != 29:
-        raise FormatError("PHYSICS_TRIANGLES decoding is for TF1 BSP v29")
+    if inv["version_raw"] not in (29, 37):
+        raise FormatError("PHYSICS_TRIANGLES decoding is for TF1 (v29) and TF2 (v37) BSPs")
     records = load_records(Path(path), inv)
     headers = []
     for h in records[69]:
@@ -616,7 +621,7 @@ def compare(path):
 
 
 def write_lump(source, output):
-    """Write an equivalent PHYSICS_TRIANGLES lump to a new v29 BSP."""
+    """Write an equivalent PHYSICS_TRIANGLES lump to a new BSP."""
     headers, records, _ = load_headers(source)
     if output.exists():
         raise FileExistsError(output)

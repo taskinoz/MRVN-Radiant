@@ -28,6 +28,7 @@
 #include "../respawn/tricoll_partition.h"
 #include "../respawn/tricoll_bevel_select.h"
 #include "../respawn/convex_brushes.h"
+#include "../respawn/physics_triangles.h"
 #include <map>
 #include <numeric>
 #include <algorithm>
@@ -239,18 +240,39 @@ void EmitTricollHeader(const shaderInfo_t &shader, int contents, bool modelOnly,
     Titanfall::TricollHeader_t header = ZeroedRecord<Titanfall::TricollHeader_t>();
     header.texdata = texture;
     header.texinfoFlags = static_cast<int16_t>(shader.surfaceFlags & 0xffff);
-    header.numVerts = static_cast<int16_t>(triangleCount * 3);
+    // PHYSICS_TRIANGLES (0x46) holds the VPhysics hull of each solid header. An empty
+    // lump makes the engine build them, which crashed R1Delta (GOALS.md, TF1-01).
+    Respawn::PhysicsHull hull;
+    if (contents & Respawn::PhysicsHullContents) {
+        std::vector<Respawn::HullPoint> points;
+        for (std::size_t i = firstTriangle; i < firstTriangle + triangleCount; ++i)
+            for (const Vector3 &p : triangles[i]) points.push_back({p[0], p[1], p[2]});
+        try {
+            hull = Respawn::buildPhysicsHull(points);
+        } catch (const std::exception &error) {
+            Error("%s", error.what());
+        }
+        if (hull.gap > 2)
+            Sys_Warning("VPhysics: the hull of triangle header %zu leaves geometry %.1f units outside\n",
+                        Titanfall::Bsp::tricollHeaders.size(), hull.gap);
+    }
+    const std::vector<uint32_t> &prefix = hull.prefix;  // header vertices the hull indexes
+    Titanfall::Bsp::tricollHulls.push_back(hull.blob);
+    if (triangleCount * 3 + prefix.size() > 1024) Error("Tricoll header exceeds its 10-bit vertex field");
+    header.numVerts = static_cast<int16_t>(prefix.size() + triangleCount * 3);
     header.numTris = static_cast<int16_t>(triangleCount);
     header.firstVert = Titanfall::Bsp::vertices.size();
     header.firstTri = Titanfall::Bsp::tricollTriangles.size();
     header.firstNode = Titanfall::Bsp::tricollNodes.size();
     header.org = Vector3(0);
     header.scale = 1;
+    for (const uint32_t vertex : prefix)
+        Titanfall::Bsp::vertices.push_back(triangles[firstTriangle + vertex / 3][vertex % 3]);
     for (std::size_t i = 0; i < triangleCount; ++i) {
         const auto& triangle = triangles[firstTriangle + i];
         Titanfall::Bsp::vertices.insert(Titanfall::Bsp::vertices.end(), triangle.begin(), triangle.end());
         Titanfall::TricollTriangle_t word = ZeroedRecord<Titanfall::TricollTriangle_t>();
-        word.idx0 = static_cast<uint32_t>(i * 3);
+        word.idx0 = static_cast<uint32_t>(prefix.size() + i * 3);
         word.idx1 = 1;
         word.idx2 = 2;
         word.unk = Respawn::triangleZOrder({triangle[0].z(), triangle[1].z(), triangle[2].z()}) << 4;

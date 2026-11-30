@@ -125,8 +125,8 @@ because a retail-complete map needs AI and titan navigation.
   don't occlude baked light, and the 32-ray sky term leaves jagged bands on some
   walls.
   - 29 November 2026 (APEX-19): Apex props now occlude baked light, and the
-    sky term is rotated per texel and filtered, which fixes the bands.
-    Patches and bounce remain open.
+    sky term is rotated per texel and filtered. Sharp bands are gone, but some
+    ceilings are now mottled. Patches, bounce and that noise remain open.
 - [x] **ALL-13 Heap address in the Apex sky-ambient light** `[wrong]`: in some
   Apex builds the `emit_skyambient` world light's `normal.x/.y` (lump 0x36,
   +0x18) holds a 64-bit heap address that changes run to run, where it should
@@ -154,33 +154,38 @@ edges.
 
 ### Map format
 
-- [ ] **TF1-01 `PHYSICS_TRIANGLES` not emitted** `[missing]`: the only populated
-  retail lump the writer omits. The engine rebuilds the hulls at load. Either
-  emit the decoded hulls (`tools/respawn/physics_triangles.py`) and measure load
-  time, or document the cold-load cost.
-  - Progress 29 November 2026 (`.local/respawn/tf1-phystri-20261129/`): **it
-    is required, not just faster.**
-    - A fresh compile of the TF1 Coliseum port (triangle collision, empty
-      0x46) crashed R1Delta 3.0.5 during the map load, every time: 2 of 2
-      attempts, plus 9 of 9 for the older build. The fault is
-      `vphysics.dll+0xBC19`, a write access violation while the engine
-      rebuilds the hulls.
-    - The same BSPs with the lump from `physics_triangles.py --write`
-      loaded every time (4 of 4), and their floor traces are correct.
-    - Brush-only fixtures never hit this.
-    - Load time on retail Angel City (about 4,000 TRICOLL headers): 8.0,
-      8.8 and 12.0 s to in-game with the retail lump, against 11.9, 13.3 and
-      16.4 s with it emptied. The renamed copy later crashes in
-      `materialsystem_dx11` with or without the lump: an asset issue.
-    - `build_tf1_package.py` now adds the generated lump when a map has
-      TRICOLL headers, an empty 0x46 and no sidecars
-      (`physics_triangles_added` in the manifest; `--no-physics-triangles`
-      opts out).
-    - `r1_harness.py` reports `load_seconds`.
-  - Still open:
-    - the native remap writer, so that a BSP loaded straight from the
-      compiler is safe too;
-    - the same check in TFO.
+- [x] **TF1-01 `PHYSICS_TRIANGLES` not emitted** `[missing]`: the only populated
+  retail lump the writer omitted.
+  - **Closed 30 November 2026.** remap now writes it, for TF1/TFO and TF2
+    (`tools/remap/source/respawn/physics_triangles.h`): one convex hull per
+    triangle header with SOLID, WINDOW or GRATE contents, none for the rest.
+    TF2's Lagoon and mp_box use the same layout and rule for every header.
+    When a hull's vertices lie more than 256 indices apart, the header starts
+    with copies of them, so a hull always fits.
+  - **R1Delta 3.0.5** (`.local/respawn/tf1-phystri-20261129/`, `ab.py`):
+    - Coliseum port with its patches forced solid: crashes in
+      `vphysics.dll+0xBC19` without the lump (2 of 2), loads with the native
+      one (4 of 4). The normal port also loads (2 of 2).
+    - Barrels dropped on a curved patch floor: native hulls hold 12 of 12,
+      the empty lump 1 of 12, hulls from `physics_triangles.py` 0 of 12.
+  - **TFO:** the solid Coliseum never loaded without the lump (5 sessions,
+    up to three attempts in three of them) and loaded 3 of 3 with it, using
+    the harness's retries. Some attempts crash at startup with any build. Drops
+    fall through with either build, as TFO's known VPhysics instability does.
+  - **Northstar:** dropped weapons rest on the same floor with either build
+    (24 of 24 each), so TF2 shows no change.
+  - **Regression:** 75 results pass. Before the TF2 writer was added, 0x46 in
+    four TF1 patch maps was the only lump that changed. The new
+    `check_physics_triangles` fails on the old compiler.
+  - **Correction to 29 November:** the Coliseum lump tested then was an
+    all-null table (none of the port's 63 headers is solid in TF1), so it
+    showed that a missing lump crashes, not that the generated hulls work.
+    The script's hulls fail on remap's large headers: up to 11,260 units of
+    geometry lie outside them. `build_tf1_package.py` still patches BSPs from
+    older compilers to avoid the crash, but those maps should be recompiled.
+  - **Limits:** hulls are simplified to 170 faces; the compiler warns above 2
+    units (worst seen 5.5 on Coliseum, 11.5 on the wave fixture). Load time with
+    the lump on retail Angel City: 8.0 to 12.0 s, against 11.9 to 16.4 s.
 - [ ] **TF1-02 Field semantics for unvalidated records** `[unproven]`: 9 of 70
   written lump types have no schema in `validate_records.py`, and semantic
   parity is unverified for every row of
@@ -737,9 +742,13 @@ shadows and trigger touch also work.
         turned into faceted bands. Compare `before/lm_p0_sky.png` and
         `after/lm_p0_sky.png`.
     - **Regression:** all 75 results pass.
-    - **In game** (R5Reloaded, `apex-bake-contact.png`): the barrels now cast
-      a baked sun shadow on the floor (row 2) where the old build cast
-      none.
+    - **Baked shadow:** the decoded sun plane (`sun_compare.png`) has a barrel
+      shadow only in the new build. The game screenshots
+      (`apex-bake-contact.png`) don't prove it: realtime shadows draw a barrel
+      shadow in both builds. (Corrected 30 November 2026.)
+    - **Noise remains:** the sharp sky bands are gone, but the shaded ceiling
+      at the top left of those screenshots is now mottled instead. More
+      `_skysamples` or a wider `_skyfilter` should reduce it (not tried).
   - Still open:
     - patches don't occlude: their charts are fitted planes, so patch prisms
       could shadow their own texels;

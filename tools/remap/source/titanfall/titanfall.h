@@ -433,6 +433,7 @@ namespace Titanfall {
         inline std::vector<TricollTriangle_t>     tricollTriangles;
         inline std::vector<TricollHeader_t>       tricollHeaders;
         inline std::vector<int>                   tricollHeaderContents;  // not written; drives keydata vtric entries
+        inline std::vector<std::vector<uint8_t>>  tricollHulls;  // one packed VPhysics hull per header, or empty
         inline std::vector<uint16_t>              tricollBevelStarts;
         inline std::vector<uint32_t>              tricollBevelIndices;
         inline std::vector<CMBound_t>             tricollNodes;  // 0x44: packed header bounds, see EmitPatchCollision

@@ -31,6 +31,7 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import sys
 import zipfile
 
 from inspect_bsp import FormatError, inspect
@@ -234,9 +235,9 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
         raise ValueError(f'--strict: not shipped or in mp_common: {(missing + unverified)[:10]}')
 
     output.mkdir(parents=True, exist_ok=False)
-    # remap leaves PHYSICS_TRIANGLES (0x46) empty. Without it R1Delta rebuilds
-    # the hulls at load, which crashed in vphysics.dll on a compiled map with
-    # triangle collision (TF1-01, 29 November 2026), so add the generated lump.
+    # Older remap builds leave PHYSICS_TRIANGLES (0x46) empty, which crashed
+    # R1Delta at load (TF1-01). The generated lump avoids the crash, but its hulls
+    # miss geometry on remap's large headers: recompiling is the real fix.
     physics_bsp = None
     lumps = inventory['lumps']
     if (add_physics_triangles and lumps[0x45]['length'] and not lumps[0x46]['length']
@@ -244,6 +245,8 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
         from physics_triangles import write_lump
         physics_bsp = output / f'.{map_name}.physics.bsp'
         write_lump(bsp, physics_bsp)
+        print('warning: this BSP has no PHYSICS_TRIANGLES; recompile it with current remap, '
+              'or props may fall through its patches', file=sys.stderr)
     tfo = output / 'tfo' / name
     r1 = output / 'r1delta' / name
     for level_root in (tfo / 'mod' / 'maps', r1 / 'maps'):

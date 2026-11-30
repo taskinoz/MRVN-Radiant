@@ -16,6 +16,7 @@ from inspect_bsp import inspect
 from validate_records import load_records, validate
 from game_lump import inspect_game_lump, relocate_bsp
 from portals import locate_cell, connected, ordering_cycles
+import physics_triangles
 from tricoll import triangle_indices, decode_bevel_lists, select_bevels
 from decompile_bsp import parse_entities
 
@@ -1200,6 +1201,28 @@ def intermission_fixtures(folder, command, reports, game):
         reports.append({'game': game, 'fixture': name, 'issues': []})
 
 
+def check_physics_triangles(bsp):
+    # TF1 and TF2 pack one hull per solid TRICOLL header, as retail does.
+    headers, records, data = physics_triangles.load_headers(bsp)
+    contents = physics_triangles.header_contents(records)
+    blobs = physics_triangles.split_lump(data)
+    if len(blobs) != len(headers):
+        raise RuntimeError(f'PHYSICS_TRIANGLES has {len(blobs)} entries for {len(headers)} headers')
+    for i, ((vertices, triangles), blob) in enumerate(zip(headers, blobs)):
+        solid = any(c & physics_triangles.SOLID_MASK for c in contents.get(i, ()))
+        if i in contents and solid != (blob is not None):
+            raise RuntimeError(f'PHYSICS_TRIANGLES entry {i} does not match contents {contents[i]}')
+        if blob is None:
+            continue
+        problems = physics_triangles.check_blob(blob, len(vertices))
+        hull = physics_triangles.parse_blob(blob)['hulls'][0]
+        outside = physics_triangles.outside_distance(
+            vertices, physics_triangles.hull_triangles(hull), {v for t in triangles for v in t})
+        if problems or outside > 0.05:
+            raise RuntimeError(f'PHYSICS_TRIANGLES hull {i}: {problems}, {outside} units outside')
+    return sum(blob is not None for blob in blobs)
+
+
 def physics_virtual_mesh_fixture(folder, command, reports, game):
     # World patches collide in VPhysics through the engine's TRICOLL virtual
     # meshes, not prisms. As in retail, only clip-only headers get keydata vtric
@@ -1235,6 +1258,8 @@ def physics_virtual_mesh_fixture(folder, command, reports, game):
         raise RuntimeError(f'vtric entries {vtric} do not match clip-only headers {header_contents}')
     if not keydata.index('virtualtrimeshes {}') < keydata.index('vtric {') < keydata.index('materialtable {'):
         raise RuntimeError('vtric entries are outside their retail keydata position')
+    if check_physics_triangles(bsp) != 1:
+        raise RuntimeError('PHYSICS_TRIANGLES must hold a hull for the solid header only')
     reports.append({'game': game, 'fixture': 'physics-virtual-mesh', 'issues': []})
 
 
@@ -1868,6 +1893,8 @@ def main():
                 subprocess.run(command[:-1] + [str(patch_entity)], stdout=log, stderr=subprocess.STDOUT, check=True)
             patch_bsp = patch_entity.with_suffix('.bsp')
             patch_inventory = inspect(patch_bsp)
+            if not check_physics_triangles(patch_bsp):
+                raise RuntimeError('patch entities have no PHYSICS_TRIANGLES hull')
             patch_records = load_records(patch_bsp, patch_inventory)
             check_triangle_z_order(patch_records)
             if len(patch_records[14]) != 3 or any(not model[7] for model in patch_records[14]):

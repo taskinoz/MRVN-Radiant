@@ -8,7 +8,7 @@
 #include "../remap/source/respawn/convex_coverage.h"
 #include "../remap/source/respawn/vmt_surfaceprop.h"
 #include "../remap/source/respawn/tricoll_bevel_select.h"
-#include "../remap/source/respawn/tricoll_bevel_select.h"
+#include "../remap/source/respawn/physics_triangles.h"
 #include <iostream>
 #include <limits>
 #include <map>
@@ -391,6 +391,80 @@ int main() {
                     foreign[0].bevels.indexCount == 0, "Unencodable TF1 chain references are dropped");
             const auto wide = Respawn::partitionTricollBevels(11, preceding, {2}, {{1}, {0}}, 1);
             require(wide[0].droppedReferences == 0 && wide[0].bevels.indexCount > 0, "TF2's wider chain field keeps them");
+        }
+        {
+            // PHYSICS_TRIANGLES hulls: closed, outward, enclosing, inside one byte of indices.
+            using Respawn::HullPoint;
+            const auto check = [](const std::vector<HullPoint>& in, std::size_t faceCount) {
+                const auto hull = Respawn::buildPhysicsHull(in);
+                std::vector<HullPoint> header;
+                for (const auto i : hull.prefix) header.push_back(in.at(i));
+                header.insert(header.end(), in.begin(), in.end());
+                const auto& b = hull.blob;
+                require(b.size() >= 9 && b[0] == 1 && b[4] == b[5] && b[6] == b[7], "Hull blob header");
+                const std::size_t faces = b[4], edges = b[6];
+                require(faces <= Respawn::MaxPackedHullFaces && edges * 2 == faces * 3 && b.size() == 9 + faces * 4 + edges * 2,
+                        "Hull blob size");
+                require(!faceCount || faces == faceCount, "Hull face count");
+                std::vector<int> uses(edges, 0);
+                for (std::size_t f = 0; f < faces; ++f) {
+                    std::array<HullPoint, 3> p;
+                    int ends[3][2];
+                    for (int k = 0; k < 3; ++k) {
+                        const int e = b[9 + f * 4 + k];
+                        require(e < int(edges), "Hull edge index");
+                        const int second = uses[e]++;
+                        ends[k][0] = b[9 + faces * 4 + e * 2 + second % 2];
+                        ends[k][1] = b[9 + faces * 4 + e * 2 + 1 - second % 2];
+                        p[k] = header.at(ends[k][0] + b[8]);
+                    }
+                    for (int k = 0; k < 3; ++k) require(ends[k][1] == ends[(k + 1) % 3][0], "Hull face edges chain");
+                    require(b[9 + f * 4 + 3] < faces && b[9 + f * 4 + 3] != f, "Hull pierce index");
+                    const HullPoint u{p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]};
+                    const HullPoint v{p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]};
+                    const HullPoint n{u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+                    const double size = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                    require(size > 0, "Hull face is degenerate");
+                    for (const auto& q : in)
+                        require((n[0] * (q[0] - p[0][0]) + n[1] * (q[1] - p[0][1]) + n[2] * (q[2] - p[0][2])) / size <=
+                                hull.gap + 0.05, "Hull leaves a vertex outside");
+                }
+                for (const int use : uses) require(use == 2, "Hull edge is shared by two faces");
+                return hull;
+            };
+            std::vector<HullPoint> cube;
+            for (int i = 0; i < 8; ++i) cube.push_back({i & 1 ? 64. : 0., i & 2 ? 64. : 0., i & 4 ? 64. : 0.});
+            check(cube, 12);
+            check({{{0, 0, 0}}, {{64, 0, 0}}, {{64, 64, 0}}, {{0, 64, 0}}, {{32, 32, 0}}}, 4);
+            check({{{0, 0, 0}}, {{64, 0, 0}}, {{0, 64, 64}}}, 2);
+            require(Respawn::buildPhysicsHull({{{0, 0, 0}}, {{1, 1, 1}}, {{2, 2, 2}}}).blob.empty(), "Collinear points have no hull");
+            {
+                // Wavy surface: many nearly collinear points, which once gave sliver faces.
+                std::vector<HullPoint> wave;
+                for (int x = -24; x <= 0; ++x)
+                    for (int y = 0; y <= 24; ++y)
+                        wave.push_back({x * 32., y * 32., double(float(48 * std::cos(x / 4.) * std::cos(y / 4.)))});
+                require(check(wave, 0).gap < 2, "Wavy hull has no sliver planes");
+            }
+            rejects([] { Respawn::buildPhysicsHull({{{0, 0, 0}}, {{1e9, 0, 0}}, {{0, 1, 0}}}); });
+            unsigned seed = 1;
+            const auto random = [&seed] { seed = seed * 1664525u + 1013904223u; return double(seed >> 8) / 16777216.0 - 0.5; };
+            for (int run = 0; run < 60; ++run) {  // far from the origin, up to a full 300-triangle header
+                std::vector<HullPoint> points;
+                const int count = 4 + run * 15;
+                for (int i = 0; i < count; ++i) {
+                    HullPoint p{random(), random(), random() * (run % 3 ? 1 : 0.0005)};
+                    const double r = std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+                    for (int k = 0; k < 3; ++k) p[k] = float((run % 2 && r > 0 ? p[k] / r : p[k]) * 700 + 15000 - run * 500);
+                    points.push_back(p);
+                }
+                const auto hull = check(points, 0);
+                require(hull.gap < 60, "Hull stays close: 87 vertices on a 700-unit sphere sag about 30");
+                require(hull.prefix.size() <= 1024 - 900, "Hull prefix keeps a full header inside 10 bits");
+            }
+            require(Respawn::packPhysicsTriangles({}).empty(), "No headers leave PHYSICS_TRIANGLES empty");
+            require(Respawn::packPhysicsTriangles({{}, {7, 8, 9}}) ==
+                    std::vector<std::uint8_t>({2, 0, 0xff, 0xff, 3, 0, 7, 8, 9}), "PHYSICS_TRIANGLES size table");
         }
         std::cout << "Texture identity and conservative collision encoding tests passed\n";
         return 0;

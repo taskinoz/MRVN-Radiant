@@ -701,12 +701,19 @@ problems and are within 3% of retail size (Angel City 1,457,525 bytes against
 1,414,872). Run `physics_triangles.py --compare MAP.bsp` to reproduce; the
 in-game effect of a regenerated lump is untested.
 
+### Native writer (30 November 2026)
+
+remap writes the lump for TF1 and TF2 (`respawn/physics_triangles.h`). Retail TF2
+uses the same layout and presence rule (Lagoon 4,257 headers, mp_box 37).
+Because remap gives each triangle its own vertices, a 300-triangle header spreads
+hull vertices over 900 indices; the header then begins with copies of the hull's
+vertices and triangles index past them (at most 87 + 897, inside 10 bits). Hulls
+whose face planes do not survive rounding to float metres are coarsened. In R1Delta
+barrels rest on curved patches with these hulls (12 of 12) and fall through with the
+empty lump or with `physics_triangles.py` hulls (1 and 0 of 12); see GOALS.md TF1-01.
+
 ## Still missing
 
-- **PHYSICS_TRIANGLES:** decoded and validated (above), but remap writes it
-  empty. `tools/respawn/physics_triangles.py --write OUTPUT.bsp INPUT.bsp`
-  can copy a v29 BSP and append an equivalent lump without changing the native
-  remap default. The native remap writer is not implemented yet.
 - **Patch collision coverage:** correctly facing flat-entity rays and isolated
   VPhysics drops pass in TFO. The new six-surface sweep fixture covers 156
   front-facing world ray/hull cases. Exact convex merging fixes the reproduced

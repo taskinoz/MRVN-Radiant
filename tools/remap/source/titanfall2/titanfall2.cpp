@@ -25,6 +25,7 @@
 #include "../remap.h"
 #include "../bspfile_abstract.h"
 #include "../respawn/lump_versions.h"
+#include "../respawn/physics_triangles.h"
 #include "../respawn/stage_timer.h"
 #include <ctime>
 #include "mp_menu.h"
@@ -155,6 +156,7 @@ void WriteR2BSPFile(const char *filename) {
     AddLump(file, header.lumps[R2_LUMP_TRICOLL_TRIS],              Titanfall::Bsp::tricollTriangles);
     AddLump(file, header.lumps[R2_LUMP_TRICOLL_NODES],             Titanfall::Bsp::tricollNodes);
     AddLump(file, header.lumps[R2_LUMP_TRICOLL_HEADERS],           Titanfall::Bsp::tricollHeaders);
+    AddLump(file, header.lumps[R2_LUMP_PHYSICS_TRIANGLES],         Respawn::packPhysicsTriangles(Titanfall::Bsp::tricollHulls));
     AddLump(file, header.lumps[R2_LUMP_TRICOLL_BEVEL_STARTS],      Titanfall::Bsp::tricollBevelStarts);
     AddLump(file, header.lumps[R2_LUMP_TRICOLL_BEVEL_INDICES],      Titanfall::Bsp::tricollBevelIndices);
     AddLump(file, header.lumps[R2_LUMP_CM_GRID_CELLS],             Titanfall::Bsp::cmGridCells);

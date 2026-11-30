@@ -125,8 +125,11 @@ because a retail-complete map needs AI and titan navigation.
   don't occlude baked light, and the 32-ray sky term leaves jagged bands on some
   walls.
   - 29 November 2026 (APEX-19): Apex props now occlude baked light, and the
-    sky term is rotated per texel and filtered. Sharp bands are gone, but some
-    ceilings are now mottled. Patches, bounce and that noise remain open.
+    sky term is rotated per texel and filtered.
+  - 30 November 2026 (APEX-19): Apex now has one diffuse bounce, patch
+    occlusion, and no bands or mottling.
+  - Found 30 November 2026, not changed: with no editor image, remap's white
+    placeholder gives TF1/TF2 bounce an albedo of 0.9 for that material.
 - [x] **ALL-13 Heap address in the Apex sky-ambient light** `[wrong]`: in some
   Apex builds the `emit_skyambient` world light's `normal.x/.y` (lump 0x36,
   +0x18) holds a 64-bit heap address that changes run to run, where it should
@@ -746,14 +749,29 @@ shadows and trigger touch also work.
       shadow only in the new build. The game screenshots
       (`apex-bake-contact.png`) don't prove it: realtime shadows draw a barrel
       shadow in both builds. (Corrected 30 November 2026.)
-    - **Noise remains:** the sharp sky bands are gone, but the shaded ceiling
-      at the top left of those screenshots is now mottled instead. More
-      `_skysamples` or a wider `_skyfilter` should reduce it (not tried).
+  - Progress 30 November 2026 (`.local/respawn/apex-bake-20261130/`,
+    `apex-bounce-contact.png`: old and new compiler in R5Reloaded):
+    - **Ceiling noise.** Rays follow a 4x4 texel pattern instead of a random
+      rotation, filtered directions are weighted by visibility, and the filter
+      does not cross thin walls. Default `_skysamples` is now 128. Against a
+      4,096-ray reference the error in dark areas fell from 0.114 to 0.043
+      (`noise.py`). The mottled ceiling is smooth in game.
+    - **Patches.** World patches occlude baked light. Curved charts are baked at
+      each texel's real position and normal (baked and realtime planes), laid
+      out with the patch's arc-length unwrap.
+    - **Bounce.** One diffuse bounce of sun, static and realtime light into
+      plane A, with Titanfall's keys: `_bouncescale` (default 1, 0 is off),
+      `_bouncesamples` (64), `_bouncefilter` (2). Materials without an editor
+      image use an albedo of 0.2.
+    - **Against retail:** in sun-shaded texels with little sky, the fixture's
+      medians are 0.065 and 0.046 (sun about 1.5); World's Edge has 0.105 and
+      0.074 (sun 1.95). Same order; no identical scene was compared.
+    - **Regression:** 76 results pass; `apex-bake` covers the patch shadow,
+      patch self-shadowing and bounce.
   - Still open:
-    - patches don't occlude: their charts are fitted planes, so patch prisms
-      could shadow their own texels;
-    - no bounce light;
-    - no comparison with retail lightmaps.
+    - the user has not looked at the new shots;
+    - a like-for-like retail comparison;
+    - a faint half-shadow on the outermost texel row of sharply bent patches.
 
 ### Materials, models and packaging
 

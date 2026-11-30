@@ -1345,6 +1345,45 @@ def apex_probe_placement_fixture(folder, command, reports, game):
                     'probes': {name: len(v) for name, v in placed.items()}, 'issues': []})
 
 
+def apex_bake_fixture(folder, command, reports, game):
+    """Apex lightmap bake (APEX-19): a curved patch awning must shadow the floor
+    below it without shadowing itself, and sunlight on that floor must bounce."""
+    rows = [' '.join(f'( {x} {y} {h} {i/2} {j/2} )' for j, y in enumerate((-128, 0, 128)))
+            for i, (x, h) in enumerate(((-128, 96), (0, 160), (128, 96)))]
+    awning = '{\npatchDef2\n{\ncompat/bump\n( 3 3 0 0 0 )\n(\n' + '\n'.join(f'( {r} )' for r in rows) + '\n)\n}\n}'
+    planes = {}
+    for name, bounce, parts in (('plain', '0', [awning]), ('bounce', '1', [awning]), ('open', '1', [])):
+        path = folder / f'apex-bake-{name}.map'
+        world = [box((-512, -512, -16), (512, 512, 0), 'bump'), box((-512, 512, 0), (512, 528, 256), 'bump'), *parts]
+        path.write_text('{\n"classname" "worldspawn"\n"_bouncescale" "' + bounce + '"\n' + '\n'.join(world) + '\n}\n' +
+            entity(classname='light_environment', origin='0 0 400', angles='80 90 0', pitch='-80',
+                   _light='255 255 255 400', _ambient='0 0 0 0') +
+            entity(classname='info_player_start', origin='0 -400 8'))
+        with path.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        data = path.with_suffix('.bsp').read_bytes()
+        lumps = inspect(path.with_suffix('.bsp'))['lumps']
+        _, width, height = struct.unpack_from('<IHH', data, lumps[0x53]['offset'])
+        texels, start = width * height, lumps[0x62]['offset']
+        sky = data[start:start + texels * 8]
+        colour = [sum(sky[i * 4:i * 4 + 3]) * (sky[i * 4 + 3] / 255 * 3.984375 + 0.015625) / 765 for i in range(texels)]
+        planes[name] = (colour, sky[texels * 4 + 3::4])
+    if planes['plain'][1] != planes['bounce'][1]:
+        raise RuntimeError('Apex bounce changed sun visibility')
+    log = (folder / 'apex-bake-bounce.log').read_text(errors='replace')
+    if '8 patch triangles for lighting' not in log:
+        raise RuntimeError('Apex patches are not light occluders')
+    gained = sum(b - a > 0.005 for a, b in zip(planes['plain'][0], planes['bounce'][0]))
+    if gained < 50 or any(b < a - 0.005 for a, b in zip(planes['plain'][0], planes['bounce'][0])):
+        raise RuntimeError(f'Apex bounce lit only {gained} texels or darkened some')
+    # The 256-unit awning shadows about 17x17 floor texels. Its own chart faces
+    # the sun, so more dark texels than that would mean it shadows itself.
+    shadow = planes['bounce'][1].count(0) - planes['open'][1].count(0)
+    if not 200 < shadow < 400:
+        raise RuntimeError(f'Apex awning adds {shadow} sun-shadowed texels')
+    reports.append({'game': game, 'fixture': 'apex-bake', 'issues': []})
+
+
 def apex_shadow_environments_fixture(folder, command, reports, game):
     """Two Apex light environments, as retail S3 mp_rr_canyonlands_staging
     has them (APEX-18): environment *0 owns casters outside any volume, a
@@ -1658,6 +1697,7 @@ def main():
             apex_alpha_shadow_fixture(folder, command, reports, game)
             apex_probe_placement_fixture(folder, command, reports, game)
             apex_shadow_environments_fixture(folder, command, reports, game)
+            apex_bake_fixture(folder, command, reports, game)
         if game != "apexlegends":
             tangent_checks(bsp, game == "titanfallonline")
             if game == "titanfallonline":

@@ -325,6 +325,10 @@ struct SurfaceLightmap_t {
     float vMin, vMax;           // Tangent-space V bounds (for proper UV normalization)
     std::vector<Vector3> luxels;         // Per-texel direct lighting (RGB HDR)
     std::vector<Vector3> indirectLuxels;  // Per-texel indirect/ambient lighting (RGB HDR)
+    // Curved charts: the real surface position and normal of every texel.
+    // Empty for planar charts, whose texels lie on `plane`.
+    std::vector<Vector3> texelPositions, texelNormals;
+    bool curved = false;  // texture coordinates come from LightmapBuild::vertexUnwrap
 };
 
 
@@ -333,6 +337,7 @@ namespace LightmapBuild {
     std::vector<SurfaceLightmap_t> surfaces;
     std::vector<std::vector<bool>> atlasUsed;  // Per-page usage bitmap
     std::vector<std::vector<int>> vertexSurface;  // Per mesh: vertex index -> surfaces index (-1: none)
+    std::vector<std::vector<Vector2>> vertexUnwrap;  // Per mesh: vertex chart coordinates (curved charts)
     int currentPage = 0;
     int pageRowHeight = 0;      // Current row height for simple packing
     int pageCursorX = 0;        // Current X position in row
@@ -491,6 +496,9 @@ struct LightmapChart_t {
     Plane3f plane;
     Vector3 origin, tangent, bitangent;
     float   uMin, uMax, vMin, vMax;
+    bool    curved = false;
+    std::vector<uint32_t> triangles;  // curved charts only
+    std::vector<Vector2> unwrap;      // per vertex: chart coordinates
 };
 
 namespace {
@@ -583,6 +591,8 @@ static std::vector<LightmapChart_t> BuildLightmapCharts(const Shared::Mesh_t &me
                 if (!seen[v]) { seen[v] = true; chart.vertices.push_back(v); chart.bounds.extend(mesh.vertices[v].xyz); }
             }
         }
+        chart.curved = countedComponents.size() == 1 && !info[*countedComponents.begin()].planar;
+        if (chart.curved) chart.triangles = triangles;
         if (vector3_length(normal) < 1e-6f) normal = Vector3(0, 0, 1);
         normal = vector3_normalised(normal);
         // Triangle winding does not say which side is the surface's front;
@@ -599,15 +609,95 @@ static std::vector<LightmapChart_t> BuildLightmapCharts(const Shared::Mesh_t &me
         chart.origin = chart.bounds.mins - normal * (vector3_dot(normal, chart.bounds.mins) - chart.plane.dist());
         chart.uMin = chart.vMin = FLT_MAX;
         chart.uMax = chart.vMax = -FLT_MAX;
+        // Patches carry an arc-length unwrap (Shared::MakeMeshes). Use it when no
+        // triangle flips, so a strongly curved patch does not fold over itself.
+        bool unwrapped = chart.curved;
+        int orientation = 0;
+        for (uint32_t t : chart.triangles) {
+            const Shared::Vertex_t *corner[3];
+            for (int k = 0; k < 3; k++) corner[k] = &mesh.vertices[mesh.triangles[t * 3 + k]];
+            if (vector3_length(vector3_cross(corner[1]->xyz - corner[0]->xyz, corner[2]->xyz - corner[0]->xyz)) < 1e-4f) continue;
+            const Vector2 a = corner[1]->lightmapUV - corner[0]->lightmapUV, b = corner[2]->lightmapUV - corner[0]->lightmapUV;
+            const float area = a.x() * b.y() - a.y() * b.x();
+            const int sign = area > 1e-6f ? 1 : area < -1e-6f ? -1 : 0;
+            if (!sign || (orientation && sign != orientation)) unwrapped = false;
+            orientation = sign;
+        }
         for (uint32_t v : chart.vertices) {
             const Vector3 local = mesh.vertices[v].xyz - chart.origin;
-            const float u = vector3_dot(local, chart.tangent), w = vector3_dot(local, chart.bitangent);
+            const float u = unwrapped ? mesh.vertices[v].lightmapUV.x() * Shared::luxelSize : vector3_dot(local, chart.tangent);
+            const float w = unwrapped ? mesh.vertices[v].lightmapUV.y() * Shared::luxelSize : vector3_dot(local, chart.bitangent);
+            if (chart.curved) chart.unwrap.push_back(Vector2(u, w));
             chart.uMin = std::min(chart.uMin, u); chart.uMax = std::max(chart.uMax, u);
             chart.vMin = std::min(chart.vMin, w); chart.vMax = std::max(chart.vMax, w);
         }
         result.push_back(std::move(chart));
     }
     return result;
+}
+
+/*
+    RasterizeCurvedChart
+    Real position and normal of every texel of a curved chart. Texels outside
+    the triangles copy their nearest covered neighbour.
+*/
+static void RasterizeCurvedChart(const Shared::Mesh_t &mesh, const LightmapChart_t &chart, SurfaceLightmap_t &surf) {
+    const int width = surf.rect.width, height = surf.rect.height;
+    const std::size_t count = (std::size_t)width * height;
+    surf.texelPositions.assign(count, Vector3(0, 0, 0));
+    surf.texelNormals.assign(count, surf.plane.normal());
+    std::vector<uint8_t> covered(count, 0);
+    std::unordered_map<uint32_t, Vector2> texel;
+    for (std::size_t i = 0; i < chart.vertices.size(); i++) {
+        const float u = surf.uMax > surf.uMin ? (chart.unwrap[i].x() - surf.uMin) / (surf.uMax - surf.uMin) : 0.0f;
+        const float v = surf.vMax > surf.vMin ? (chart.unwrap[i].y() - surf.vMin) / (surf.vMax - surf.vMin) : 0.0f;
+        texel[chart.vertices[i]] = Vector2(u * (width - 1), v * (height - 1));
+    }
+    for (uint32_t t : chart.triangles) {
+        const uint32_t index[3] = {mesh.triangles[t * 3], mesh.triangles[t * 3 + 1], mesh.triangles[t * 3 + 2]};
+        const Vector2 a = texel[index[0]], b = texel[index[1]], c = texel[index[2]];
+        const double area = double(b.x() - a.x()) * (c.y() - a.y()) - double(b.y() - a.y()) * (c.x() - a.x());
+        if (std::fabs(area) < 1e-9) continue;
+        const int x0 = std::max(0, (int)std::floor(std::min({a.x(), b.x(), c.x()}))), x1 = std::min(width - 1, (int)std::ceil(std::max({a.x(), b.x(), c.x()})));
+        const int y0 = std::max(0, (int)std::floor(std::min({a.y(), b.y(), c.y()}))), y1 = std::min(height - 1, (int)std::ceil(std::max({a.y(), b.y(), c.y()})));
+        for (int y = y0; y <= y1; y++) {
+            for (int x = x0; x <= x1; x++) {
+                const std::size_t i = (std::size_t)y * width + x;
+                if (covered[i]) continue;
+                const double w1 = ((x - a.x()) * double(c.y() - a.y()) - (y - a.y()) * double(c.x() - a.x())) / area;
+                const double w2 = (double(b.x() - a.x()) * (y - a.y()) - double(b.y() - a.y()) * (x - a.x())) / area;
+                const double w0 = 1.0 - w1 - w2;
+                if (std::min({w0, w1, w2}) < -1e-3) continue;
+                const Shared::Vertex_t &p = mesh.vertices[index[0]], &q = mesh.vertices[index[1]], &r = mesh.vertices[index[2]];
+                surf.texelPositions[i] = p.xyz * float(w0) + q.xyz * float(w1) + r.xyz * float(w2);
+                const Vector3 normal = p.normal * float(w0) + q.normal * float(w1) + r.normal * float(w2);
+                if (vector3_length(normal) > 1e-4f) surf.texelNormals[i] = vector3_normalised(normal);
+                covered[i] = 1;
+            }
+        }
+    }
+    std::vector<std::size_t> queue;
+    for (std::size_t i = 0; i < count; i++)
+        if (covered[i]) queue.push_back(i);
+    if (queue.empty()) {  // smaller than a texel: use the fitted plane
+        surf.texelPositions.clear();
+        surf.texelNormals.clear();
+        return;
+    }
+    for (std::size_t head = 0; head < queue.size(); head++) {
+        const std::size_t i = queue[head];
+        const int x = int(i % width), y = int(i / width);
+        for (const auto &step : {std::array<int, 2>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            const int xx = x + step[0], yy = y + step[1];
+            if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
+            const std::size_t j = (std::size_t)yy * width + xx;
+            if (covered[j]) continue;
+            covered[j] = 1;
+            surf.texelPositions[j] = surf.texelPositions[i];
+            surf.texelNormals[j] = surf.texelNormals[i];
+            queue.push_back(j);
+        }
+    }
 }
 
 /*
@@ -672,6 +762,7 @@ void ApexLegends::SetupSurfaceLightmaps() {
     LightmapBuild::surfaces.clear();
     LightmapBuild::atlasUsed.clear();
     LightmapBuild::vertexSurface.assign(Shared::meshes.size(), {});
+    LightmapBuild::vertexUnwrap.assign(Shared::meshes.size(), {});
     ApexLegends::Bsp::lightmapPages.clear();
     LightmapBuild::currentPage = 0;
     LightmapBuild::pageCursorX = 0;
@@ -746,6 +837,13 @@ void ApexLegends::SetupSurfaceLightmaps() {
             const int surfaceIndex = static_cast<int>(LightmapBuild::surfaces.size());
             for (uint32_t vertex : chart.vertices) {
                 LightmapBuild::vertexSurface[meshIndex][vertex] = surfaceIndex;
+            }
+            if (chart.curved) {
+                auto &unwrap = LightmapBuild::vertexUnwrap[meshIndex];
+                unwrap.resize(mesh.vertices.size(), Vector2(0, 0));
+                for (std::size_t i = 0; i < chart.vertices.size(); i++) unwrap[chart.vertices[i]] = chart.unwrap[i];
+                surfLM.curved = true;
+                RasterizeCurvedChart(mesh, chart, surfLM);
             }
             LightmapBuild::surfaces.push_back(std::move(surfLM));
             litSurfaces++;
@@ -1115,7 +1213,22 @@ static TexelLighting_t ComputeLightingAtPoint(const Vector3 &worldPos, const Vec
     ComputeTexelWorldPos
     Compute world-space position for a (potentially sub-texel) coordinate.
 */
+static Vector3 TexelNormal(const SurfaceLightmap_t &surf, int x, int y) {
+    return surf.texelNormals.empty() ? surf.plane.normal() : surf.texelNormals[(std::size_t)y * surf.rect.width + x];
+}
+
 static Vector3 ComputeTexelWorldPos(const SurfaceLightmap_t &surf, float texelX, float texelY) {
+    if (!surf.texelPositions.empty()) {
+        const int width = surf.rect.width, height = surf.rect.height;
+        const float x = std::clamp(texelX, 0.0f, float(width - 1)), y = std::clamp(texelY, 0.0f, float(height - 1));
+        const int x0 = int(x), y0 = int(y), x1 = std::min(x0 + 1, width - 1), y1 = std::min(y0 + 1, height - 1);
+        const float fx = x - x0, fy = y - y0;
+        const auto blend = [&](const std::vector<Vector3> &v) {
+            return (v[(std::size_t)y0 * width + x0] * (1 - fx) + v[(std::size_t)y0 * width + x1] * fx) * (1 - fy)
+                 + (v[(std::size_t)y1 * width + x0] * (1 - fx) + v[(std::size_t)y1 * width + x1] * fx) * fy;
+        };
+        return blend(surf.texelPositions) + TexelNormal(surf, int(x + 0.5f), int(y + 0.5f)) * 0.1f;
+    }
     float normalizedU = (surf.rect.width > 1) ? texelX / (surf.rect.width - 1) : 0.5f;
     float normalizedV = (surf.rect.height > 1) ? texelY / (surf.rect.height - 1) : 0.5f;
     normalizedU = std::max(0.0f, std::min(1.0f, normalizedU));
@@ -1913,7 +2026,24 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
         sealers.push_back(out);
         if (!sky && !translucent) brushes.push_back(std::move(out));
     }
-    Sys_Printf("  %zu occluder brushes and %zu prop triangles for lighting\n", brushes.size(), g_propPrisms.size());
+    // World patches occlude like props. Lightmap rays start off the patch's own
+    // surface (RasterizeCurvedChart), outside its prisms.
+    const std::size_t propTriangles = g_propPrisms.size();
+    for (const parseMesh_t *patch = world.patches; patch; patch = patch->next) {
+        if (patch->shaderInfo->compileFlags & (C_SKY | C_NODRAW | C_TRANSLUCENT | C_ALPHASHADOW)) continue;
+        const mesh_t &grid = patch->mesh;
+        for (int y = 0; y + 1 < grid.height; y++) {
+            for (int x = 0; x + 1 < grid.width; x++) {
+                const int i = x + y * grid.width;
+                const Vector3 &a = grid.verts[i].xyz, &b = grid.verts[i + grid.width].xyz;
+                const Vector3 &c = grid.verts[i + grid.width + 1].xyz, &d = grid.verts[i + 1].xyz;
+                AddBakeOccluderTriangle(a, b, c);
+                AddBakeOccluderTriangle(a, c, d);
+            }
+        }
+    }
+    Sys_Printf("  %zu occluder brushes, %zu prop and %zu patch triangles for lighting\n", brushes.size(), propTriangles,
+               g_propPrisms.size() - propTriangles);
     brushes.insert(brushes.end(), g_propPrisms.begin(), g_propPrisms.end());
     g_occluders = std::make_unique<Respawn::Bake::Occluders>(std::move(brushes));
     g_sealers = std::make_unique<Respawn::Bake::Occluders>(std::move(sealers));
@@ -2006,6 +2136,18 @@ static bool OccludersInside(const Vector3 &point) {
     return g_occluders && g_occluders->inside(ToV3(point));
 }
 
+// Between texels a curved chart's position is a chord, which can dip under a
+// facet edge. Start such rays above the surface, so it does not shadow itself.
+static Vector3 TexelRayStart(const SurfaceLightmap_t &surf, float x, float y, const Vector3 &n, float offset) {
+    const Vector3 start = ComputeTexelWorldPos(surf, x, y) + n * offset;
+    if (surf.texelPositions.empty() || !g_occluders) return start;
+    constexpr float kLift = 4.0f;
+    double fraction = 0;
+    Respawn::Bake::V3 normal{};
+    if (g_occluders->firstHit(ToV3(start), ToV3(start + n * kLift), fraction, normal)) return start + n * float(kLift * fraction + 0.5);
+    return start;
+}
+
 static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
     // Each texel takes the sun and ambient of the light environment holding it.
     std::vector<const WorldLight_t *> ambients, suns;
@@ -2013,86 +2155,108 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
         ambients.push_back(ApexLegends::EnvironmentWorldLight(slot, emit_skyambient));
         suns.push_back(ApexLegends::EnvironmentWorldLight(slot, emit_skylight));
     }
-    std::vector<const WorldLight_t *> statics;
+    std::vector<const WorldLight_t *> statics, realtimes;
     for (const WorldLight_t &light : ApexLegends::Bsp::worldLights) {
-        if ((light.type == emit_point || light.type == emit_spotlight) && BakeLocalLight(light)) statics.push_back(&light);
+        if (light.type == emit_point || light.type == emit_spotlight) (BakeLocalLight(light) ? statics : realtimes).push_back(&light);
     }
     // Sky rays per texel and the filter radius (texels, 0 = off) that smooths
-    // sky visibility within each chart, as the Titanfall baker does. Each
-    // texel rotates the ray spiral by a hash, so neighbours sample different
-    // directions: a fixed spiral turns occluder edges into jagged bands.
-    int kSkyRays = 32, kSkyFilter = 1;
+    // sky visibility within each chart. The ray spiral is offset by a 4x4
+    // texel pattern, so a 4x4 block samples 16 interleaved ray sets: a fixed
+    // spiral turns occluder edges into jagged bands, a random one into noise.
+    // Against a 4096-ray reference, 128 rays and radius 1 err least: wider
+    // filters blur contact shadows more than they remove noise.
+    int kSkyRays = 128, kSkyFilter = 1;
     entities[0].read_keyvalue(kSkyRays, "_skysamples");
     entities[0].read_keyvalue(kSkyFilter, "_skyfilter");
-    kSkyRays = std::clamp(kSkyRays, 1, 256);
+    kSkyRays = std::clamp(kSkyRays, 1, 4096);
     kSkyFilter = std::clamp(kSkyFilter, 0, 8);
+    // One diffuse bounce into plane A, with the Titanfall baker's keys. It is
+    // unscaled: baked and realtime light share plane A's unit.
+    float kBounceScale = 1.0f;
+    int kBounceRays = 64, kBounceFilter = 2;
+    entities[0].read_keyvalue(kBounceScale, "_bouncescale");
+    entities[0].read_keyvalue(kBounceRays, "_bouncesamples");
+    entities[0].read_keyvalue(kBounceFilter, "_bouncefilter");
+    kBounceRays = std::clamp(kBounceRays, 1, 1024);
+    kBounceFilter = std::clamp(kBounceFilter, 0, 8);
+    const bool bounce = kBounceScale > 0.0f;
     constexpr double kAmbientScale = 0.04;  // TF2 baker default, calibrated on retail SKY A
-    constexpr float kFar = 65536.0f, kRayOffset = 0.5f;
+    constexpr float kFar = 65536.0f;
 
     std::atomic<std::size_t> texels{0}, buried{0};
     const auto started = std::chrono::steady_clock::now();
     // Per surface: 8 bytes per texel and whether it was baked; committed below
     // on one thread (computed is a vector<bool>).
     std::vector<std::vector<std::array<uint8_t, 8>>> results(LightmapBuild::surfaces.size());
-    std::vector<std::vector<uint8_t>> baked(LightmapBuild::surfaces.size());
+    std::vector<std::vector<uint8_t>> baked(LightmapBuild::surfaces.size()), usable(LightmapBuild::surfaces.size());
+    std::vector<std::vector<Vector3>> starts(LightmapBuild::surfaces.size()), colours(LightmapBuild::surfaces.size()),
+                                      incident(LightmapBuild::surfaces.size());
+    static constexpr uint8_t kPattern[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
     Respawn::Bake::detail::parallelFor(LightmapBuild::surfaces.size(), 0, [&](std::size_t s) {
         const SurfaceLightmap_t &surf = LightmapBuild::surfaces[s];
         results[s].assign((size_t)surf.rect.width * surf.rect.height, {});
         baked[s].assign(results[s].size(), 0);
-        const Vector3 n = surf.plane.normal();
+        const bool curved = !surf.texelNormals.empty();
+        constexpr float kRayOffset = 0.5f;
         Vector3 t, b;
         ComputeSurfaceBasis(surf.plane, t, b);
         const int width = surf.rect.width, height = surf.rect.height;
         const std::size_t count = (std::size_t)width * height;
-        std::vector<Vector3> starts(count);
-        std::vector<uint8_t> usable(count, 0);
+        starts[s].assign(count, Vector3(0, 0, 0));
+        usable[s].assign(count, 0);
+        colours[s].assign(count, Vector3(0, 0, 0));
+        incident[s].assign(count, Vector3(0, 0, 0));
         std::vector<float> fractions(count, 0.0f);
-        std::vector<Vector3> bents(count, n);
+        std::vector<Vector3> bents(count, Vector3(0, 0, 0));
 
         // Pass 1: ray start per texel and its sky visibility.
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 const std::size_t i = (size_t)y * width + x;
+                const Vector3 n = TexelNormal(surf, x, y);
+                if (curved) ComputeSurfaceBasis(Plane3f(n, 0), t, b);
                 // Start just off the surface; nudge within the texel when the
                 // centre is buried in a touching brush.
-                Vector3 start = ComputeTexelWorldPos(surf, (float)x, (float)y) + n * kRayOffset;
+                Vector3 start = TexelRayStart(surf, (float)x, (float)y, n, kRayOffset);
                 if (OccludersInside(start)) {
                     bool freed = false;
                     for (int k = 0; k < 8 && !freed; k++) {
                         const float dx = (k & 1 ? 0.4f : -0.4f) * (k < 4 ? 1.0f : 0.5f);
                         const float dy = (k & 2 ? 0.4f : -0.4f) * (k < 4 ? 1.0f : 0.5f);
-                        const Vector3 p = ComputeTexelWorldPos(surf, x + dx, y + dy) + n * kRayOffset;
+                        const Vector3 p = TexelRayStart(surf, x + dx, y + dy, n, kRayOffset);
                         if (!OccludersInside(p)) { start = p; freed = true; }
                     }
                     if (!freed) { buried++; continue; }  // dilation fills it from neighbours
                 }
-                starts[i] = start;
-                usable[i] = 1;
+                starts[s][i] = start;
+                usable[s][i] = 1;
 
-                // Sky: cosine-weighted hemisphere, golden-angle spiral rotated per texel.
-                const uint32_t seed = Respawn::Bake::detail::hash(uint32_t(i * 2654435761u + s * 40503u));
-                const float rotate = (seed & 0xffff) / 65536.0f;
+                // Sky: cosine-weighted hemisphere, golden-angle spiral offset per texel.
+                const int cell = kPattern[(y & 3) * 4 + (x & 3)];
+                const float jitter = (cell + 0.5f) / 16.0f, rotate = std::fmod(cell * 0.754877666f, 1.0f);
                 int open = 0;
                 Vector3 bent(0, 0, 0);
                 for (int k = 0; k < kSkyRays; k++) {
-                    const float u = (k + 0.5f) / kSkyRays;
+                    const float u = (k + jitter) / kSkyRays;
                     const float a = 6.28318531f * std::fmod(k * 0.618033989f + rotate, 1.0f);
                     const float r = std::sqrt(u), z = std::sqrt(1.0f - u);
                     const Vector3 dir = t * (r * std::cos(a)) + b * (r * std::sin(a)) + n * z;
                     if (!OccludersBlocked(start, start + dir * kFar)) { open++; bent = bent + dir; }
                 }
                 fractions[i] = open / float(kSkyRays);
-                bents[i] = open ? vector3_normalised(bent) : n;
+                bents[i] = open ? vector3_normalised(bent) * fractions[i] : Vector3(0, 0, 0);
             }
         }
-        // Tent filter over unburied texels of this (planar) chart.
+        // Tent filter over unburied texels of this (planar) chart. Directions are
+        // weighted by visibility. Texels that differ a lot only mix when they see
+        // each other, so light does not leak through a thin wall on the chart.
         if (kSkyFilter > 0) {
             std::vector<float> fOut(fractions);
             std::vector<Vector3> bOut(bents);
             for (int y = 0; y < height; y++) {
                 for (int x = 0; x < width; x++) {
                     const std::size_t i = (size_t)y * width + x;
-                    if (!usable[i]) continue;
+                    if (!usable[s][i]) continue;
                     float sum = 0.0f, total = 0.0f;
                     Vector3 dir(0, 0, 0);
                     for (int dy = -kSkyFilter; dy <= kSkyFilter; dy++) {
@@ -2102,7 +2266,8 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                             const int xx = x + dx;
                             if (xx < 0 || xx >= width) continue;
                             const std::size_t j = (size_t)yy * width + xx;
-                            if (!usable[j]) continue;
+                            if (!usable[s][j]) continue;
+                            if (std::abs(fractions[j] - fractions[i]) > 0.25f && OccludersBlocked(starts[s][i], starts[s][j])) continue;
                             const float w = float(kSkyFilter + 1 - std::abs(dx)) * float(kSkyFilter + 1 - std::abs(dy));
                             sum += fractions[j] * w;
                             dir = dir + bents[j] * w;
@@ -2110,7 +2275,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                         }
                     }
                     fOut[i] = sum / total;
-                    bOut[i] = vector3_length(dir) > 1e-6f ? vector3_normalised(dir) : n;
+                    bOut[i] = dir * (1.0f / total);
                 }
             }
             fractions.swap(fOut);
@@ -2121,10 +2286,10 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 const std::size_t i = (size_t)y * width + x;
-                if (!usable[i]) continue;
-                const Vector3 start = starts[i];
+                if (!usable[s][i]) continue;
+                const Vector3 start = starts[s][i], n = TexelNormal(surf, x, y);
                 const float fraction = fractions[i];
-                const Vector3 skyVector = fraction > 0.0f ? bents[i] * std::cbrt(fraction) : Vector3(0, 0, 0);
+                const Vector3 skyVector = vector3_length(bents[i]) > 1e-6f ? vector3_normalised(bents[i]) * std::cbrt(fraction) : Vector3(0, 0, 0);
                 const std::size_t environment = ApexLegends::LightEnvironmentAt(start);
                 const WorldLight_t *sun = suns[environment < suns.size() ? environment : 0];
                 const WorldLight_t *ambient = ambients[environment < ambients.size() ? environment : 0];
@@ -2136,7 +2301,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                     if (vector3_dot(n, toSun) > 0.0f) {
                         int lit = 0;
                         for (int k = 0; k < 4; k++) {
-                            const Vector3 p = ComputeTexelWorldPos(surf, x + (k & 1 ? 0.25f : -0.25f), y + (k & 2 ? 0.25f : -0.25f)) + n * kRayOffset;
+                            const Vector3 p = TexelRayStart(surf, x + (k & 1 ? 0.25f : -0.25f), y + (k & 2 ? 0.25f : -0.25f), n, kRayOffset);
                             if (!OccludersBlocked(p, p + toSun * kFar)) lit++;
                         }
                         sunVisible = lit / 4.0f;
@@ -2158,6 +2323,23 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                     if (OccludersBlocked(start, light->origin - l * 1.0f)) continue;
                     colour = colour + light->intensity * scale;
                 }
+                // Everything reaching the surface, for the bounce.
+                colours[s][i] = colour;
+                if (bounce) {
+                    Vector3 total = colour;
+                    if (sun && sunVisible > 0.0f) total = total + sun->intensity * (sunVisible * std::max(0.0f, float(vector3_dot(n, sun->normal * -1.0f))));
+                    for (const WorldLight_t *light : realtimes) {
+                        const Vector3 toLight = light->origin - start;
+                        const float dist = vector3_length(toLight);
+                        if (dist < 1.0f || (light->radius > 0.0f && dist > light->radius)) continue;
+                        const Vector3 l = toLight * (1.0f / dist);
+                        const float lambert = vector3_dot(n, l);
+                        if (lambert <= 0.0f) continue;
+                        const float scale = ApexLegends::LocalLightFalloff(*light, dist) * ApexLegends::LocalLightSpot(*light, l * -1.0f) * lambert;
+                        if (scale > 0.0f && !OccludersBlocked(start, light->origin - l * 1.0f)) total = total + light->intensity * scale;
+                    }
+                    incident[s][i] = total;
+                }
 
                 const auto planeA = Respawn::Bake::encodeRGBM(ToV3(colour));
                 auto planeB = Respawn::Bake::encodeDirection(ToV3(skyVector));
@@ -2170,6 +2352,67 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
             }
         }
     });
+    // Pass 3: one diffuse bounce, gathered from the light reaching each surface.
+    if (bounce) {
+        Respawn::Bake::RadianceGrid grid(32.0);
+        for (std::size_t s = 0; s < LightmapBuild::surfaces.size(); s++) {
+            const SurfaceLightmap_t &surf = LightmapBuild::surfaces[s];
+            // Average texture colour, linearised; 0.2 when the material has no
+            // editor image (Apex materials usually do not).
+            Respawn::Bake::V3 albedo{0.2, 0.2, 0.2};
+            const shaderInfo_t *shader = Shared::meshes[surf.meshIndex].shaderInfo;
+            if (shader->shaderImage && !strEqual(shader->shaderImage->name.c_str(), DEFAULT_IMAGE)) {
+                const Color4f &average = shader->averageColor;
+                const float range = std::max({average[0], average[1], average[2]}) > 1.0f ? 255.0f : 1.0f;
+                const auto linear = [&](float c) { return std::clamp(std::pow(c / range, 2.2), 0.02, 0.9); };
+                if (average[0] + average[1] + average[2] > 0.0f) albedo = {linear(average[0]), linear(average[1]), linear(average[2])};
+            }
+            for (int y = 0; y < surf.rect.height; y++) {
+                for (int x = 0; x < surf.rect.width; x++) {
+                    const std::size_t i = (size_t)y * surf.rect.width + x;
+                    if (!usable[s][i]) continue;
+                    const Vector3 &e = incident[s][i];
+                    grid.add(ToV3(starts[s][i]), ToV3(TexelNormal(surf, x, y)), {albedo.x * e.x(), albedo.y * e.y(), albedo.z * e.z()});
+                }
+            }
+        }
+        Respawn::Bake::detail::parallelFor(g_occluders ? LightmapBuild::surfaces.size() : 0, 0, [&](std::size_t s) {
+            const SurfaceLightmap_t &surf = LightmapBuild::surfaces[s];
+            const int width = surf.rect.width, height = surf.rect.height;
+            std::vector<Vector3> gathered((size_t)width * height, Vector3(0, 0, 0));
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    const std::size_t i = (size_t)y * width + x;
+                    if (!usable[s][i]) continue;
+                    const uint32_t seed = uint32_t(std::fmod(kPattern[(y & 3) * 4 + (x & 3)] * 0.754877666, 1.0) * 65536.0);
+                    const auto light = Respawn::Bake::gatherBounce(ToV3(starts[s][i]), ToV3(TexelNormal(surf, x, y)), *g_occluders, grid,
+                                                                   kBounceRays, 4096, seed);
+                    gathered[i] = Vector3(float(light.x), float(light.y), float(light.z));
+                }
+            }
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    const std::size_t i = (size_t)y * width + x;
+                    if (!usable[s][i]) continue;
+                    Vector3 sum(0, 0, 0);
+                    float total = 0.0f;
+                    for (int yy = std::max(0, y - kBounceFilter); yy <= std::min(height - 1, y + kBounceFilter); yy++) {
+                        for (int xx = std::max(0, x - kBounceFilter); xx <= std::min(width - 1, x + kBounceFilter); xx++) {
+                            const std::size_t j = (size_t)yy * width + xx;
+                            if (!usable[s][j]) continue;
+                            // Do not leak through a wall that splits the chart.
+                            if (j != i && OccludersBlocked(starts[s][i], starts[s][j])) continue;
+                            const float w = float(kBounceFilter + 1 - std::abs(xx - x)) * float(kBounceFilter + 1 - std::abs(yy - y));
+                            sum = sum + gathered[j] * w;
+                            total += w;
+                        }
+                    }
+                    const auto planeA = Respawn::Bake::encodeRGBM(ToV3(colours[s][i] + sum * (kBounceScale / total)));
+                    std::memcpy(results[s][i].data(), planeA.data(), 4);
+                }
+            }
+        });
+    }
     for (std::size_t s = 0; s < LightmapBuild::surfaces.size(); s++) {
         const SurfaceLightmap_t &surf = LightmapBuild::surfaces[s];
         ApexLegends::LightmapPage_t &page = ApexLegends::Bsp::lightmapPages[surf.rect.pageIndex];
@@ -2333,6 +2576,10 @@ bool ApexLegends::GetLightmapUV(int meshIndex, int vertexIndex, const Vector3 &w
             // Project onto tangent/bitangent to get local UV
             float localU = vector3_dot(localPos, surf.tangent);
             float localV = vector3_dot(localPos, surf.bitangent);
+            if (meshIndex < static_cast<int>(LightmapBuild::vertexUnwrap.size()) && surf.curved) {
+                localU = LightmapBuild::vertexUnwrap[meshIndex][vertexIndex].x();
+                localV = LightmapBuild::vertexUnwrap[meshIndex][vertexIndex].y();
+            }
             
             // Normalize U/V to [0,1] based on actual tangent-space bounds
             // This properly handles surfaces where vertices can be on either side
@@ -4567,8 +4814,6 @@ void ApexLegends::EmitRealTimeLightmaps() {
     for (const SurfaceLightmap_t &surf : LightmapBuild::surfaces) {
         if (localLights.empty() || surf.rect.pageIndex < 0 || surf.rect.pageIndex >= (int)pageCount) continue;
         PageData &page = pages[surf.rect.pageIndex];
-        const Vector3 normal = surf.plane.normal();
-
         // Lights whose radius can reach this chart at all.
         Vector3 lo(FLT_MAX, FLT_MAX, FLT_MAX), hi(-FLT_MAX, -FLT_MAX, -FLT_MAX);
         for (const Vector3 &corner : {ComputeTexelWorldPos(surf, 0, 0), ComputeTexelWorldPos(surf, surf.rect.width - 1, 0),
@@ -4576,6 +4821,8 @@ void ApexLegends::EmitRealTimeLightmaps() {
                                       ComputeTexelWorldPos(surf, surf.rect.width - 1, surf.rect.height - 1)}) {
             for (int k = 0; k < 3; k++) { lo[k] = std::min(lo[k], corner[k]); hi[k] = std::max(hi[k], corner[k]); }
         }
+        for (const Vector3 &p : surf.texelPositions)
+            for (int k = 0; k < 3; k++) { lo[k] = std::min(lo[k], p[k]); hi[k] = std::max(hi[k], p[k]); }
         std::vector<std::size_t> candidates;
         for (std::size_t index : localLights) {
             const WorldLight_t &light = ApexLegends::Bsp::worldLights[index];
@@ -4596,6 +4843,7 @@ void ApexLegends::EmitRealTimeLightmaps() {
         for (int y = 0; y < surf.rect.height; y++) {
             for (int x = 0; x < surf.rect.width; x++) {
                 const size_t t = (size_t)y * surf.rect.width + x;
+                const Vector3 normal = TexelNormal(surf, x, y);
                 std::vector<TexelPick> found;
                 for (std::size_t index : candidates) {
                     const WorldLight_t &light = ApexLegends::Bsp::worldLights[index];
@@ -4627,7 +4875,7 @@ void ApexLegends::EmitRealTimeLightmaps() {
                         if (dist < 1.0f) { open++; continue; }
                         const Vector3 dir = toLight * (1.0f / dist);
                         if (vector3_dot(normal, dir) <= 0.0f) continue;
-                        const Vector3 start = pos + normal * 1.0f;
+                        const Vector3 start = TexelRayStart(surf, x + ((s & 1) ? 0.25f : -0.25f), y + ((s & 2) ? 0.25f : -0.25f), normal, 1.0f);
                         if (!TraceRayAgainstMeshes(start, dir, std::max(0.0f, dist - 2.0f))) open++;
                     }
                     if (open == 0 || score <= 0.0f) continue;

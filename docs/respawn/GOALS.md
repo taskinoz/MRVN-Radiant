@@ -543,8 +543,9 @@ also work.
     - **Ziplines (`move_rope`) and custom loading screens:** checked in
       Northstar on 2 November 2026 (Gravemind, "Map entities, safety volumes
       and Northstar gameplay adaptation").
-    - **Still open:** titan spawns (a titanfall needs a navmesh, TF2-30),
-      dropship paths (`path_track`, only retail Angel City) and the minimap.
+    - **Titan call-in** works with a baked navmesh (TF2-30, 30 November
+      2026). `info_spawnpoint_titan` match starts were not tested.
+    - **Still open:** dropship paths (`path_track`, only retail Angel City) and the minimap.
     - The class inventory is in
       `.local/respawn/entity-corpus-20261127/tf2.json`.
 
@@ -553,6 +554,15 @@ also work.
 - [ ] **TF2-30 Navmesh generation** `[missing]`: there is no automatic navmesh.
   Calling in a titan without a navmesh failed in game. Frontier Defense and AI
   need navmesh files for every hull.
+  - Progress 30 November 2026 ([RESPAWN_TF2_NAVIGATION.md](RESPAWN_TF2_NAVIGATION.md)):
+    `build_tf2_navmesh.py` and `navmesh/r2nav.cpp` bake all four hulls from a
+    compiled BSP, with parameters read from retail `sp_crashsite`.
+    - **In Northstar** (`.local/respawn/navmesh`): hull clamps and random
+      positions are correct, a grunt walks around a wall through its gap, and a
+      called-in titan drops and stands. The same map without navmeshes crashes
+      in `NavMesh_RandomPositions`.
+  - Still open: static prop collision, jump links, titan and reaper routes,
+    Frontier Defense, and packaging it with ports.
 
 ---
 

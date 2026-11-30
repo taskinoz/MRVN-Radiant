@@ -1,0 +1,20 @@
+# r2nav: headless Titanfall 2 navmesh baker (see r2nav.cpp).
+# Recast/Detour come from r-ex/r2recast (zlib licence), which carries Titanfall 2's
+# Detour layout. Pass -DR2RECAST_DIR=<checkout> to build offline.
+cmake_minimum_required(VERSION 3.16)
+project(r2nav CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(R2RECAST_DIR "" CACHE PATH "r-ex/r2recast checkout (empty: download the pinned commit)")
+if(NOT R2RECAST_DIR)
+    include(FetchContent)
+    FetchContent_Declare(r2recast GIT_REPOSITORY https://github.com/r-ex/r2recast.git GIT_TAG ec84526)
+    FetchContent_GetProperties(r2recast)
+    if(NOT r2recast_POPULATED)
+        FetchContent_Populate(r2recast)
+    endif()
+    set(R2RECAST_DIR ${r2recast_SOURCE_DIR})
+endif()
+file(GLOB RECAST_SOURCES ${R2RECAST_DIR}/Recast/Source/*.cpp ${R2RECAST_DIR}/Detour/Source/*.cpp)
+add_executable(r2nav r2nav.cpp ${RECAST_SOURCES})
+target_include_directories(r2nav PRIVATE ${R2RECAST_DIR}/Recast/Include ${R2RECAST_DIR}/Detour/Include)

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import build_tf2_navmesh as nav
+import build_navmesh as nav
 from inspect_bsp import FormatError
 
 TRI = ((0.0, 0.0, 0.0), (64.0, 0.0, 0.0), (0.0, 64.0, 0.0))
@@ -16,11 +16,11 @@ class NavmeshTests(unittest.TestCase):
     def test_geometry_filters_contents_and_height(self):
         scene = [(1, TRI), (0x10000, TRI), (0x20000, TRI), (1, HIGH)]
         data, count = nav.geometry(scene, [(0.0, 0.0, 8.0)], nav.SOLID | nav.NPC_CLIP, 6000.0)
-        self.assertEqual(count, 2)  # player clip and far geometry are left out
+        self.assertEqual(count, 2)  # far geometry is left out and player clip only blocks jumps
         self.assertEqual(data[:4], b'NAVG')
-        self.assertEqual(struct.unpack_from('<2I', data, 4), (2, 1))
-        self.assertEqual(len(data), 12 + 2 * 36 + 12)
-        self.assertEqual(struct.unpack_from('<9f', data, 12), tuple(v for p in TRI for v in p))
+        self.assertEqual(struct.unpack_from('<3I', data, 4), (2, 1, 1))
+        self.assertEqual(len(data), 16 + 3 * 36 + 12)
+        self.assertEqual(struct.unpack_from('<9f', data, 16), tuple(v for p in TRI for v in p))
 
     def test_geometry_without_solids_is_rejected(self):
         with self.assertRaises(FormatError):
@@ -41,12 +41,34 @@ class NavmeshTests(unittest.TestCase):
         records = {69: [(0, 0, 0, 3, 1, 0, 0, 0)], 66: [(0,)], 3: list(TRI)}
         with mock.patch.object(nav, 'collision_owners', return_value=({(0x40, 0): 1}, None)), \
                 mock.patch.object(nav, 'triangle_indices', return_value=(0, 1, 2)):
-            self.assertEqual(list(nav.triangles(records)), [(1, (TRI[0], TRI[2], TRI[1]))])
+            self.assertEqual(list(nav.titanfall2_triangles(records)), [(1, (TRI[0], TRI[2], TRI[1]))])
 
     def test_unknown_collision_is_an_error(self):
         with mock.patch.object(nav, 'collision_owners', return_value=({(0x20, 0): 1}, None)):
             with self.assertRaises(FormatError):
-                list(nav.triangles({}))
+                list(nav.titanfall2_triangles({}))
+
+    def apex(self, kind, child=0):
+        model = struct.pack('<6f2i4i4f', *[0] * 8, 1, 2, 3, 0, 8.0, 0.0, 0.0, 1 / 65536)
+        node = bytes(48) + struct.pack('<4I', child << 8, 0, kind | 1 << 4, 1 | 1 << 4)
+        leaves = struct.pack('<4I', 0, 0, 1 | 0 << 12, 7 << 29 | 1 << 20)
+        props = bytes(8) + struct.pack('<HBBI', 0, 0, 1, 0)
+        masks = struct.pack('<2I', 0, 0x10001)
+        vertices = bytes(36) + b''.join(struct.pack('<3f', *p) for p in TRI)
+        packed = bytes(18) + b''.join(struct.pack('<3h', *map(int, p)) for p in TRI)
+        return list(nav.apex_triangles(model, vertices, masks, props, bytes(64) + node, leaves, packed))
+
+    def test_apex_float_and_packed_triangles(self):
+        self.assertEqual(self.apex(4), [(0x10001, TRI)])
+        moved = [(x + 8, y, z) for x, y, z in TRI]
+        self.assertEqual(self.apex(5), [(0x10001, tuple(moved))])
+
+    def test_apex_props_are_skipped_and_unknown_leaves_rejected(self):
+        self.assertEqual(self.apex(9), [])
+        with self.assertRaises(FormatError):
+            self.apex(8)
+        with self.assertRaises(FormatError):
+            self.apex(0)  # a node that is its own child
 
 
 if __name__ == '__main__':

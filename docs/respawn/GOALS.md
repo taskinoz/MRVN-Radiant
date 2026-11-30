@@ -551,18 +551,20 @@ also work.
 
 ### Navigation and AI
 
-- [ ] **TF2-30 Navmesh generation** `[missing]`: there is no automatic navmesh.
-  Calling in a titan without a navmesh failed in game. Frontier Defense and AI
-  need navmesh files for every hull.
-  - Progress 30 November 2026 ([RESPAWN_TF2_NAVIGATION.md](RESPAWN_TF2_NAVIGATION.md)):
-    `build_tf2_navmesh.py` and `navmesh/r2nav.cpp` bake all four hulls from a
-    compiled BSP, with parameters read from retail `sp_crashsite`.
+- [ ] **TF2-30 Navmesh generation** `[partial]`: calling in a titan without a
+  navmesh failed in game. Frontier Defense and AI need navmesh files for every hull.
+  - Progress 1 December 2026 ([RESPAWN_NAVMESH.md](RESPAWN_NAVMESH.md)):
+    `build_navmesh.py` and `navmesh/navbake.cpp` bake all four hulls from a
+    compiled BSP, now with jump and climb links, `polyMap` and per-agent
+    reachability, on r5sdk's Recast and ranges measured from the retail campaign.
     - **In Northstar** (`.local/respawn/navmesh`): hull clamps and random
       positions are correct, a grunt walks around a wall through its gap, and a
-      called-in titan drops and stands. The same map without navmeshes crashes
-      in `NavMesh_RandomPositions`.
-  - Still open: static prop collision, jump links, titan and reaper routes,
-    Frontier Defense, and packaging it with ports.
+      called-in titan drops and stands. A grunt climbs a 100-unit platform.
+      The same map without navmeshes crashes in `NavMesh_RandomPositions`.
+    - **Retail Glitch:** 11 of 16 grunts reach their goals on ours and 11 of 16
+      on the NorthstarNavs one (one run each).
+  - Still open: static prop collision (Glitch's bases are separate areas), titan
+    and reaper routes, Frontier Defense, and packaging it with ports.
 
 ---
 
@@ -807,8 +809,14 @@ shadows and trigger touch also work.
 
 ### Navigation and AI
 
-- [ ] **APEX-28 Navmesh files** `[missing]`: R5 maps use separate `.nm` files
-  per hull; none are generated.
+- [ ] **APEX-28 Navmesh files** `[partial]`: R5 maps use separate `.nm` files
+  per hull.
+  - Progress 1 December 2026 ([RESPAWN_NAVMESH.md](RESPAWN_NAVMESH.md)): all five
+    hulls bake from a compiled v47 BSP and `stage_r5_map.py` packages them.
+    - **In R5Reloaded** (dedicated server, one fixture): hull clamps are right and a
+      prowler walks around a wall through its gap and climbs a platform. Without
+      the files it never moves.
+  - Still open: static prop collision, R5Flowstate, large ports and a rendered client.
 
 ### Seasons 0–2 (dropped 28 November 2026)
 

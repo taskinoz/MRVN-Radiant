@@ -7,6 +7,7 @@ The package holds what a native load needs and nothing game-derived:
 
 * ``maps/LEVEL.bsp`` plus all five entity partitions (missing ones are
   written as empty ``ENTITIES02`` partitions, which the engine accepts);
+* navmeshes from ``navmesh/`` beside the BSP, if any (``build_navmesh.py``);
 * ``vpk/{english,}client_`` and ``{english,}server_`` archives, because the
   dedicated server mounts the server archive and the client mounts its own;
 * ``platform/scripts/levels/LEVEL.rson``, its settings ``.kv`` and a tiny
@@ -117,7 +118,10 @@ def build_package(bsp, output, level, paks=DEFAULT_PAKS):
             shutil.copyfile(source, target)
         else:
             target.write_bytes(b"ENTITIES02 num_models=1\n\0")
-    files = {f"maps/{p.name}": p.read_bytes() for p in sorted(maps.iterdir())}
+    for source in sorted((bsp.parent / "navmesh").glob(f"{source_stem}_*.nm")):
+        (maps / "navmesh").mkdir(exist_ok=True)
+        shutil.copyfile(source, maps / "navmesh" / source.name.replace(source_stem, level, 1))
+    files = {p.relative_to(output).as_posix(): p.read_bytes() for p in sorted(maps.rglob("*")) if p.is_file()}
     pack_files(files, output / "vpk", f"client_{level}.bsp.pak000")
     pack_files(files, output / "vpk", f"server_{level}.bsp.pak000")
 

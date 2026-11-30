@@ -30,7 +30,7 @@ says what was tested in game and what wasn't. The tools are indexed in
 | [RESPAWN_TF2_LUMPS.md](RESPAWN_TF2_LUMPS.md) | Cubemaps, probe BSP, CSM objects, collision primitives and noded triangle collision |
 | [RESPAWN_TF1_LUMPS.md](RESPAWN_TF1_LUMPS.md) | Titanfall 1 lighting, tangents, cubemaps, VPhysics, portals and testing in Titanfall Online |
 | [RESPAWN_TF1_NAVIGATION.md](RESPAWN_TF1_NAVIGATION.md) | Native AIN export, offline CRC packaging and two paired grunt route fixtures |
-| [RESPAWN_TF2_NAVIGATION.md](RESPAWN_TF2_NAVIGATION.md) | Titanfall 2 navmesh baking, `.nm` format and Northstar route and titan call-in checks |
+| [RESPAWN_NAVMESH.md](RESPAWN_NAVMESH.md) | Titanfall 2 and Apex navmesh baking with jump links, `.nm` format and in-game checks |
 | [RESPAWN_TF1_PHASE2.md](RESPAWN_TF1_PHASE2.md) | Phase 2 parity checklist, remaining tasks and reproducible TFO baseline |
 | [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md) | Lightmaps, sun, probes and the baker |
 | [RESPAWN_BUILD_PERFORMANCE.md](RESPAWN_BUILD_PERFORMANCE.md) | Compiler speed, memory, worker budgets and before/after output checks |

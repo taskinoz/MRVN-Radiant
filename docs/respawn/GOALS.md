@@ -561,10 +561,12 @@ also work.
       positions are correct, a grunt walks around a wall through its gap, and a
       called-in titan drops and stands. A grunt climbs a 100-unit platform.
       The same map without navmeshes crashes in `NavMesh_RandomPositions`.
-    - **Retail Glitch:** 11 of 16 grunts reach their goals on ours and 11 of 16
-      on the NorthstarNavs one (one run each).
-  - Still open: static prop collision (Glitch's bases are separate areas), titan
-    and reaper routes, Frontier Defense, and packaging it with ports.
+    - **Static props** (`prop_collision.py`, `--models`): on retail Glitch an NPC
+      hull is stuck at 3 of 600 navmesh points, 13 without props and 16 on the
+      NorthstarNavs one. 9 of 16 grunts reach their goals (NorthstarNavs 11).
+      Glitch's bases stay separate because of 24-unit parapets.
+  - Still open: titan and reaper routes, Frontier Defense, and packaging it with
+    ports.
 
 ---
 
@@ -816,7 +818,9 @@ shadows and trigger touch also work.
     - **In R5Reloaded** (dedicated server, one fixture): hull clamps are right and a
       prowler walks around a wall through its gap and climbs a platform. Without
       the files it never moves.
-  - Still open: static prop collision, R5Flowstate, large ports and a rendered client.
+    - **Static props:** a prowler goes over cargo containers; baked without their
+      model it walks through them.
+  - Still open: R5Flowstate, large ports and a rendered client.
 
 ### Seasons 0–2 (dropped 28 November 2026)
 

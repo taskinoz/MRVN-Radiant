@@ -8,8 +8,16 @@ a headless baker built as `r2nav` (set version 5) and `r5nav` (set version 8).
 cmake -S tools/respawn/navmesh -B BUILD
 cmake --build BUILD --config Release
 python tools/respawn/build_navmesh.py --bsp maps/mp_name.bsp \
-    --tools BUILD/Release --output MOD/mod/maps/navmesh
+    --tools BUILD/Release --output MOD/mod/maps/navmesh --models MODELS
 ```
+
+`--models` (repeatable) is a folder holding the static props' model files, by game
+path or by unique file name. Props without a file are left out and listed.
+
+- **Titanfall 2:** `tf2vpk get VPK_dir.vpk models/.../name.mdl > MODELS/models/.../name.mdl`,
+  from the map's VPK and `client_mp_common`.
+- **Apex:** LegionPlus `--export PAK.rpak --loadmodels --mdlfmt rmdl`. LegionPlus 1.5.1
+  crashed on `mp_rr_canyonlands_staging` after 23 of its models.
 
 Northstar loads the files from any mod's `mod/maps/navmesh/`. For Apex, put them in
 `navmesh/` beside the BSP and `stage_r5_map.py` packages them as `maps/navmesh/`.
@@ -37,8 +45,11 @@ Northstar loads the files from any mod's `mod/maps/navmesh/`. For Apex, put them
   Glitch's perimeter tripled the area. Everything else gets group 1 and no walk flag.
 - Steps of 18 units (retail's small hull header says 12, which breaks Glitch's stairs).
 - Jump, climb and gap links, and which groups each kind of agent can reach with them.
-- Not included: static prop collision (it is in the models), brush entities,
-  off-mesh connections such as ziplines, and `.ain` graphs.
+- Static props with collision (`prop_collision.py`). Their contents decide whom they
+  block: Titanfall 2 retail solids carry the NPC clip and Titan clip bits rather than
+  SOLID, and a prop's collision flags take bits away.
+- Not included: brush entities, off-mesh connections such as ziplines, and `.ain`
+  graphs.
 
 ## Format
 
@@ -69,6 +80,18 @@ Northstar loads the files from any mod's `mod/maps/navmesh/`. For Apex, put them
 - R5Reloaded's own `.nm` files for `mp_rr_canyonlands_staging` are early community
   bakes with halved agent sizes and no links. R5Flowstate's are r5sdk bakes, set 8.
 
+## Static prop collision
+
+Models hold two shapes. Traces at 500 points of ten Glitch models (Northstar) and at
+grid points of five Season 3 models (R5Reloaded) show which one the engines use:
+
+| Game | Shapes in the model | Used by line, bullet and NPC hull traces |
+| --- | --- | --- |
+| Titanfall 2 (`.mdl` v53) | map-collision brushes at `0x1cc`, per-triangle tree at `0x198` | the brushes if the model has any, else the triangles. No line hit the triangles of a model with brushes. Of 14 hull hits that could be told apart, 11 fit the brushes and 3, all on one rock, the triangles (the footprint was sampled, so this is the weaker test) |
+| Apex (`.rmdl` v54) | BVHs at `0x214`: detailed, then simple (it matches the `.phy`) | always the simple one; points with only detailed geometry fall through |
+
+Brushes wind outward. The triangle tree and the BVHs wind inward and are flipped.
+
 ## Native evidence
 
 A walled yard divided by a wall with one gap, with a 100-unit platform
@@ -84,10 +107,22 @@ A walled yard divided by a wall with one gap, with a 100-unit platform
 
 Retail Glitch in Northstar: 16 grunts sent to the nearest spawn over 900 units away,
 75 seconds, one run each. **11 of 16 arrive on ours and 11 of 16 on the community
-navmesh**, failing different routes. Ours fails in the two bases, where spawns are in
-separate areas (36 of 56 spawns share one area, community 37). The cause was not
-proven; 1,971 static props are missing from the collision. Our small hull covers 90%
-of the community one and is 12% larger. All four hulls bake in about 40 seconds.
+navmesh**, failing different routes, before props were read. Our small hull covers 90%
+of the community one and is 9% larger.
 
-Open: static prop collision, off-mesh connections, Titan and Reaper routes, Frontier
+With Glitch's 1,970 solid props (24 models):
+
+- An NPC hull is stuck at 3 of 600 random navmesh points. Without props it is 13, and
+  on the community navmesh 16 (and 4 more hang in the air).
+- 9 of 16 grunts arrive. The two lost ones had played a climb-down animation through
+  basalt pillars; traverse animations ignore collision, so 11 was too high.
+- The bases stay separate (30 of 56 spawns share one area). Solid 24-unit parapets and
+  drops divide them; the community mesh joins them by allowing 24-unit steps. Props
+  were not the cause, as first suspected.
+
+R5Reloaded, a gap filled with cargo containers but for one end, one run each: with the
+model, queries inside containers return nothing and a prowler goes over them. Without
+it the same prowler walks straight through a solid container at floor level.
+
+Open: off-mesh connections, Titan and Reaper routes, Frontier
 Defense, R5Flowstate, large ports, and an Apex rendered-client check.

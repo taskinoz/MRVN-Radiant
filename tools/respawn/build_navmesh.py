@@ -8,8 +8,10 @@ r5nav (v47) for each hull. Ground that can be walked, jumped or climbed to from 
 spawn point is kept; player clip stops jumps, so they do not leave the playable area. The files go in a Northstar mod's mod/maps/navmesh/ or an
 Apex game's maps/navmesh/.
 
-Static prop collision (it lives in the models) and brush entities are not read. For
-Apex, only the leaf kinds remap writes are read, not a retail map's.
+Static prop collision lives in the models: pass the folders that hold them with
+--models (.mdl from a VPK, or .rmdl exported from an RPak). Props whose model is not
+there are left out and listed. Brush entities are not read. For Apex, only the leaf
+kinds remap writes are read, not a retail map's.
 
   cmake -S tools/respawn/navmesh -B BUILD && cmake --build BUILD --config Release
   python tools/respawn/build_navmesh.py --bsp maps/mp_name.bsp \\
@@ -27,6 +29,7 @@ from pathlib import Path
 
 from inspect_bsp import FormatError, inspect
 from port_tf2_to_apex import collision_owners, brush_triangles
+from prop_collision import Models, game_lump_props
 from tricoll import triangle_indices
 from validate_records import load_raw_payload, load_records
 
@@ -59,8 +62,11 @@ def seeds(bsp, inventory):
     return sorted(found)
 
 
-def titanfall2_triangles(records):
-    """(contents, triangle) of world collision, counter-clockwise from its front."""
+def titanfall2_triangles(records, prop=None):
+    """(contents, triangle) of world collision, counter-clockwise from its front.
+
+    prop(index, contents) gives the triangles of a static prop.
+    """
     omitted = 0
     for (kind, index), contents in collision_owners(records)[0].items():
         if kind == 0:
@@ -72,15 +78,17 @@ def titanfall2_triangles(records):
                 a, b, c = (tuple(records[3][h[6] + v]) for v in triangle_indices(word))
                 if len({a, b, c}) == 3:
                     yield contents, (a, c, b)  # front normal is cross(v2 - v0, v1 - v0)
+        elif kind == 0x60 and prop:
+            yield from prop(index, contents)
         elif kind == 0x60:
             omitted += 1
         else:
             raise FormatError(f'Unsupported world collision kind {kind:#x}')
     if omitted:
-        print(f'note: {omitted} static prop collision records are not in the navmesh', file=sys.stderr)
+        print(f'note: {omitted} static props are not in the navmesh (no --models)', file=sys.stderr)
 
 
-def apex_triangles(models, vertices, masks, props, nodes, leaves, packed):
+def apex_triangles(models, vertices, masks, props, nodes, leaves, packed, prop=None):
     """(contents, triangle) of the worldspawn BVH that remap writes."""
     start, data_start, vertex_start, flags, *origin, scale = struct.unpack_from('<4i4f', models, 0x20)
     words = struct.unpack(f'<{len(leaves) // 4}I', leaves)
@@ -111,12 +119,14 @@ def apex_triangles(models, vertices, masks, props, nodes, leaves, packed):
                             corners.append(tuple(o + n * 65536 * scale for o, n in zip(origin, raw)))
                     if len(set(corners)) == 3:
                         yield contents, tuple(corners)
+            elif kind == 9 and prop:
+                yield from prop(words[data_start + child], None)
             elif kind == 9:
                 omitted += 1
             elif kind not in (1, 2):
                 raise FormatError(f'Unsupported collision leaf kind {kind}')
     if omitted:
-        print(f'note: {omitted} static props are not in the navmesh', file=sys.stderr)
+        print(f'note: {omitted} static props are not in the navmesh (no --models)', file=sys.stderr)
 
 
 def geometry(scene, seed_points, mask, reach):
@@ -135,14 +145,30 @@ def geometry(scene, seed_points, mask, reach):
     return head + bytes(solid + blockers) + b''.join(struct.pack('<3f', *s) for s in seed_points), count
 
 
-def load_scene(bsp, inventory):
+def load_scene(bsp, inventory, folders=()):
+    """World triangles, and what happened to the static props."""
+    lump = lambda index: load_raw_payload(bsp, inventory, index)  # noqa: E731
+    models, prop, counts = Models(folders), None, {}
+    if folders:
+        placements = game_lump_props(lump(0x23))
+
+        def prop(index, contents):
+            if index >= len(placements):
+                raise FormatError(f'collision names static prop {index} of {len(placements)}')
+            found = list(models.placed(placements[index], contents))
+            key = 'solid_props' if found else 'props_without_collision'
+            counts[key] = counts.get(key, 0) + 1
+            return found
     if inventory['version_raw'] == 47:
-        lump = lambda index: load_raw_payload(bsp, inventory, index)  # noqa: E731
-        return list(apex_triangles(*(lump(i) for i in (0x0e, 0x03, 0x10, 0x11, 0x12, 0x13, 0x14))))
-    return list(titanfall2_triangles(load_records(bsp, inventory)))
+        scene = list(apex_triangles(*(lump(i) for i in (0x0e, 0x03, 0x10, 0x11, 0x12, 0x13, 0x14)), prop))
+    else:
+        scene = list(titanfall2_triangles(load_records(bsp, inventory), prop))
+    for name in sorted(models.missing):
+        print(f'note: no model file for {name}; its props are not in the navmesh', file=sys.stderr)
+    return scene, dict(counts, missing_models=sorted(models.missing)) if folders else {}
 
 
-def build(bsp, tools, output, hulls=None, extra_seeds=(), reach=6000.0):
+def build(bsp, tools, output, hulls=None, extra_seeds=(), reach=6000.0, models=()):
     inventory = inspect(bsp)
     if inventory['version_raw'] not in GAMES:
         raise FormatError('navmeshes need a Titanfall 2 (v37) or Apex Season 3 (v47) BSP')
@@ -153,18 +179,18 @@ def build(bsp, tools, output, hulls=None, extra_seeds=(), reach=6000.0):
     points = sorted({*seeds(bsp, inventory), *(tuple(map(float, s)) for s in extra_seeds)})
     if not points:
         raise FormatError('the map has no spawn points; pass --seed X Y Z')
-    scene = load_scene(bsp, inventory)
+    scene, props = load_scene(bsp, inventory, models)
     output.mkdir(parents=True, exist_ok=True)
     reports = []
     with tempfile.TemporaryDirectory() as folder:
         for hull in hulls or available:
-            mask = SOLID | NPC_CLIP | (TITAN_CLIP if hull == 'large' and name == 'r2nav' else 0)
+            mask = SOLID | (TITAN_CLIP if hull == 'large' and name == 'r2nav' else NPC_CLIP)
             data, count = geometry(scene, points, mask, reach)
             path = Path(folder) / f'{hull}.navg'
             path.write_bytes(data)
             target = output / f'{bsp.stem}_{hull}.nm'
             result = subprocess.run([str(tool), str(path), hull, str(target)], capture_output=True, text=True)
-            report = {'hull': hull, 'triangles': count, 'seeds_given': len(points)}
+            report = {'hull': hull, 'triangles': count, 'seeds_given': len(points), **props}
             if result.returncode:
                 target.unlink(missing_ok=True)
                 report['error'] = result.stderr.strip()
@@ -183,8 +209,10 @@ def main(argv=None):
     p.add_argument('--seed', nargs=3, type=float, action='append', default=[], metavar=('X', 'Y', 'Z'),
                    help='another point whose ground is reachable')
     p.add_argument('--reach', type=float, default=6000, help='ignore geometry further above or below the spawn points')
+    p.add_argument('--models', type=Path, action='append', default=[], metavar='FOLDER',
+                   help='folder of .mdl or .rmdl files for static prop collision (repeatable)')
     args = p.parse_args(argv)
-    reports = build(args.bsp, args.tools, args.output, args.hull, args.seed, args.reach)
+    reports = build(args.bsp, args.tools, args.output, args.hull, args.seed, args.reach, args.models)
     print(json.dumps(reports, indent=2))
     return int(any('error' in r for r in reports))
 

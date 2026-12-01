@@ -55,6 +55,16 @@ class CastToObjTest(unittest.TestCase):
 
 
 class StageR5MapTest(unittest.TestCase):
+    def test_human_start_is_used_for_bounds_reset(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);bsp=root/'world.bsp'
+            bsp.write_bytes(minimal_bsp((-35000,-35000,-2000),(35000,35000,12000)))
+            (root/'world_spawn.ent').write_text('ENTITIES02 num_models=1\n{\n"classname" "info_spawnpoint_human_start"\n"origin" "-24 936 -236"\n}\n\0')
+            stage_r5_map.build_package(bsp,root/'pkg','mp_mrvn_human')
+            text=(root/'pkg/platform/scripts/vscripts/mp/levels/_mp_mrvn_human.nut').read_text()
+            self.assertIn('<-24.0,936.0,-236.0>',text)
+            self.assertNotIn('<0.0,0.0,5000.0>',text)
+
     def test_package_install_and_uninstall(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

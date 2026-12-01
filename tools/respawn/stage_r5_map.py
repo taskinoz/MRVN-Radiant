@@ -86,17 +86,19 @@ void function MRVN_KeepPlayersInBounds()
 
 
 def first_spawn(spawn_ent):
-    """Origin of the first info_player_start in a spawn partition."""
+    """Find an authored start, including Apex's human spawn partitions."""
     if not spawn_ent.is_file():
         return None
     text = spawn_ent.read_text(errors="replace")
-    for block in re.findall(r"\{[^{}]*\}", text):
-        if '"info_player_start"' in block:
-            match = re.search(r'"origin"\s+"([^"]+)"', block)
-            if match:
-                values = [float(v) for v in match[1].split()]
-                if len(values) == 3:
-                    return values
+    blocks = re.findall(r"\{[^{}]*\}", text)
+    for classname in ('info_player_start', 'info_spawnpoint_human_start', 'info_spawnpoint_human'):
+        for block in blocks:
+            if f'"{classname}"' in block:
+                match = re.search(r'"origin"\s+"([^"]+)"', block)
+                if match:
+                    values = [float(v) for v in match[1].split()]
+                    if len(values) == 3:
+                        return values
     return None
 
 

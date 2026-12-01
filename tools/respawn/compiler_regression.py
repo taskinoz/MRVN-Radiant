@@ -1383,6 +1383,23 @@ def apex_bake_fixture(folder, command, reports, game):
         raise RuntimeError(f'Apex awning adds {shadow} sun-shadowed texels')
     reports.append({'game': game, 'fixture': 'apex-bake', 'issues': []})
 
+    # Large voxel imports request a coarse bake; this used to affect mesh UVs
+    # while Apex silently continued baking at a fixed 16 units per texel.
+    density_sizes = {}
+    for name, keys in (('default', ''), ('explicit16', '"_remap_luxelsize" "16"\n'),
+                       ('coarse96', '"_remap_luxelsize" "96"\n"_remap_preculled" "1"\n')):
+        path = folder / f'apex-density-{name}.map'
+        path.write_text('{\n"classname" "worldspawn"\n' + keys +
+                        box((-512, -512, -16), (512, 512, 0), 'bump') + '\n}\n' +
+                        entity(classname='info_player_start', origin='0 0 8'))
+        with path.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + ['-singlelightprobe', str(path)], stdout=log,
+                           stderr=subprocess.STDOUT, check=True)
+        density_sizes[name] = inspect(path.with_suffix('.bsp'))['lumps'][0x62]['length']
+    if density_sizes['default'] != density_sizes['explicit16'] or not density_sizes['coarse96'] < density_sizes['default']:
+        raise RuntimeError(f'Apex lightmap density ignored or default changed: {density_sizes}')
+    reports.append({'game': game, 'fixture': 'apex-lightmap-density', 'sizes': density_sizes, 'issues': []})
+
 
 def apex_shadow_environments_fixture(folder, command, reports, game):
     """Two Apex light environments, as retail S3 mp_rr_canyonlands_staging

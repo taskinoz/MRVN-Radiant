@@ -779,14 +779,27 @@ void ApexLegends::SetupSurfaceLightmaps() {
             continue;
         }
 
-        const std::vector<LightmapChart_t> charts = BuildLightmapCharts(mesh);
+        std::vector<LightmapChart_t> charts = BuildLightmapCharts(mesh);
         if (charts.empty()) {
             continue;
+        }
+        // Shelf packing in face order wastes whole rows on voxel maps: one tall
+        // chart can strand hundreds of short charts beside it. Pack tallest
+        // first, preserving order for ties and all chart/vertex associations.
+        // Preserve the existing layout at the default density. Coarser bakes
+        // opt into the large-map packing path together with their density.
+        if (Shared::luxelSize > LIGHTMAP_SAMPLE_SIZE) {
+            std::stable_sort(charts.begin(), charts.end(), [](const LightmapChart_t &a, const LightmapChart_t &b) {
+                return a.vMax - a.vMin > b.vMax - b.vMin;
+            });
         }
 
         // A mesh record has one lightmap page, so all of its charts must be
         // packed onto the same page. Halve the density until they fit.
-        float sampleSize = LIGHTMAP_SAMPLE_SIZE;
+        // Use the same worldspawn density as mesh UVs. A fixed 16-unit bake
+        // silently defeats _remap_luxelsize on large imported maps, producing
+        // multi-gigabyte atlases even when the author requests a coarser bake.
+        float sampleSize = Shared::luxelSize;
         std::vector<std::pair<int, int>> sizes;
         for (int attempt = 0; ; attempt++) {
             sizes.clear();
@@ -922,7 +935,7 @@ static void InitRadiosityPatches() {
                 patch.reflectivity = reflectivity;
                 patch.totalLight = Vector3(0, 0, 0);
                 patch.directLight = Vector3(0, 0, 0);
-                patch.area = LIGHTMAP_SAMPLE_SIZE * LIGHTMAP_SAMPLE_SIZE;
+                patch.area = Shared::luxelSize * Shared::luxelSize;
                 patch.meshIndex = surf.meshIndex;
                 patch.luxelIndex = y * surf.rect.width + x;
                 

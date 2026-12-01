@@ -132,8 +132,13 @@ void Shared::MakeMeshes(const entity_t &e) {
     // Solid, visible brushes hide faces buried in or flush against them (see
     // respawn/csg.h). Clip, trigger, translucent and alpha-tested brushes hide nothing.
     std::vector<Respawn::Csg::Solid>  solids;
+    // Voxel importers can remove internal faces before writing MAP. Repeating
+    // the all-solids CSG scan on hundreds of thousands of preculled brushes is
+    // quadratic. Opt in explicitly; authored maps retain normal hidden-face CSG.
+    const bool preculled = e.boolForKey("_remap_preculled");
     int brush_order = 0;
     for (const brush_t &brush : e.brushes) {
+        if (preculled) break;
         bool visible = false, translucent = false;
         int contents = 0;
         for (const side_t &side : brush.sides) {

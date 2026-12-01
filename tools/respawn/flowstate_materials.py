@@ -22,6 +22,7 @@ Only albedo is required. Other keys:
                reflections ($compileflag trans in the shader);
                "unlit": albedo times "intensity" (1, or three numbers), for lamps and signs
   "two_sided"  true to draw back faces as well
+  "model"      true for a material of models (flowstate_props.py) instead of the map; opaque only
 
   python tools/respawn/flowstate_materials.py --manifest materials.json --output map.rpak
 """
@@ -39,6 +40,10 @@ PIXEL_SHADERS = (0x8935b8920f6bbf04, 0x251ea71f64f85f7a)
 PASSES = ('shadow', 'prepass', 'vsm', 'shadow_tight')
 DEPTH = [string_to_guid(f'material/code_private/depth_{n}_wldc.rpak') for n in PASSES]
 PREPASS_TWO_SIDED = string_to_guid('material/code_private/depth_prepass_twosided_wldc.rpak')
+# Models use a shader set of common.rpak as it is: same textures, opaque and colour pass.
+MODEL_SHADERS = 0x95d81cd67987a4d4
+MODEL_DEPTH = [string_to_guid(f'material/code_private/depth_{n}_rgdp.rpak') for n in PASSES]
+MODEL_DEPTH_TWO_SIDED = string_to_guid('material/code_private/depth_prepass_twosided_rgdp.rpak')
 # common.rpak's depth shader sets that test the albedo alpha, and the raster state of each pass.
 MASKED_DEPTH = {'shadow': (0x7b69f3d87cf71a2b, 0x26, 2), 'prepass': (0x7b69f3d87cf71a2b, 0x06, 15),
                 'vsm': (0xacd208381ad0d7aa, 0x22, 3), 'shadow_tight': (0x7b69f3d87cf71a2b, 0x46, 2)}
@@ -70,18 +75,19 @@ class Pak:
     def __init__(self, slabs=SLABS):
         self.slabs = slabs
         self.pages, self.pointers, self.assets, self.index = [], [], [], {}
+        self.star = ''  # game path of the starpak
 
     def page(self, slab, data, align=16):
         self.pages.append((slab, align, bytes(data)))
         return len(self.pages) - 1
 
-    def asset(self, kind, version, guid, header, cpu=None, pointers=(), uses=()):
+    def asset(self, kind, version, guid, header, cpu=None, pointers=(), uses=(), stream=MASK):
         """pointers: [(page, offset) that hold a page pointer]; uses: [(page, offset) that hold a GUID]."""
         if guid in self.index:
             raise FormatError(f'asset {guid:#x} is defined twice')
         self.pointers += pointers
         self.index[guid] = len(self.assets)
-        self.assets.append((kind, version, guid, header, cpu, list(uses), len(self.pages)))
+        self.assets.append((kind, version, guid, header, cpu, list(uses), len(self.pages), stream))
 
     def guid_at(self, place):
         return struct.unpack_from('<Q', self.pages[place[0]][2], place[1])[0]
@@ -93,10 +99,10 @@ class Pak:
                 if guid in self.index:
                     users[self.index[guid]].append(i)
         rows, uses, dependents = [], [], []
-        for (kind, version, guid, header, cpu, used, end), mine in zip(self.assets, users):
+        for (kind, version, guid, header, cpu, used, end, stream), mine in zip(self.assets, users):
             local = sum(self.guid_at(u) in self.index for u in used)
             size = len(self.pages[header][2])
-            rows.append(struct.pack('<2Q4I2Q2H6I4s', guid, 0, header, 0, *((cpu, 0) if cpu is not None else (0xffffffff, 0)), MASK, MASK,
+            rows.append(struct.pack('<2Q4I2Q2H6I4s', guid, 0, header, 0, *((cpu, 0) if cpu is not None else (0xffffffff, 0)), stream, MASK,
                                     end, local + 1, len(dependents), len(uses), len(mine), len(used), size, version, kind))
             dependents += mine
             uses += sorted(used)
@@ -107,7 +113,9 @@ class Pak:
                 if s == slab:
                     size += -size % align + len(data)
             return size
-        body = b''.join(struct.pack('<2IQ', kind, align, total(i)) for i, (kind, align) in enumerate(self.slabs))
+        streams = self.star.replace('/', '\\').encode('ascii') + b'\0' if self.star else b''
+        streams += bytes(-len(streams) % 8)
+        body = streams + b''.join(struct.pack('<2IQ', kind, align, total(i)) for i, (kind, align) in enumerate(self.slabs))
         body += b''.join(struct.pack('<3I', slab, align, len(data)) for slab, align, data in self.pages)
         body += b''.join(struct.pack('<2I', *p) for p in sorted(self.pointers)) + b''.join(rows)
         body += b''.join(struct.pack('<2I', *u) for u in uses) + struct.pack(f'<{len(dependents)}I', *dependents)
@@ -116,7 +124,7 @@ class Pak:
         struct.pack_into('<4sHHQ', head, 0, b'RPak', 8, 0, stamp)
         struct.pack_into('<Q', head, 24, 128 + len(body))
         struct.pack_into('<Q', head, 48, 128 + len(body))
-        struct.pack_into('<6H4I', head, 72, 0, 0, len(self.slabs), len(self.pages), 0, 0, len(self.pointers), len(rows), len(uses), len(dependents))
+        struct.pack_into('<6H4I', head, 72, len(streams), 0, len(self.slabs), len(self.pages), 0, 0, len(self.pointers), len(rows), len(uses), len(dependents))
         return bytes(head) + body
 
 
@@ -202,7 +210,7 @@ def add_snapshot(pak, guid, shaders, depth_state, raster=6, blend=OPAQUE_BLEND, 
     pak.asset(b'msnp', 1, guid, header, uses=[(header, 48)])
 
 
-def add_material(pak, guid, name, surface, textures, size, shaders, snapshot, colour_pass=0, flags=0, depth=DEPTH, constants=None, depth_only=False):
+def add_material(pak, guid, name, surface, textures, size, shaders, snapshot, colour_pass=0, flags=0, depth=DEPTH, constants=None, depth_only=False, model=False):
     strings = name.encode('ascii') + b'\0' + surface.encode('ascii') + b'\0'
     at = len(strings) + -len(strings) % 8
     count = len(textures)
@@ -216,8 +224,8 @@ def add_material(pak, guid, name, surface, textures, size, shaders, snapshot, co
     if depth_only:
         header += struct.pack('<4HIIII2I', 0, *size, 0, 0x0000001d, 0, 0xac1a5d6f, 0x10200000 | flags, 0, 0x0000ff00)
     else:
-        header += struct.pack('<4HIIII2I', 0, *size, 0, 0x001d0300, 0, 0x1f5a92bd, 0x72000000 | flags, 0x00100000, 0x00000100)
-    header += bytes(156 - len(header)) + struct.pack('<HBBIf', 0, 7, 0, 0, 1.0)
+        header += struct.pack('<4HIIII2I', 0, *size, 0, 0x001d0300, 0, 0x1f5a92bd, (0x56000000 if model else 0x72000000) | flags, 0x00100000, 0x00100100 if model else 0x00000100)
+    header += bytes(156 - len(header)) + struct.pack('<HBBIf', 0, 1 if model else 7, 0, 0, 1.0)
     h = pak.page(HEAD, header + bytes(200 - len(header)))
     pointers = [(h, 24), (h, 32), (h, 96), (h, 104), (cpu, 0)]
     uses = [(page, at + 8 * i) for i in range(count)] + [(h, 8)] + [(h, 48 + 8 * i) for i in range(4) if depth[i]] + ([(h, 80)] if colour_pass else []) + [(h, 88)]
@@ -228,19 +236,23 @@ def check_manifest(manifest):
     for name, entry in manifest.items():
         if not isinstance(entry, dict) or name != name.lower() or not name.isascii() or '\\' in name or not name:
             raise FormatError(f'bad material entry {name!r}')
-        unknown = set(entry) - set(SLOTS) - {'surface', 'kind', 'two_sided', 'alpha_test', 'opacity', 'intensity'}
+        unknown = set(entry) - set(SLOTS) - {'surface', 'model', 'kind', 'two_sided', 'alpha_test', 'opacity', 'intensity'}
         if unknown or 'albedo' not in entry:
             raise FormatError(f'{name}: albedo is missing or {sorted(unknown)} is unknown')
         kind = entry.get('kind', 'opaque')
         if kind not in KINDS:
             raise FormatError(f'{name}: kind must be one of {", ".join(KINDS)}')
+        if entry.get('model') and kind != 'opaque':
+            raise FormatError(f'{name}: model materials can only be opaque')
         for key, owner in (('alpha_test', 'masked'), ('opacity', 'translucent'), ('intensity', 'unlit')):
             if key in entry and kind != owner:
                 raise FormatError(f'{name}: {key} is only for {owner} materials')
 
 
-def build_pak(manifest, root, namespace):
-    """manifest: {material: {slot: DDS path}}; namespace makes our shader GUIDs unique."""
+def build_pak(manifest, root, namespace, models=None, star=''):
+    """manifest: {material: {slot: DDS path}}; namespace makes our shader GUIDs unique.
+
+    models: {name: (RMDL, VG)}, streamed from the starpak at path star."""
     check_manifest(manifest)
     own = lambda what: string_to_guid(f'{namespace}/{what}.rpak')  # noqa: E731
     pak, textures = Pak(), {}
@@ -297,6 +309,17 @@ def build_pak(manifest, root, namespace):
         constants = uber_constants(entry.get('opacity', 1), entry.get('alpha_test', 0.5) if kind == 'masked' else 0, tint)
         flags = (TWO_SIDED if entry.get('two_sided') else 0) | {'masked': MASKED, 'translucent': TRANSLUCENT}.get(kind, 0)
         raster = 2 if flags & TWO_SIDED else 6
+        if entry.get('model'):
+            depth = [*MODEL_DEPTH[:1], MODEL_DEPTH_TWO_SIDED if flags else MODEL_DEPTH[1], *MODEL_DEPTH[2:]]
+            colour = 0
+            for suffix, depth_state in (('_colpass', 0x05), ('', 0x17)):
+                snapshot = own(f'material_snapshot/model_{depth_state:x}_{raster:x}')
+                if snapshot not in pak.index:
+                    add_snapshot(pak, snapshot, MODEL_SHADERS, depth_state, raster)
+                guid = string_to_guid(f'material/{name}{suffix}_rgdp.rpak')
+                add_material(pak, guid, name + suffix, surface, guids, size, MODEL_SHADERS, snapshot, colour, flags, depth, constants, model=True)
+                colour = guid
+            continue
         guid = string_to_guid(f'material/{name}_wldc.rpak')
         if kind == 'translucent':
             add_material(pak, guid, name, surface, guids, size, *pipeline('glass', 'world_glass_ps', 0x07, raster, TRANSLUCENT_BLEND),
@@ -313,6 +336,12 @@ def build_pak(manifest, root, namespace):
         add_material(pak, colour, f'{name}_colpass', surface, guids, size, *pipeline(labels[1], pixels[1], 0x05, raster), 0,
                      flags & ~MASKED, depth, constants)
         add_material(pak, guid, name, surface, guids, size, *pipeline(labels[0], pixels[0], 0x17, raster), colour, flags, depth, constants)
+    if models:
+        import flowstate_props
+        pak.star = star
+        _, offsets = flowstate_props.model_stream(models)
+        for name, files in sorted(models.items()):
+            flowstate_props.add_model(pak, name, *files, offsets[name])
     return pak.build()
 
 

@@ -166,7 +166,39 @@ any retail pixel shader in `common.rpak` shows every constant buffer by name. Cu
 `s1`, textures `s2`.
 
 Not written yet: streamed mips, emissive maps on lit materials, vertex colour blends, sun
-shadows on glass, and models (`mdl_`).
+shadows on glass.
+
+## Models
+
+`flowstate_props.py` converts a Season 3 static prop (RMDL and VG from `r5studiomdl`) to the
+client's `mdl_` 20. The server loads the Season 3 model, so each prop is packed twice:
+
+1. `r5studiomdl --target s3 --material-guid M=GUID --material-type M=rgdp -o crate.rmdl crate.qc`
+   for the client, with GUID = `string_to_guid('material/M_rgdp.rpak')`. Put `"$origin 0 0 0 -90"`
+   in the QC, or the model is turned by 90 degrees. Name it in the materials manifest:
+   `"models": {"mdl/<level>/crate.rmdl": "crate.rmdl"}` and `"M": {"model": true, "albedo": ...}`.
+2. The same with `--external-assets`, packed with `pack54.py --target s3`, for
+   `build_flowstate_map.py --server-rpak`.
+3. An editor OBJ (Y up, see `cast_to_obj.py`) beside the path in `assets/models/` for remap.
+
+- **Shaders:** model materials (`rgdp`, type 1) name a shader set of `common.rpak` with the six
+  sticker slots, `0x95d81cd67987a4d4`, for both passes, flags 0x56000020 at 132, and
+  `code_private/depth_*_rgdp`. Nothing of ours is needed. Opaque only.
+- **Records** (RSX's `studiohdr_v19_2_t`, 244 bytes): offsets are 16 bits and even; an odd value
+  is an offset divided by 16. Material GUIDs are the Season 3 ones. Studio flags gain 0x10000 when
+  0x2 is set. The `mdl_` record is 96 bytes with the studio data, name and vertex data at 0, 8, 24,
+  vertex size at 44 and bounds at 48; its CPU part is the physics pointer, its size and the
+  studio size.
+- **Vertices:** VG revision 4, uncompressed groups allowed (compression 0). One group can hold
+  every LOD. Vertex format 0x02000a42: packed position (1/1024 inch, 21+21+22 bits), normal
+  frame, float UV, as in Season 3. The data is in the pak and in the starpak.
+- **Collision:** the Season 3 tree with larger headers; surface types moved into a table of their
+  own (`surfacePropDataIndex`). Nodes, leaves and vertices are unchanged.
+- **Check:** 489 of the 493 models that the staging map's server and client paks share convert to
+  the client's records (the other four are not static props). Left out: material impact
+  type (byte 43) and the finer grouping of LODs. In game, 1 December 2026 (`models.png`):
+  a crate and a pipe of our own are drawn, lit and shadowed, and server traces stop on them.
+  Not checked: LOD switching, client-side movement prediction against them.
 
 ## Loading screen
 

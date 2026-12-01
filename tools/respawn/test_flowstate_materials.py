@@ -164,7 +164,7 @@ class FlowstateMaterials(unittest.TestCase):
             path = Path(folder) / 'materials.json'
             path.write_text('{"world/x": {"albedo": "a.dds"}}')
             (path.parent / 'a.dds').write_bytes(dds())
-            self.assertTrue(fs.material_pak(path, 'mp_test', {fs.SURFACE_NAMES: b'world\\x\0WORLD\\X\0'}))
+            self.assertTrue(fs.material_pak(path, 'mp_test', {fs.SURFACE_NAMES: b'world\\x\0WORLD\\X\0'})[0])
             with self.assertRaises(FormatError):
                 fs.material_pak(path, 'mp_test', {fs.SURFACE_NAMES: b'world\\x\0world\\y\0'})
 

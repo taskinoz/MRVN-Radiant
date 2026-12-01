@@ -91,7 +91,7 @@ which refuses a mod that ships files outside its own id.
 - **Apex S3:** RePak with Season 3 templates (`build_apex_coliseum_materials.py`), or any
   material already in a loaded pak (`world/dev/dev_gray_512`).
 - **Flowstate:** `flowstate_materials.py` writes the pak from DDS files: opaque, masked,
-  translucent and unlit materials. No retail data in it. Every material of the map must be in a loaded pak, or the client crashes.
+  translucent and unlit materials, and static props. No retail data in it. Every material of the map must be in a loaded pak, or the client crashes.
 - **Missing material:** a checkerboard (Apex S3, TF2). Translucent surfaces need
   `$compileflag trans`; alpha-tested ones `alphashadow` and their own depth materials.
 
@@ -105,7 +105,7 @@ which refuses a mod that ships files outside its own id.
 | Apex RPaks (v8) | [RSX](https://github.com/r-ex/rsx) reads Season 3 and Flowstate. LegionPlus is the older fallback and crashed on Season 3 models. `rpak_apex.py` reads; RePak writes Season 3; `flowstate_materials.py` and `build_flowstate_map.py` write Season 30 |
 | RMDL collision, raw models | RSX with `tools/respawn/rsx/rsx-cli.patch` (`--exportformat mdl_=3`) |
 | Prop editor copies | RSX Cast export, then `cast_to_obj.py` (`models/mdl/x.obj` beside `mdl/x.rmdl`) |
-| Model compilers | Season 3 RMDL: r5-model-compiler (`r5studiomdl`). MDL v53: r2-model-compiler (`r2studiomdl`); `tf1_models.py` uses it to port TF1 props. Season 30 RMDL: none yet |
+| Model compilers | Season 3 RMDL: r5-model-compiler (`r5studiomdl`). MDL v53: r2-model-compiler (`r2studiomdl`); `tf1_models.py` uses it to port TF1 props. Season 30: `flowstate_props.py` converts S3 static props |
 | Source 1 / Source 2 content | `source_engine.py`; Source2Viewer-CLI |
 | Navmesh | `build_navmesh.py` with `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_navigation.py` |
 | Package | `build_northstar_test_mod.py` and the port builders (TF2), `build_tf1_package.py`, `stage_r5_map.py` (R5R), `build_flowstate_map.py` |

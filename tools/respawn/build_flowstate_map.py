@@ -240,14 +240,20 @@ def entity_partitions(bsp, lumps):
 
 
 def material_pak(manifest_path, level, lumps):
-    """The map pak from a flowstate_materials manifest that covers every material of the map."""
+    """(map pak, starpak) from a flowstate_materials manifest that covers every material of the map."""
     import flowstate_materials
     manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    models = manifest.pop('models', {})
     names = {n.decode('ascii').replace('\\', '/').lower() for n in lumps.get(SURFACE_NAMES, b'').split(b'\0') if n}
     missing = sorted(n for n in names if n not in manifest)
     if missing:  # the client crashes on a material it cannot find
         raise FormatError(f'{manifest_path.name} has no entry for {", ".join(missing)}')
-    return flowstate_materials.build_pak(manifest, manifest_path.parent, level)
+    if not models:
+        return flowstate_materials.build_pak(manifest, manifest_path.parent, level), b''
+    import flowstate_props
+    files = flowstate_props.read_files(models, manifest_path.parent)
+    stream, _ = flowstate_props.model_stream(files)
+    return flowstate_materials.build_pak(manifest, manifest_path.parent, level, files, f'paks/Win64/{level}.starpak'), stream
 
 
 def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak=None, title=None, playlist='survival_dev', materials=None, loadscreen=None):
@@ -259,8 +265,9 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
         raise FormatError('the title must be one plain line')
     lumps = read_bsp(bsp)
     partitions = entity_partitions(bsp, lumps)
+    stream = b''
     if materials:
-        map_rpak = material_pak(materials, level, lumps)
+        map_rpak, stream = material_pak(materials, level, lumps)
     output.mkdir(parents=True, exist_ok=False)
     mod = output / mod_id.replace('.', '-')
 
@@ -269,6 +276,8 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data if isinstance(data, bytes) else data.encode('utf-8'))
 
+    if stream:
+        put(f'paks/Win64/{level}.starpak', stream)
     permanent, temporary = client_paks(level, lumps, partitions)
     cubes, stream = cube_assets(level, cubemaps(lumps[PAKFILE])) if PAKFILE in lumps else ([], b'')
     star = f'paks/Win64/{level}_client_perm.starpak'

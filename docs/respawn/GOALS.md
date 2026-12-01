@@ -920,8 +920,10 @@ Goals:
     the Season 30 client (`.local/respawn/flowstate-map/run-mat/view0.png` to `view2.png`).
   - 1 December 2026: masked, translucent, unlit and two-sided materials (`kinds.png`) and
     the loading screen (`grabs/`) work in the client. Glass no longer casts a solid
-    shadow: remap put translucent meshes in the Apex shadow meshes. Open: models, streamed
-    textures, emissive maps on lit materials.
+    shadow: remap put translucent meshes in the Apex shadow meshes.
+  - 1 December 2026: our own static props draw in the client (`models.png`):
+    `flowstate_props.py` converts `r5studiomdl` output. Open: animated and masked models,
+    streamed textures, emissive maps on lit materials.
 - [ ] **FS-05 Mod packaging** `[partial]` (the mod folder loads; `r5f-modtool` and a human
   install are untested): a Flowstate mod (`mods.vdf`, playlist
   and level registration) that installs and uninstalls cleanly. Evaluate

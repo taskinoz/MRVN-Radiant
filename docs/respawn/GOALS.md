@@ -918,7 +918,11 @@ Goals:
   - 1 December 2026: `build_flowstate_map.py` converts a v47 BSP; the Season 30 client
     renders it with lightmaps, sun shadows and normal maps
     (`.local/respawn/flowstate-map/run-retail/view1.png`), props, local lights, brush
-    entities and cubemaps. Water, several cells and large maps untested.
+    entities and cubemaps.
+  - 1 December 2026: the Survival Games port loads with the corrected trimmed
+    server BSP. The player spawns, and six client views render with no harness
+    errors (`.local/respawn/flowstate-map/sg-fixed-native-20261201/`). Full-map
+    traversal, water and visibility from every cell remain open.
 - [ ] **FS-04 RPak v8 writer** `[partial]` (client BSP, materials and loading screen are written):
   package map materials, models and client map data into the per-map RPaks (`map`,
   `client_perm`, `client_temp`, `loadscreen`).
@@ -935,6 +939,9 @@ Goals:
   install are untested): a Flowstate mod (`mods.vdf`, playlist
   and level registration) that installs and uninstalls cleanly. Evaluate
   `r5f-modtool.exe`.
+  - 1 December 2026: fixed the generated map token's namespace refusal with an
+    exact `LocalizationOverrides` entry. A newly packaged prop fixture loads one
+    token with zero refusals and passes the rendered movement checks.
 - [ ] **FS-06 Navmesh** `[partial]`: the `.nm` files per hull; shares work with
   APEX-28.
   - 1 December 2026: baked from the staging server BSP, ours and the shipped small
@@ -944,6 +951,12 @@ Goals:
   pass on the server, 1 December 2026; the targeted-spot fixture and a session are open): the 14-check fixture,
   lighting and targeted-spot fixtures, and a gameplay session through the ARES
   Flowstate harness.
+  - 1 December 2026: two rendered sessions walk into the crate and pipe with
+    client/server stopping positions within 0.03125 units. A clear-floor control
+    moves about 206 units. The large Survival Games map also loads and renders
+    six views. Runtime, package and capture hashes are in
+    `.local/respawn/flowstate-map/next-items-evidence-20261201.json`.
+    Targeted spots, longer gameplay and broader movement cases remain open.
 - [ ] **FS-08 Lighting, collision and gameplay parity** `[missing]`: repeat the
   Apex section 4 items that apply to the S30 client.
 

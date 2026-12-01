@@ -47,7 +47,42 @@ isolated copy (`.local/respawn/flowstate-map`: `fixture.py`, `checks.py`).
 | The Apex 14-check fixture plus 4 static prop checks (`gate.py`) | 18 of 18, at the tolerance of `apex_native_regression.py` |
 | Static props, static and realtime local lights, `func_brush`, cubemap reflections, probe lighting | visible in screenshots (`probe2.png`, `cubes.png`, `final.png`) |
 
-Not tested: trigger touch, water, several cells, large maps, other players.
+Water, multiplayer sessions and broader collision/visibility coverage remain open.
+
+### Client movement and large-map replay, 1 December 2026
+
+Two rendered-client sessions walked forward into the authored crate and pipe.
+The server positioned the player before each trial. The client generated the
+walking input and reported its predicted position, while an independent RCON
+query sampled the authoritative position after stopping. The crate stopped the
+player at y=-348.03125 and the pipe at y=-290.03125. Each server position was
+0.03125 units farther back. The clear-floor control moved about 206 units, with
+matching client/server positions. Three screenshots per session show the player
+at the obstacles and on clear floor. The second session used a fresh mod built
+through the normal packager, including the relocated server prop directory.
+
+The retained Survival Games port also loaded with the corrected server package.
+Its 902,188,152-byte source BSP produces a 161,335,070-byte server VPK. The player spawned
+at <5160,-24,0.03125>, and all six requested client views were captured with no
+harness errors. The elevated views show terrain, buildings and distant trees.
+This covers one large authored map and its sampled views. Full-map traversal,
+water behavior and visibility from every cell remain open.
+
+The native runs exposed a localization issue. Map tokens begin with `mp_`,
+outside the mod's token namespace. The packager now declares an exact
+`LocalizationOverrides` entry for its own map, following the shipped DevBox mod.
+The subsequent client log confirms one loaded token with zero namespace refusals.
+The packaging regression checks that declaration.
+
+Evidence is under `.local/respawn/flowstate-map/` in
+`client-prop-movement-20261201c/`, `client-prop-movement-20261201d/` and
+`sg-fixed-native-20261201/`. The early movement attempts remain in the adjacent
+folders. One had a probe script compile error, and another moved the player
+without applying the intended setup positions. Neither contributes to the pass.
+`next-items-evidence-20261201.json` validates both successful movement series,
+the localization result and the six-view large-map report, and pins runtime,
+package, source and capture hashes. Its SHA-256 is
+`587970a409c83e97035f756eb10ae01fd5486d301207ec6c574213d36a3d9a28`.
 
 ## Where a map lives
 
@@ -243,7 +278,8 @@ client's `mdl_` 20. The server loads the Season 3 model, so each prop is packed 
   the client's records (the other four are not static props). Left out: material impact
   type (byte 43) and the finer grouping of LODs. In game, 1 December 2026 (`models.png`):
   a crate and a pipe of our own are drawn, lit and shadowed, and server traces stop on them.
-  Not checked: LOD switching, client-side movement prediction against them.
+  Client movement into the crate and pipe is checked in the two sessions above.
+  LOD switching, rotated/scaled prop prediction, jumping and sliding remain open.
 
 ## Loading screen
 

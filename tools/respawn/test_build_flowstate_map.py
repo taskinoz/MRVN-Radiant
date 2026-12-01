@@ -168,6 +168,8 @@ class FlowstateMapTests(unittest.TestCase):
                                                  'maps\\mp_me_map__box.bsp.0018.bsp_lump.client', 'maps\\mp_me_map__box_env.ent'])
             self.assertEqual((mod / 'maps/navmesh/mp_me_map__box_small.nm').read_bytes(), b'nav')
             self.assertIn('"mp_me_map__box"', (mod / 'mod.vdf').read_text())
+            self.assertIn('"LocalizationOverrides"\n\t{\n\t\t"mp_me_map__box"\t"1"\n\t}',
+                          (mod / 'mod.vdf').read_text())
             for bad in (('NoDot', 'box'), ('Me.Map', 'Box'), ('Me."x', 'box')):
                 with self.assertRaises(FormatError):
                     fs.build_mod(bsp, *bad, root / 'b')

@@ -340,6 +340,11 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
 	{{
 		"resource/{slug}__english.txt"	"1"
 	}}
+
+	"LocalizationOverrides"
+	{{
+		"{level}"	"1"
+	}}
 }}
 ''')
     put(f'resource/{slug}__english.txt', f'"lang"\n{{\n\t"Language" "english"\n\t"Tokens"\n\t{{\n\t\t"{level}" "{title}"\n\t}}\n}}\n')

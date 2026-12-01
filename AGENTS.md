@@ -34,3 +34,130 @@ After a failure, change the method; do not retry with more escaping. A script th
 text must check that each old string occurs exactly once and that the write finished before
 anything runs on the result: chain with `&&`, not `;`, so a failed edit never leads to
 testing old code.
+
+## Building a map, by engine
+
+A short reference; the linked notes in [docs/respawn](docs/respawn/README.md) hold the
+evidence. Anything marked *untested* has no in-game check. What each engine still lacks is
+in [GOALS.md](docs/respawn/GOALS.md). Never ship game files: reference them by name, or
+read them from the user's own install at build time.
+
+### Formats and targets
+
+| | Titanfall 1 | Titanfall Online | Titanfall 2 | Apex Season 3 | R5Flowstate |
+| --- | --- | --- | --- | --- | --- |
+| Runtime | R1Delta (benchmark) | TFORevive (secondary) | Northstar | R5Reloaded | Season 30 client + Season 3 server |
+| remap | `-game titanfallonline` | `-game titanfallonline` | `-game titanfall2` | `-game apexlegends` | same BSP as Season 3 |
+| BSP | rBSP 29 | rBSP 29 | rBSP 37 | rBSP 47 | server 47, client 52 |
+| World materials | VMT + VTF | VMT + VTF | RPak v7 (`matl`, `txtr`) | RPak v8 | RPak v8, Season 30 asset versions |
+| Models | MDL v52 | MDL v52 | MDL v53 | RMDL in RPak | RMDL in RPak (`mdl_` 20) |
+| Cubemaps | VTF in the BSP pakfile | same | same, BC6H | same, BC6H | `cube` assets in a starpak |
+| AI | `graphs/<map>.ain` | `.ain` | `.nm` navmesh (set 5) | `.nm` (set 8) | `.nm` (set 8) |
+
+Entities other than the ones the engine needs at load go to `<map>_env.ent`, `_fx.ent`,
+`_script.ent`, `_snd.ent` and `_spawn.ent`. remap sorts them; keep all of them beside the
+BSP when it is copied or renamed.
+
+### Where files go
+
+| Engine | Map | Materials and textures | Models | Scripts and settings |
+| --- | --- | --- | --- | --- |
+| R1Delta | addon folder `<Name>/maps/` (loose; list `<Name>` in `r1/addonlist.txt`) | `<Name>/materials/` (loose). Shader caches only load from a map VPK in `vpk/` | `<Name>/models/` | `<Name>/scripts/` |
+| TFO | mod folder `<Name>/mod/maps/` with `mod.json` | `<Name>/mod/materials/` | `<Name>/mod/models/` | `<Name>/mod/scripts/` |
+| Northstar | `mod/maps/` **loose** (`map` command finds only these) and in `vpk/client_<map>.bsp.pak000_*` with the `.stbsp` | `paks/<map>_patch.rpak`; `paks/rpak.json` aliases `<map>.rpak` to a retail level pak | `mod/models/` or the VPK | `mod.json`, `mod/scripts/vscripts/mp/levels/<map>.nut`, `mod/resource/<map>_english.txt` (UTF-16) |
+| R5Reloaded | `vpk/client_*` and `vpk/server_*` (and `english*` directories) | `paks/Win64/*.rpak`, named in the level's `PakList` | same RPaks | `platform/scripts/levels/<map>.rson`, `levels/settings/<map>.kv` |
+| R5Flowstate | mod in `mods/<Author>-<Mod>/`: server BSP in `vpk/`, client BSP as `wrap` assets in `paks/Win64/<map>_client_perm.rpak` and `_client_temp.rpak` | `paks/Win64/<map>.rpak` | `<map>.rpak`, server copies in `paks/Win64_server/<map>.rpak` | `mod.vdf`, `playlists_r5_patch.txt`, `resource/`; list the id in `mods/mods.vdf` |
+
+Navmeshes go to `maps/navmesh/<map>_<hull>.nm` everywhere except TF1/TFO. Level names:
+`mp_*`; `mp_mrvn_*` for R5Reloaded staging; `mp_<author>_<mod>__<name>` for Flowstate,
+which refuses a mod that ships files outside its own id.
+
+### Textures and materials
+
+- **Source art:** PNG/TGA in the editor; DDS for paks (`texconv`). The editor's
+  `assets/shaders/*.shader` gives each material its compile flags (`$shadertype`,
+  `$surfaceflag`, `$compileflag`, `$contentflag`, `$surfaceprop`); it is not what the game
+  draws. remap writes only the material *name* into the BSP.
+- **TF1/TFO:** a VMT naming VTFs. Most retail world materials live in per-map VPKs that a
+  custom map does not mount; only `mp_common` is there. Ship the rest
+  (`build_tf1_package.py --base-vpk --asset-source` lists and collects them).
+- **TF2:** RPak built with RePak from a cloned retail material
+  ([templates](docs/respawn/RESPAWN_MATERIAL_TEMPLATES.md)), albedo BC1/BC7 sRGB, normal
+  BC5, gloss BC4, spec BC1. The retail pak whose shader sets it uses must be loaded: alias it
+  as the level pak. Use `<map>_patch.rpak`, not `Postload`: a Postload pak outlives the
+  aliased pak and crashes the next map. A BC1 texture smaller than 4x4 hangs the load.
+  Put a v8.0 STBSP that lists every drawn material in the VPK. Keep the pak small: a 49 MB
+  uncompressed one drew only low mips, 8 MB of BC1 was fine.
+- **Apex S3:** RePak with Season 3 templates (`build_apex_coliseum_materials.py`), or any
+  material already in a loaded pak (`world/dev/dev_gray_512`).
+- **Flowstate:** `flowstate_materials.py` writes the pak from DDS files. No retail data in
+  it. Every material of the map must be in a loaded pak, or the client crashes.
+- **Missing material:** a checkerboard (Apex S3, TF2). Translucent surfaces need
+  `$compileflag trans`; alpha-tested ones `alphashadow` and their own depth materials.
+
+### Tools
+
+| Job | Tool |
+| --- | --- |
+| Compile | `install/Release/remap.exe`; regression: `tools/respawn/compiler_regression.py` |
+| TF1/TF2 VPKs | `tf2vpk` (list, get); write with `tools/respawn/pack_vpk.py` |
+| TF2 RPaks (v7) | `rpak.py` and RSX read, RePak (r-ex, `adc52f7`) writes |
+| Apex RPaks (v8) | [RSX](https://github.com/r-ex/rsx) reads Season 3 and Flowstate. LegionPlus is the older fallback and crashed on Season 3 models. `rpak_apex.py` reads; RePak writes Season 3; `flowstate_materials.py` and `build_flowstate_map.py` write Season 30 |
+| RMDL collision, raw models | RSX with `tools/respawn/rsx/rsx-cli.patch` (`--exportformat mdl_=3`) |
+| Prop editor copies | RSX Cast export, then `cast_to_obj.py` (`models/mdl/x.obj` beside `mdl/x.rmdl`) |
+| Model compilers | Season 3 RMDL: r5-model-compiler (`r5studiomdl`). MDL v53: r2-model-compiler (`r2studiomdl`); `tf1_models.py` uses it to port TF1 props. Season 30 RMDL: none yet |
+| Source 1 / Source 2 content | `source_engine.py`; Source2Viewer-CLI |
+| Navmesh | `build_navmesh.py` with `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_navigation.py` |
+| Package | `build_northstar_test_mod.py` and the port builders (TF2), `build_tf1_package.py`, `stage_r5_map.py` (R5R), `build_flowstate_map.py` |
+| Check in game | ARES `harnesses/adapters/*` (R1Delta, TFO, Northstar, Flowstate), `r5_harness.py`. Use their isolated runtimes; leave the user's installs alone |
+
+### What every map needs
+
+1. **A sealed shell.** Enclose the playable space in sky brushes. Nothing outside is drawn
+   and death cameras or grapples must not reach the void. Stay inside ±16384 units.
+2. **Player spawns** for both teams, on clear floor, facing in: `info_spawnpoint_human_start`
+   (first spawn) and `info_spawnpoint_human` (respawn) with `teamnum` 2 and 3, plus
+   `info_player_start`. Titans need `info_spawnpoint_titan` and a navmesh; on a pilot-only
+   TF2 map call `Riff_ForceTitanAvailability( eTitanAvailability.Never )`.
+3. **Light.** One `light_environment` with `_light`, `_ambient` and a pitch. Use
+   `angles "P Y 0"` with `pitch "-P"`: `pitch` wins, and a sun that points up lights nothing. Then `light` and
+   `light_spot` (baked unless `realtime`), and `env_cubemap` in each distinct space
+   (`envmap_volume` overrides the nearest one). Without cubemaps remap places one.
+4. **A sky.**
+   - *TF1, TF2:* worldspawn `skyname` (or the sky is black), and for a 3D sky a sealed room
+     outside the map with a `sky_camera` (`targetname skybox_cam_level`, `skyscale 1000`)
+     compiled with `_viewportals "1"`. The TF2 ports draw a textured dome instead.
+   - *Apex S3, Flowstate:* a closed, lit room with a `sky_camera`
+     (`apex_native_regression.sky_backdrop`). Without it, sky pixels keep old frames.
+5. **A menu stage** (TF2): `mrvn_mp_menu`, which remap expands into the script anchors
+   (`info_target_clientside` `menu_*`), its own light environment, volume and key light. Put
+   it far from play and outside the sky dome (Coliseum's is at -11776 11856 12736), or its
+   scenery and shadows show up in the map.
+6. **A spectator camera** (TF1): `info_intermission`. R1Delta never starts the match
+   without one; remap adds one at a spawn if it is missing.
+7. **A level script and settings.** TF2: `CodeCallback_MapInit` with
+   `ClassicMP_SetLevelIntro( ClassicMP_DefaultNoIntro_Setup, ... )` unless the map has a
+   dropship intro, and the evac epilogue off. R5R: `.rson` and `.kv`. Flowstate: playlist.
+8. **Mode entities**, per mode that should run: hardpoints, flag spawns, `info_frontline`,
+   loot zones and so on. `gamemode_*` keys decide which spawns a mode sees.
+   `entity_corpus.py` and `entity_partitions.h` list what retail maps use.
+9. **Limits for players:** a kill volume or script below the map, and player clip
+   (`$contentflag playerclip` with `nodraw`) at the roof and edges. A `trigger_hurt` brush
+   alone did not hurt in TF2.
+10. **Navmesh or AIN** for anything that walks. A hull that fits no spawn is left out.
+11. **Visibility.** `_viewportals "1"` for anything bigger than one room. Keep TF2 worlds
+    under 3,145,728 padded indices (`audit_tf2_budget.py`) and Apex S3 at 32 lightmap pages
+    (`_remap_luxelsize`).
+12. **Text and images.** A display name (TF2: `_english.txt` tokens; Flowstate:
+    `resource/*_english.txt`), a loading screen pak `<map>_loadscreen.rpak` (1920x1080 BC1)
+    and a minimap. The minimap has no tool yet.
+
+### Before calling a map done
+
+- Compile log has no leak, no missing model and no lightmap overflow;
+  `validate_records.py` passes (v29, v37).
+- It loads twice in one session, and another map loads after it.
+- Traces hit the floor, walls and props; both teams spawn; a pilot can't leave the map.
+- Looked at from several places: no holes, no checkerboard, no black or white props.
+- The mod works on a clean profile with only its listed dependencies, and contains nothing
+  extracted from a game. Add the AI disclosure when publishing.

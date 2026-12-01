@@ -6,12 +6,12 @@ Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 The server half is the v47 BSP in a VPK. The client half is a v52 BSP whose header, lumps
 and entity files are `wrap` assets of two uncompressed RPaks (docs/respawn/RESPAWN_FLOWSTATE.md).
 The compiler's cubemaps become `cube` assets streamed from a starpak.
-The map's materials come from --map-rpak, an RPak v8 built for the Season 30 client; its
-name inside the mod becomes <map>.rpak. A navmesh folder beside the BSP is packaged too.
+The map's materials come from --materials (flowstate_materials.py) or --map-rpak, an RPak v8
+built for the Season 30 client; its name inside the mod becomes <map>.rpak. A navmesh folder beside the BSP is packaged too.
 
   remap -game apexlegends -bsp box.map
   python tools/respawn/build_flowstate_map.py --bsp box.bsp --mod-id Author.MyMap --name box \\
-      --map-rpak materials.rpak --output NEW_DIRECTORY
+      --materials materials.json --output NEW_DIRECTORY
 """
 import argparse
 import io
@@ -30,6 +30,7 @@ PROBES, RTL, PAKFILE, MAP_REVISION = 0x65, 0x69, 0x28, 30
 TREES = (0x63, 0x77)  # shadow and visibility trees
 CUBEMAPS, CUBEMAP_SCALES, CUBE_FACE, CUBE_MIPS = 0x2a, 0x2b, 256, 9
 PROBE_V47, PROBE_V52 = 48, 44
+SURFACE_NAMES = 0x0f
 # The client frees these once the level has started (as in Flowstate's own maps).
 TEMPORARY = {0x00, 0x02, 0x04, 0x0e, 0x18, 0x19, 0x1a, 0x1b, 0x23, 0x2a, 0x2b, 0x36, 0x53, 0x55, 0x66, 0x7a, 0x7b, 0x7d}
 MASK = (1 << 64) - 1
@@ -238,7 +239,18 @@ def entity_partitions(bsp, lumps):
     return found
 
 
-def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak=None, title=None, playlist='survival_dev'):
+def material_pak(manifest_path, level, lumps):
+    """The map pak from a flowstate_materials manifest that covers every material of the map."""
+    import flowstate_materials
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    names = {n.decode('ascii').replace('\\', '/').lower() for n in lumps.get(SURFACE_NAMES, b'').split(b'\0') if n}
+    missing = sorted(n for n in names if n not in manifest)
+    if missing:  # the client crashes on a material it cannot find
+        raise FormatError(f'{manifest_path.name} has no entry for {", ".join(missing)}')
+    return flowstate_materials.build_pak(manifest, manifest_path.parent, level)
+
+
+def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak=None, title=None, playlist='survival_dev', materials=None):
     if not re.fullmatch(r'[A-Za-z0-9]+\.[A-Za-z0-9]+', mod_id) or not re.fullmatch(r'[a-z0-9]+', name):
         raise FormatError('the mod id must be Author.Mod and the name lowercase letters and digits')
     slug = mod_id.lower().replace('.', '_')
@@ -247,6 +259,8 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
         raise FormatError('the title must be one plain line')
     lumps = read_bsp(bsp)
     partitions = entity_partitions(bsp, lumps)
+    if materials:
+        map_rpak = material_pak(materials, level, lumps)
     output.mkdir(parents=True, exist_ok=False)
     mod = output / mod_id.replace('.', '-')
 
@@ -262,7 +276,7 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
     if cubes:
         put(star, stream)
     put(f'paks/Win64/{level}_client_temp.rpak', wrap_rpak(temporary))
-    put(f'paks/Win64/{level}.rpak', map_rpak.read_bytes() if map_rpak else wrap_rpak([]))
+    put(f'paks/Win64/{level}.rpak', map_rpak if isinstance(map_rpak, bytes) else map_rpak.read_bytes() if map_rpak else wrap_rpak([]))
     put(f'paks/Win64_server/{level}.rpak', server_rpak.read_bytes() if server_rpak else wrap_rpak([]))
     for path in starpaks:
         put(f'paks/Win64/{path.name}', path.read_bytes())
@@ -331,9 +345,12 @@ def main(argv=None):
     p.add_argument('--map-rpak', type=Path, help='RPak v8 with the map\'s Season 30 materials')
     p.add_argument('--starpak', type=Path, action='append', default=[], help='streaming file of --map-rpak (repeatable)')
     p.add_argument('--server-rpak', type=Path, help='RPak with the server models (default: an empty one)')
+    p.add_argument('--materials', type=Path, help='flowstate_materials.py manifest; replaces --map-rpak')
     p.add_argument('--title')
     args = p.parse_args(argv)
-    print(json.dumps(build_mod(args.bsp, args.mod_id, args.name, args.output, args.map_rpak, args.starpak, args.server_rpak, args.title), indent=2))
+    if args.materials and args.map_rpak:
+        p.error('--materials replaces --map-rpak')
+    print(json.dumps(build_mod(args.bsp, args.mod_id, args.name, args.output, args.map_rpak, args.starpak, args.server_rpak, args.title, materials=args.materials), indent=2))
     return 0
 
 

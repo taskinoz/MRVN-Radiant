@@ -9,16 +9,17 @@ What an R5Flowstate map is made of, read from `mp_rr_canyonlands_staging_mu1` an
 remap -game apexlegends -bsp maps/box.map
 python tools/respawn/build_navmesh.py --bsp maps/box.bsp --tools BUILD/Release --output maps/navmesh
 python tools/respawn/build_flowstate_map.py --bsp maps/box.bsp --mod-id Author.MyMap --name box \
-    --map-rpak FLOWSTATE/paks/Win64/mp_rr_canyonlands_staging_mu1.rpak --output NEW_DIRECTORY
+    --materials materials.json --output NEW_DIRECTORY
 ```
 
 Copy the mod folder into Flowstate's `mods/` and list its id in `mods.vdf`. The map is
 `mp_<author>_<mod>__<name>` and its playlist `<author>_<mod>`.
 
-- **Materials** come from `--map-rpak`, which is copied into the mod under the map's
-  name. An installed retail map's pak works for local maps: name its materials in the
-  `.map` (RSX lists them; `world/dev/dev_white_512_wldc` is `world/dev/dev_white_512`).
-  Do not distribute it. Without a pak the client crashes. Writing materials is FS-04.
+- **Materials** come from `--materials`, a `flowstate_materials.py` manifest with an entry
+  for every material of the map ([below](#materials)). The result holds no retail data.
+  For local tests `--map-rpak` copies an installed retail map's pak into the mod instead:
+  name its materials in the `.map` (RSX lists them; `world/dev/dev_white_512_wldc` is
+  `world/dev/dev_white_512`) and do not distribute it. Without a pak the client crashes.
 - **Sky:** put a closed room with a `sky_camera` outside the map
   (`apex_native_regression.sky_backdrop`). Without it sky pixels keep an old frame.
   Retail's sky meshes (flags 0x404) were tried too and changed nothing.
@@ -39,6 +40,7 @@ isolated copy (`.local/respawn/flowstate-map`: `fixture.py`, `checks.py`).
 | Client loads the v52 BSP | yes, with DevBox's and with Firing Range's materials |
 | Lightmaps, sun shadows, textures, normal maps, sun highlight | visible in screenshots |
 | Server pak with no assets | accepted |
+| Our own materials: albedo, normal, gloss, lightmaps, sun and local light, shadows | visible (`run-mat/view0-2.png`, 1 December 2026) |
 
 | The Apex 14-check fixture plus 4 static prop checks (`gate.py`) | 18 of 18, at the tolerance of `apex_native_regression.py` |
 | Static props, static and realtime local lights, `func_brush`, cubemap reflections, probe lighting | visible in screenshots (`probe2.png`, `cubes.png`, `final.png`) |
@@ -108,6 +110,39 @@ Lump `0x2b` holds the CMA of Season 3's VTF (the writer copies it).
 
 DevBox has no `rmap`, `0x19`-`0x1b`, `0x61` or `0x39` and lightmap flags 1, so a map does
 not need them. Its `0x2b` holds one float per cubemap.
+
+## Materials
+
+`flowstate_materials.py` writes `matl`, `txtr`, `msnp`, `shds` and one `shdr` into an
+uncompressed RPak v8 (slabs of type 0, 1 and 3).
+
+- **Pixel shader:** the game's sticker materials (`stickers/epic/sticker_epic_base_wldc`) are
+  compiled for world vertices too, so `common.rpak`, which is always loaded, has a complete
+  lit and lightmapped pixel shader: `0x8935B8920F6BBF04`, and `0x251EA71F64F85F7A` for the
+  colour pass. Slots: albedo, normal, gloss, spec, AO, cavity. It discards below
+  `c_alphaTestReference`, which we set to 0. It is DXIL with full reflection, so `dxc -dumpbin`
+  lists its constants and bindings.
+- **Vertex shader:** ours (`flowstate/world_vs.hlsl`, DXIL, signed by `dxc`). The sticker's own
+  wants a third texture coordinate that world vertices lack (flags `0x279000201`; world
+  vertices have `0x79000201`). Its outputs must match the pixel shader's inputs in order,
+  and its second flags word is the pixel shader's first (`0x4230042100D01`).
+- **Depth materials:** `code_private/depth_{shadow,prepass,vsm,shadow_tight}_wldc` are in
+  `startup.rpak`.
+- **GUID:** `StringToGuid("material/<name>_wldc.rpak")`. The BSP names `<name>`.
+- **Records:** `matl` 23 is 200 bytes: snapshot GUID at 8, GUID 16, name 24, surface 32,
+  depth materials 48-72, colour pass 80, shader set 88, texture list 96, streamed list 104,
+  size 114, samplers 120, type (7 = `wldc`) 158. Its CPU part is a pointer, 592, 3 and
+  `CBufUberStatic`. `msnp` 1 is 64 bytes: eight blend words, depth state at 36 (0x17, colour
+  pass 0x05), raster 38, shader set 48. `txtr` 10 is 56 bytes: format at 8, width, height,
+  size at 20, mips at 24; data smallest mip first, each padded to 16 bytes. `shds` 15 is 80
+  bytes with the shaders at 64 and 72.
+- **Dependencies:** a row's count at 50 is one more than the number of its GUID references
+  inside the same pak. GUIDs of other loaded paks resolve without being counted.
+- Other always loaded paks: `common_mp` has only translucent glass for `wldc`. Mods may
+  preload only paks of their own name, so a mod cannot ask for a retail map's pak.
+
+Not written yet: streamed mips, translucent and alpha-tested materials, emissive, vertex
+colour blends, and models (`mdl_`).
 
 ## `wrap` assets
 

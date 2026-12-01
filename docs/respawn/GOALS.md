@@ -912,10 +912,13 @@ Goals:
     renders it with lightmaps, sun shadows and normal maps
     (`.local/respawn/flowstate-map/run-retail/view1.png`), props, local lights, brush
     entities and cubemaps. Water, several cells and large maps untested.
-- [ ] **FS-04 RPak v8 writer** `[partial]` (client BSP `wrap` paks are written; maps borrow
-  materials from an installed retail pak, which cannot be shared): package map materials, models and
-  client map data into the per-map RPaks (`map`, `client_perm`, `client_temp`,
-  `loadscreen`).
+- [ ] **FS-04 RPak v8 writer** `[partial]` (client BSP and opaque materials are written):
+  package map materials, models and client map data into the per-map RPaks (`map`,
+  `client_perm`, `client_temp`, `loadscreen`).
+  - 1 December 2026: `flowstate_materials.py` writes opaque world materials with no retail
+    data: own textures and vertex shader, with the sticker pixel shader of `common.rpak`. Seen in
+    the Season 30 client (`.local/respawn/flowstate-map/run-mat/view0.png` to `view2.png`). Open:
+    translucent, alpha-tested and emissive materials, models, loading screen.
 - [ ] **FS-05 Mod packaging** `[partial]` (the mod folder loads; `r5f-modtool` and a human
   install are untested): a Flowstate mod (`mods.vdf`, playlist
   and level registration) that installs and uninstalls cleanly. Evaluate

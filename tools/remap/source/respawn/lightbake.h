@@ -282,8 +282,9 @@ public:
     }
 
     // First brush hit along a -> b: fraction along the segment and the normal of
-    // the face entered. Returns false when nothing is hit.
-    bool firstHit(V3 a, V3 b, double& fraction, V3& normal) const {
+    // the face entered. Returns false when nothing is hit. `brushHit` and
+    // `planeHit` receive the indices of the brush and plane entered.
+    bool firstHit(V3 a, V3 b, double& fraction, V3& normal, int* brushHit = nullptr, int* planeHit = nullptr) const {
         if (m_nodes.empty()) return false;
         const V3 d = b - a;
         double best = 2;
@@ -297,8 +298,10 @@ public:
                 for (int i = node.first; i < node.first + node.count; ++i) {
                     double enter = 0, exit = 1;
                     V3 entered{};
+                    int enteredPlane = -1, plane = -1;
                     bool hit = true;
                     for (const auto& pl : m_brushes[m_order[i]].planes) {
+                        ++plane;
                         const V3 n{pl[0], pl[1], pl[2]};
                         const double da = dot(n, a) - pl[3], db = dot(n, b) - pl[3];
                         constexpr double eps = 1e-6;
@@ -306,7 +309,7 @@ public:
                         if (da <= -eps && db <= -eps) continue;
                         const double t = da / (da - db);
                         if (da > -eps) {
-                            if (t > enter) { enter = t; entered = n; }
+                            if (t > enter) { enter = t; entered = n; enteredPlane = plane; }
                         } else {
                             exit = std::min(exit, t);
                         }
@@ -315,6 +318,8 @@ public:
                     if (hit && enter > 0 && enter < best) {
                         best = enter;
                         normal = entered;
+                        if (brushHit) *brushHit = m_order[i];
+                        if (planeHit) *planeHit = enteredPlane;
                     }
                 }
             } else if (top + 2 <= 128) {

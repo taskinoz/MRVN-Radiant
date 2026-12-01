@@ -83,6 +83,8 @@ uint32_t ApexLegends::EmitTextureData(shaderInfo_t shader) {
     td.sizeX = shader.shaderImage->width;
     td.sizeY = shader.shaderImage->height;
     td.flags = shader.surfaceFlags;
+    if (shader.compileFlags & (C_TRANSLUCENT | C_DECAL))
+        td.flags |= S_TRANSLUCENT;
 
     Titanfall::Bsp::textureDataData.insert(Titanfall::Bsp::textureDataData.end(), str.begin(), str.end());
 

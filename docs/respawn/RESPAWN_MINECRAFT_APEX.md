@@ -19,18 +19,20 @@ The custom RPak is installed as `paks/Win64/mp_mrvn_minecraft_survival_games.rpa
 ## Build
 
 ```powershell
-python tools/respawn/build_minecraft_apex.py --world .local/respawn/survival-games/sg-upgraded.zip --jar .local/respawn/minecraft-ports/downloads/minecraft-1.20.6.jar --output NEW_OUTPUT --remap install/Release/remap.exe --repak .local/respawn/tools/repak/bin/Release/repak.exe --apex-rpak .local/respawn/apex-port/r5-lobby-materials-decoded.rpak --game "F:/Games/Apex Detours/R5Reloaded" --install
+python tools/respawn/build_minecraft_apex.py --world .local/respawn/survival-games/sg-upgraded.zip --jar .local/respawn/minecraft-ports/downloads/minecraft-1.20.6.jar --output NEW_OUTPUT --remap install/Release/remap.exe --repak .local/respawn/tools/repak/bin/Release/repak.exe --apex-rpak .local/respawn/apex-port/r5-lobby-materials-decoded.rpak --game "F:/Games/Apex Detours/R5Reloaded" --chest-models CHEST_OUTPUT --install
 ```
+
+`--chest-models` (see below) also turns iron doors into native doors; without it they stay static. A full build takes about seven minutes.
 
 Output includes the editable `mp_mrvn_minecraft_survival_games.map`, editor assets, native material build inputs, compile log, conversion metadata, client/server VPK package and a ZIP of that package. `stage_r5_map.py` records installed files and refuses to overwrite unrelated files. Load locally with `map mp_mrvn_minecraft_survival_games tdm` using the installed R5Reloaded/Flowstate configuration. This is an R5Reloaded S3 port, not a map for the current online Apex client.
 
 ## First-port limitations
 
-- Redstone, doors, chests and traps are static geometry; this is not the Minecraft Survival Games ruleset.
+- Redstone and traps are static geometry; this is not the Minecraft Survival Games ruleset. Chests have a separate native loot-bin package described below.
 - Water is a non-solid, opaque tinted surface; there is no swimming simulation or underwater postprocessing.
-- Glass, including the original glass containment dome, is omitted; the procedural Minecraft sky replaces the dome backdrop. Leaves have an opaque backing.
+- Leaves have an opaque backing. Stained glass and panes are opaque; plain glass is see-through (0.3.0, below).
 - The existing block resolver omits plants, signs and some zero-thickness details and approximates rotated elements and subrectangle UVs. See `conversion.json` for resolver omissions.
-- No loot placements, ring progression or multiplayer balance pass is supplied. `--navmesh-tools` adds navmeshes, which only cover the area around the spawns ([RESPAWN_NAVMESH.md](RESPAWN_NAVMESH.md)); untested in game.
+- Chest loot is available with the optional chest package. No custom ring progression or multiplayer balance pass is supplied. `--navmesh-tools` adds navmeshes, which only cover the area around the spawns ([RESPAWN_NAVMESH.md](RESPAWN_NAVMESH.md)); untested in game.
 
 Importer checks: `python -m unittest discover -s tools/respawn -p test_minecraft_apex.py -v`. Native runtime evidence and screenshots are saved alongside the local build; compilation alone does not establish rendering or playability.
 
@@ -51,3 +53,42 @@ All three installed Coliseum aliases (`mp_mrvn_coliseum`, `_visual`, `_s3`) now 
 The repair was a one-off for that installation: the script, its test, reports, backups of every replaced file and native checks are in `.local/respawn/spawn-fixes/`. Twenty-four native floor/player-hull checks pass across the three aliases. The rendered Survival client shows the raised ship above the island; a generated flight path reports Z=8192 at both endpoints and its centre. The setup-fix ZIP in the release directory applies over the existing installations; no geometry rebuild is required. The importer now writes the dropship script itself.
 
 Validation used `tdm` for the Coliseum aliases and `survival` for the dropship. The separate Flowstate `fs_dm` mode currently reports a missing `datatable/flowstate_all_new.rpak` asset in this installation and fails during initialization/reload. The map registrations and voting fallbacks are repaired, but this does not certify that mode's asset installation. Use `map LEVEL tdm` for the tested arena setup.
+
+## Animated chest loot bins (0.2.0)
+
+The original selection contains 126 chest blocks: 124 singles and one reciprocal double-chest pair, producing 125 usable containers. `minecraft_chests.py` reads the actual block states, preserves facing and hidden chests, and merges only matching left/right halves. Cropped halves remain singles with a diagnostic flag. The installed map uses these source positions without rebuilding its BSP or changing the dropship and bounds fixes.
+
+The native S3 model compiler is checked out at `C:/Users/Tristan/Desktop/r5-model-compiler` ([upstream](https://github.com/taskinoz/r5-model-compiler)), with `build/r5studiomdl.exe`. The tested executable SHA-256 is `c986b519afa847a3d6dd6b84c770f72a41b9a4547129ae5f960aa138f2156238`. `build_minecraft_chest_models.py` authors two-bone single/double models, native collision, external animation rigs and native bin sequence names. Both clips run for 16 frames at 30 fps. `$origin 0 0 0 -90` cancels the compiler's standard root-axis correction: render bind poses, animated poses and collision now agree. The builder independently reads compiled sequences and rejects a moving root or incorrect lid endpoints.
+
+Original Java chest atlases are enlarged 16 times with nearest-neighbour scaling. Version 0.2.0 cloned the native bin shader, whose extra detail inputs stained the wood; 0.3.0 uses a plain four-input SKNP template (see below). RePak must keep a template's full texture slot count: truncating it crashed the material loader.
+
+`package_minecraft_chests.py` patches an existing package, with optional `--install`. It adds the chest RPak, mandatory Starpak, model precaching and source placements. A narrowly scoped change to `mp/sh_lootbin.gnut` recognizes only these two model paths on this map. It skips the stock 3–4-item random fill, uses compact item spacing, enables closing, and plays the lid clips in place. All native interaction, use prompts, loot parenting, pickup and opened-state tracking remain in use. Reopening does not refill. One single rolls one weapon plus its matching ammo; a double rolls two weapons plus ammo (2/4 loot entities). The current pool is P2020, R-301, R-99, Alternator and Flatline. Trapped chests behave as ordinary bins; redstone is not simulated. Closing preserves already spawned loot, following the native non-infinite bin bookkeeping.
+
+Rebuild in a new output directory:
+
+```powershell
+python tools/respawn/build_minecraft_chest_models.py --compiler C:/Users/Tristan/Desktop/r5-model-compiler/build/r5studiomdl.exe --repak .local/respawn/tools/repak/bin/Release/repak.exe --jar .local/respawn/minecraft-ports/downloads/minecraft-1.20.6.jar --apex-rpak .local/respawn/minecraft-apex/chests/common_mp-decoded.rpak --output NEW_CHEST_OUTPUT
+python tools/respawn/minecraft_chests.py --world .local/respawn/survival-games/sg-upgraded.zip --output NEW_PLACEMENTS.json
+python tools/respawn/package_minecraft_chests.py --package .local/respawn/minecraft-apex/sg-v1/variant-packed/package --models NEW_CHEST_OUTPUT --placements NEW_PLACEMENTS.json --game "F:/Games/Apex Detours/R5Reloaded" --install
+```
+
+Close the game before installing streaming assets. The original shared loot-bin script is backed up as `chests/sh_lootbin.original.gnut`; incompatible native script layouts fail explicitly. Full map builds may opt in with `--chest-models NEW_CHEST_OUTPUT --game GAME`. The base map package manifest records all additions, so a reinstall retains the chests. Generated assets and ZIPs remain local.
+
+Native validation used an isolated harness at HTTP port 39340 / netconsole 37065. Fresh rendered TDM and Survival loads report 125 bins and no inventory-count mismatches. A single spawns two native loot entities; the double spawns four. Double-chest lid probes return `(288,1155,123)` closed and `(288,1197.002,165)` open, matching the authored 90-degree hinge. A collision ray hits the bin at fraction `0.392634`, within the engine's surface epsilon of the expected front. Native pickup returns true; after one pickup, a close/reopen cycle still contains exactly three entities. This validates local native behaviour, not multiplayer balance or a full keyboard/controller interaction pass. Tests: `python -m unittest discover -s tools/respawn -p 'test_minecraft_chest*.py'`.
+
+0.2.0 model output: `.local/respawn/minecraft-apex/chests/models-v5/`; independent sequence rebuild: `models-verified/`. Closed/open single and double screenshots, runtime report and harness logs are under `chests/`. Release files are `release/MRVN.MinecraftSurvivalGames-ApexS3-0.2.0.zip`, `-chests-patch.zip` and `-source.zip`.
+
+## Glass dome, iron doors, chest art and cameras (0.3.0)
+
+Built and checked in game on 1 December 2026 (`.local/respawn/minecraft-apex/sg-v3`, screenshots in `shots-v5`).
+
+- **Dome:** the source enclosure is 603,697 glass cells of one sphere: radius 500.0 blocks, centre (-1576.5, 59.6, -610.5), every cell within 0.65 blocks of it. It spans Y=0-255 and is open at the Minecraft world ceiling. `glass_dome` rebuilds it as 3,072 patches with one glass tile per block. It is solid: rays from the centre at Z=4000 stop at radius 23,629.5, the sphere's radius there. The dropship crosses it, so the level script returns anyone who lands outside to the spawn. The other 192 glass blocks (windows, pedestals) are brushes.
+- **Glass material:** `tools/toolsfogvolume`, an alpha-blended, unlit, one-texture `wldc` template. Retail glass materials in the loaded paks are `rgdp`/`sknp` model shaders and cannot draw world meshes.
+- **Compiler:** remap now puts `$compileflag trans` meshes in LEVEL_INFO's transparent range and sets flag 0x10 on their meshes and texture data, as all retail S0-S3 maps do. Every mesh used to be in the opaque range.
+- **Chests:** Java's chest sheet is rotated 180 degrees, its front is the last strip and its second cap is the top. The old layout put the dark lid interior on top and the latch on the back. Double chests now have half latches.
+- **Model lighting:** 0.2.0 was compiled with `-singlelightprobe`, so indoor chests were lit as if outdoors. The map now bakes 76,850 probes. The importer keeps only surface blocks, which leaves the ground hollow; on `_remap_preculled` worlds remap drops probes whose axis rays mostly hit nodraw sides (28,700 here), which otherwise turned nearby chests black. `_remap_probe_floor` (a fraction of the sky ambient; 0.03 here) keeps models in sealed caves visible.
+- **Doors:** the four iron doors are `prop_door` entities with their own model (hinge on the origin, leaf along +Y, `rgdp` material, as native doors). Door 1 blocks a trace when closed, opens 95 degrees and clears it, and blocks again when closed. They take damage and break like other Apex doors. Not checked: opening with the use key.
+- **Cameras:** waiting-for-players has two views of the circle, and legend select plays in front of the cornucopia. Legend select needs `target_char_sel_camera_new` and `target_char_sel_pilot_new`. R5Reloaded's animated legend select hard-codes stock maps and fails on others that have those targets, so this map uses the standard one.
+- **Shared scripts:** the package hooks `sh_lootbin.gnut`, `cl_gamemode_survival.nut` and `sh_character_select_new.gnut`, each scoped to this map. Originals are kept in `chests/*.original.*`.
+
+Open: a second load in one client session is unchecked, because the harness's rendered-client mode times out on any second map (stock Aqueduct then Arena Composite too). The waiting screen shows the untranslated map name.

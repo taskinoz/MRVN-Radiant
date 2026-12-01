@@ -52,6 +52,9 @@ void ApexLegends::EmitMeshes(const entity_t &e) {
     for (const Shared::Mesh_t &mesh : Shared::meshes) {
         ApexLegends::Mesh_t &m = ApexLegends::Bsp::meshes.emplace_back();
         m.flags = mesh.shaderInfo->surfaceFlags;
+        // Retail marks decal and transparent meshes (and their texture data) 0x10.
+        if (mesh.shaderInfo->compileFlags & (C_TRANSLUCENT | C_DECAL))
+            m.flags |= S_TRANSLUCENT;
         m.triOffset = ApexLegends::Bsp::meshIndices.size();
         m.triCount = mesh.triangles.size() / 3;
 

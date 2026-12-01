@@ -101,6 +101,9 @@ class ApexRPak:
                     uberBufferFlags=h[243], features=hex(u32(128)), samplers=hex(u64(120)),
                     surfaceProp=self.string(ptr(32)), surfaceProp2=self.string(ptr(40)),
                     shaderType=types[h[242]], shaderSet=hex(u64(88)))
+        # Shader input tables include empty slots; preserve their allocated size.
+        # RePak otherwise truncates the table to the highest populated bind point.
+        spec['textureSlotCount'] = len(tx)
         spec['$textures'] = {str(i): hex(x) for i, x in enumerate(tx) if x}
         for field, off in (('depthShadowMaterial', 48), ('depthPrepassMaterial', 56),
                            ('depthVSMMaterial', 64), ('depthShadowTightMaterial', 72), ('colpassMaterial', 80)):

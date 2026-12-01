@@ -102,12 +102,23 @@ void ApexLegends::EndModel() {
 void ApexLegends::EmitLevelInfo() {
     ApexLegends::LevelInfo_t &li = ApexLegends::Bsp::levelInfo.emplace_back();
 
-    // Compute mesh type counts for firstMeshIdx
-    // unk0/unk1/unk2 = firstMeshIdx[1]/[2]/[3] = cumulative mesh counts by type
+    // First decal mesh, first transparent mesh, world object count. MakeMeshes
+    // sorts world meshes opaque, decal, transparent, sky. A blended mesh left in
+    // the opaque range draws before the scene behind it (retail S0-S3 keep every
+    // glass mesh between the second and third values).
     uint32_t totalMeshes = static_cast<uint32_t>(Shared::meshes.size());
-    li.unk0 = totalMeshes;  // firstMeshIdx[1]
-    li.unk1 = totalMeshes;  // firstMeshIdx[2]
-    li.unk2 = totalMeshes;  // firstMeshIdx[3] = numWorldObjIDs
+    uint32_t firstDecal = 0, firstTranslucent = 0;
+    for (const Shared::Mesh_t &mesh : Shared::meshes) {
+        const int flags = mesh.shaderInfo->compileFlags;
+        const bool sky = (flags & C_SKY) && (mesh.shaderInfo->surfaceFlags & S_SKY);
+        const bool decal = !sky && (flags & C_DECAL);
+        const bool translucent = !sky && !decal && (flags & C_TRANSLUCENT);
+        if (!sky && !decal && !translucent) firstDecal++;
+        if (!sky && !translucent) firstTranslucent++;
+    }
+    li.unk0 = firstDecal;
+    li.unk1 = firstTranslucent;
+    li.unk2 = totalMeshes;
 
     // firstPropObjID: aligned up to 64 from numWorldObjIDs
     uint32_t firstPropObjID = (totalMeshes + 63) & ~63u;

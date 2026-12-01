@@ -2028,8 +2028,31 @@ void ApexLegends::AddBakeOccluderTriangle(const Vector3 &a, const Vector3 &b, co
     g_propPrisms.push_back(std::move(prism));
 }
 
+// Nodraw sides of each world occluder brush, bit per plane. Only filled for
+// _remap_preculled worlds, whose solid volumes are hollow: a converter keeps the
+// surface blocks and marks every face that touches solid nodraw.
+static std::vector<uint64_t> g_hiddenSides;
+
+// True inside the hollow of a preculled world's solid ground: most axis rays
+// that hit anything enter a brush through a nodraw side, never visible from air.
+static bool InsideCulledSolid(const Vector3 &point, float reach) {
+    static const Vector3 directions[] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    int hidden = 0, visible = 0;
+    for (const Vector3 &direction : directions) {
+        double fraction;
+        Respawn::Bake::V3 normal;
+        int brush = -1, plane = -1;
+        if (!g_occluders->firstHit(ToV3(point), ToV3(point + direction * reach), fraction, normal, &brush, &plane)) continue;
+        if (brush < static_cast<int>(g_hiddenSides.size()) && plane >= 0 && plane < 64 && (g_hiddenSides[brush] >> plane & 1)) hidden++;
+        else visible++;
+    }
+    return hidden > visible;
+}
+
 void ApexLegends::BuildLightOccluders(const entity_t &world) {
     std::vector<Respawn::Bake::Brush> brushes, sealers;
+    const bool preculled = world.boolForKey("_remap_preculled");
+    g_hiddenSides.clear();
     for (const brush_t &brush : world.brushes) {
         bool visible = false, sky = false, translucent = false;
         for (const side_t &side : brush.sides) {
@@ -2041,14 +2064,20 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
         }
         if (!visible && !sky) continue;
         Respawn::Bake::Brush out;
+        uint64_t hiddenSides = 0;
         for (const side_t &side : brush.sides) {
             if (side.bevel) continue;
+            if (out.planes.size() < 64 && side.shaderInfo && (side.shaderInfo->compileFlags & C_NODRAW))
+                hiddenSides |= uint64_t(1) << out.planes.size();
             out.planes.push_back({side.plane.normal().x(), side.plane.normal().y(), side.plane.normal().z(), side.plane.dist()});
         }
         out.mins = ToV3(brush.minmax.mins);
         out.maxs = ToV3(brush.minmax.maxs);
         sealers.push_back(out);
-        if (!sky && !translucent) brushes.push_back(std::move(out));
+        if (!sky && !translucent) {
+            brushes.push_back(std::move(out));
+            if (preculled) g_hiddenSides.push_back(hiddenSides);
+        }
     }
     // World patches occlude like props. Lightmap rays start off the patch's own
     // surface (RasterizeCurvedChart), outside its prisms.
@@ -3681,6 +3710,14 @@ static void GenerateProbePositionsVoronoi(const MinMax &worldBounds,
                 Sys_FPrintf(SYS_VRB, "    Dropped %zu probe positions outside the sealed map\n", voidCount);
             }
         }
+        // Probes in hollow ground are black and would light nearby models.
+        if (!g_hiddenSides.empty() && g_occluders) {
+            const float reach = vector3_length(worldBounds.maxs - worldBounds.mins);
+            std::vector<uint8_t> culled(P, 0);
+            Respawn::Bake::detail::parallelFor(P, 0, [&](std::size_t i) { culled[i] = InsideCulledSolid(validCentroids[i], reach); });
+            for (size_t i = 0; i < P; i++) inVoid[i] |= culled[i];
+            Sys_Printf("  %zu probe positions inside preculled solid dropped\n", size_t(std::count(culled.begin(), culled.end(), 1)));
+        }
 
         finalPositions.reserve(P);
         const float minSpacingSq = (float)(LIGHT_PROBE_MIN_SPACING * LIGHT_PROBE_MIN_SPACING);
@@ -4697,6 +4734,18 @@ void ApexLegends::EmitLightProbes() {
     // Remove redundant probes that can be reconstructed from neighbors
     //CompressProbeList(candidates, LIGHT_PROBE_MAX_COUNT);
     
+    // Optional floor, a fraction of the sky ambient: probes sealed from the sky
+    // are black, and so would every model near them be.
+    const float probeFloor = entities.empty() ? 0.0f : entities[0].floatForKey("_remap_probe_floor", "0");
+    if (probeFloor > 0.0f) {
+        for (ProbeCandidate &candidate : candidates) {
+            const SkyEnvironment &sky = skies[std::min(ApexLegends::LightEnvironmentAt(candidate.pos), skies.size() - 1)];
+            for (Vector3 &side : candidate.cube)
+                for (int axis = 0; axis < 3; axis++)
+                    side[axis] = std::max(side[axis], sky.ambientColor[axis] * probeFloor);
+        }
+    }
+
     // Convert candidates to final probe data
     for (const ProbeCandidate &candidate : candidates) {
         LightProbe_t probe = baseProbe;

@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Package a compiled Apex Season 3 BSP (v47) as an R5Flowstate map mod.
+
+Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
+
+The server half is the v47 BSP in a VPK. The client half is a v52 BSP whose header, lumps
+and entity files are `wrap` assets of two uncompressed RPaks (docs/respawn/RESPAWN_FLOWSTATE.md).
+The map's materials come from --map-rpak, an RPak v8 built for the Season 30 client; its
+name inside the mod becomes <map>.rpak. A navmesh folder beside the BSP is packaged too.
+
+  remap -game apexlegends -bsp box.map
+  python tools/respawn/build_flowstate_map.py --bsp box.bsp --mod-id Author.MyMap --name box \\
+      --map-rpak materials.rpak --output NEW_DIRECTORY
+"""
+import argparse
+import json
+import re
+import struct
+from pathlib import Path
+
+from inspect_bsp import FormatError
+from pack_vpk import pack_files
+
+PARTITIONS = ('env', 'fx', 'script', 'snd', 'spawn')
+LUMPS = 128
+PROBES, RTL, PAKFILE, MAP_REVISION = 0x65, 0x69, 0x28, 30
+TREES = (0x63, 0x77)  # shadow and visibility trees
+PROBE_V47, PROBE_V52 = 48, 44
+# The client frees these once the level has started (as in Flowstate's own maps).
+TEMPORARY = {0x00, 0x02, 0x04, 0x0e, 0x18, 0x19, 0x1a, 0x1b, 0x23, 0x2a, 0x2b, 0x36, 0x53, 0x55, 0x66, 0x7a, 0x7b, 0x7d}
+MASK = (1 << 64) - 1
+PAGE = 0x10000
+
+
+def string_to_guid(text):
+    """GUID of an asset path; '/' and '\\\\' are the same and case does not matter."""
+    data, value, at = text.encode('ascii') + b'\0', 0, 0
+    while True:
+        piece = data[at:at + 4]
+        end = piece.find(b'\0')
+        piece = piece if end < 0 else piece[:end]
+        word = int.from_bytes(piece.replace(b'\\', b'/'), 'little') & 0xDFDFDFDF
+        mixed = ((0xFB8C4D96501 * word & MASK) >> 24) + 0x633D5F1 * value & MASK
+        if end >= 0:
+            return mixed - 0xAE502812AA7333 * (at + end) & MASK
+        value = mixed >> 61 ^ mixed
+        at += 4
+
+
+def wrap_rpak(files, stamp=0):
+    """An uncompressed RPak v8 of `wrap` assets. files: [(game path, bytes)]."""
+    headers, pointers, assets = bytearray(), [], []
+    pages = [[0, 8, None], [1, 64, bytearray()]]  # (slab, alignment, data); paths and small files share page 1
+    for path, data in files:
+        name = path.replace('/', '\\').encode('ascii') + b'\0'
+        folder = name.find(b'\\') + 1
+        if not data or len(name) > 255:
+            raise FormatError(f'cannot wrap {path}')
+        shared = next((i for i in range(len(pages) - 1, 0, -1) if len(pages[i][2]) + len(name) < PAGE), None)
+        if shared is None:
+            pages.append([1, 64, bytearray()])
+            shared = len(pages) - 1
+        name_at = len(pages[shared][2])
+        pages[shared][2] += name + bytes(-(name_at + len(name)) % 64)
+        page = shared if len(pages[shared][2]) + len(data) <= PAGE else len(pages)
+        if page == len(pages):
+            pages.append([1, 64, bytearray()])
+        at = len(pages[page][2])
+        pages[page][2] += data + bytes(-(at + len(data)) % 64)
+        guid, header = string_to_guid(path), len(headers)
+        pointers += [(0, header), (0, header + 8)]
+        headers += struct.pack('<4I3I6H', shared, name_at, page, at, guid & 0xffffffff, len(data), len(data), len(name), folder, folder, 4, 64, 255)
+        assets.append(struct.pack('<2Q4I2Q2H5II4s', guid, 0, 0, header, page, at, MASK, MASK, max(page, shared) + 1, 1,
+                                  0, 0, 0, 0, 40, 7, b'wrap'))
+    pages[0][2] = headers
+    total = lambda slab: sum(len(p[2]) + -len(p[2]) % p[1] for p in pages if p[0] == slab)  # noqa: E731
+    body = b''.join(struct.pack('<IIQ', slab, align, total(slab)) for slab, align in ((0, 8), (1, 64)))
+    body += b''.join(struct.pack('<3I', slab, align, len(data)) for slab, align, data in pages)
+    body += b''.join(struct.pack('<2I', *p) for p in pointers) + b''.join(assets) + b''.join(bytes(p[2]) for p in pages)
+    head = bytearray(128)
+    struct.pack_into('<4sHHQ', head, 0, b'RPak', 8, 0, stamp)
+    struct.pack_into('<Q', head, 24, 128 + len(body))
+    struct.pack_into('<Q', head, 48, 128 + len(body))
+    struct.pack_into('<6H4I', head, 72, 0, 0, 2, len(pages), 0, 0, len(pointers), len(assets), 0, 0)
+    return bytes(head) + body
+
+
+def read_bsp(path):
+    """{lump: bytes} of a v47 BSP with its lumps inside, as remap writes it."""
+    data = path.read_bytes()
+    if len(data) < 16 + 16 * LUMPS or struct.unpack_from('<4sI', data) != (b'rBSP', 47):
+        raise FormatError('not an Apex Season 3 (v47) BSP')
+    lumps = {}
+    for i in range(LUMPS):
+        at, size, version, _ = struct.unpack_from('<4I', data, 16 + 16 * i)
+        if at + size > len(data):
+            raise FormatError(f'lump {i:#x} lies outside the BSP')
+        if version:
+            raise FormatError(f'lump {i:#x} has version {version}')
+        if size:
+            lumps[i] = data[at:at + size]
+    return lumps
+
+
+def client_lumps(lumps):
+    """(v52 lump bytes, v52 header lengths) from v47 lumps."""
+    out = {i: data for i, data in lumps.items() if i != PAKFILE}  # cubemaps are RPak assets in Season 30
+    if PROBES in out:
+        data = out[PROBES]
+        if len(data) % PROBE_V47:
+            raise FormatError('unexpected light probe size')
+        out[PROBES] = b''.join(data[k:k + PROBE_V52] for k in range(0, len(data), PROBE_V47))
+    for tree in TREES:
+        # v47 indices are 22 bits under two flag bits; v52 reads 24 bits and has no flags.
+        data = bytearray(out.get(tree, b''))
+        if len(data) % 32:
+            raise FormatError('unexpected tree node size')
+        for at in range(12, len(data), 16):
+            struct.pack_into('<I', data, at, struct.unpack_from('<I', data, at)[0] & 0x3fffffff)
+        if data:
+            out[tree] = bytes(data)
+    lengths = {i: len(data) for i, data in out.items()}
+    if RTL in out:
+        # The header counts 6.5 bytes per texel, the file holds the first 6.
+        if len(out[RTL]) * 2 % 13:
+            raise FormatError('unexpected realtime lightmap size')
+        out[RTL] = out[RTL][:len(out[RTL]) * 12 // 13]
+    return out, lengths
+
+
+def client_header(lengths):
+    at, table = 16 + 16 * LUMPS, b''
+    for i in range(LUMPS):
+        size = lengths.get(i, 0)
+        table += struct.pack('<4I', at if size else 0, size, 0, 0)
+        at += size + -size % 4
+    return struct.pack('<4s2H2I', b'rBSP', 52, 1, MAP_REVISION, LUMPS - 1) + table
+
+
+def client_paks(level, lumps, partitions):
+    """(permanent, temporary) wrap file lists of the client BSP."""
+    data, lengths = client_lumps(lumps)
+    permanent, temporary = [(f'maps/{level}.bsp', client_header(lengths))], []
+    for i in sorted(data):
+        target = temporary if i in TEMPORARY else permanent
+        target.append((f'maps/{level}.bsp.{i:04X}.bsp_lump.client', data[i]))
+    temporary += [(f'maps/{level}_{part}.ent', text) for part, text in partitions.items()]
+    return permanent, temporary
+
+
+def entity_partitions(bsp, lumps):
+    """The .ent files that the partition lump names, beside the BSP."""
+    names = lumps.get(0x18, b'').split(b'\0')[0].decode('ascii', 'replace').split()[1:]
+    found = {}
+    for part in names:
+        if part not in PARTITIONS:
+            raise FormatError(f'unknown entity partition {part}')
+        path = bsp.with_name(f'{bsp.stem}_{part}.ent')
+        if not path.is_file():
+            raise FormatError(f'{path.name} is missing')
+        found[part] = path.read_bytes()
+    return found
+
+
+def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak=None, title=None, playlist='survival_dev'):
+    if not re.fullmatch(r'[A-Za-z0-9]+\.[A-Za-z0-9]+', mod_id) or not re.fullmatch(r'[a-z0-9]+', name):
+        raise FormatError('the mod id must be Author.Mod and the name lowercase letters and digits')
+    slug = mod_id.lower().replace('.', '_')
+    level, title = f'mp_{slug}__{name}', title or name
+    if '"' in title or '\n' in title:
+        raise FormatError('the title must be one plain line')
+    lumps = read_bsp(bsp)
+    partitions = entity_partitions(bsp, lumps)
+    output.mkdir(parents=True, exist_ok=False)
+    mod = output / mod_id.replace('.', '-')
+
+    def put(relative, data):
+        path = mod / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data if isinstance(data, bytes) else data.encode('utf-8'))
+
+    permanent, temporary = client_paks(level, lumps, partitions)
+    put(f'paks/Win64/{level}_client_perm.rpak', wrap_rpak(permanent))
+    put(f'paks/Win64/{level}_client_temp.rpak', wrap_rpak(temporary))
+    put(f'paks/Win64/{level}.rpak', map_rpak.read_bytes() if map_rpak else wrap_rpak([]))
+    put(f'paks/Win64_server/{level}.rpak', server_rpak.read_bytes() if server_rpak else wrap_rpak([]))
+    for path in starpaks:
+        put(f'paks/Win64/{path.name}', path.read_bytes())
+    members = {f'maps/{level}.bsp': bsp.read_bytes(), **{f'maps/{level}_{part}.ent': text for part, text in partitions.items()}}
+    pack_files(members, mod / 'vpk', f'server_{level}.bsp.pak000')
+    for path in sorted((bsp.parent / 'navmesh').glob(f'{bsp.stem}_*.nm')):
+        put(f'maps/navmesh/{level}{path.name[len(bsp.stem):]}', path.read_bytes())
+    put('mod.vdf', f'''"mod"
+{{
+	"author"		"{mod_id.split('.')[0]}"
+	"name"			"{title}"
+	"id"			"{mod_id}"
+	"description"	"{title}. Compiled with MRVN-Radiant."
+	"version"		"1.0.0"
+	"realm"			"both"
+
+	"Maps"
+	{{
+		"{level}"	"1"
+	}}
+
+	"LocalizationFiles"
+	{{
+		"resource/{slug}__english.txt"	"1"
+	}}
+}}
+''')
+    put(f'resource/{slug}__english.txt', f'"lang"\n{{\n\t"Language" "english"\n\t"Tokens"\n\t{{\n\t\t"{level}" "{title}"\n\t}}\n}}\n')
+    put('manifest.json', json.dumps({'name': mod_id.split('.')[1], 'version_number': '1.0.0', 'website_url': '',
+                                     'description': title, 'dependencies': []}, indent=2))
+    put('playlists_r5_patch.txt', f'''playlists
+{{
+    Playlists
+    {{
+        {slug}
+        {{
+            inherit {playlist}
+            vars
+            {{
+                for_mod                                 "{mod_id}"
+                r5f_mode_title                          "{title}"
+                name                                    "{title}"
+                map_name                                "{title}"
+                loot_drones_spawn_count                 0
+                loot_drones_vault_key_count             0
+                disable_minimap                         1
+            }}
+            gamemodes {{ survival {{ maps {{
+                {level}       1
+            }} }} }}
+        }}
+    }}
+}}
+''')
+    files = sorted(p.relative_to(mod).as_posix() for p in mod.rglob('*') if p.is_file())
+    return {'mod': str(mod), 'level': level, 'playlist': slug, 'client_lumps': len(permanent) + len(temporary) - len(partitions) - 1,
+            'files': files}
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--bsp', type=Path, required=True)
+    p.add_argument('--mod-id', required=True, help='Author.Mod')
+    p.add_argument('--name', required=True, help='the map becomes mp_<author>_<mod>__<name>')
+    p.add_argument('--output', type=Path, required=True, help='new directory for the mod folder')
+    p.add_argument('--map-rpak', type=Path, help='RPak v8 with the map\'s Season 30 materials')
+    p.add_argument('--starpak', type=Path, action='append', default=[], help='streaming file of --map-rpak (repeatable)')
+    p.add_argument('--server-rpak', type=Path, help='RPak with the server models (default: an empty one)')
+    p.add_argument('--title')
+    args = p.parse_args(argv)
+    print(json.dumps(build_mod(args.bsp, args.mod_id, args.name, args.output, args.map_rpak, args.starpak, args.server_rpak, args.title), indent=2))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

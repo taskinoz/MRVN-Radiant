@@ -154,7 +154,7 @@ def load_scene(bsp, inventory, folders=()):
     return scene, dict(counts, missing_models=sorted(models.missing)) if folders else {}
 
 
-def build(bsp, tools, output, hulls=None, extra_seeds=(), reach=6000.0, models=()):
+def build(bsp, tools, output, hulls=None, extra_seeds=(), reach=6000.0, models=(), outside=512.0):
     inventory = inspect(bsp)
     if inventory['version_raw'] not in GAMES:
         raise FormatError('navmeshes need a Titanfall 2 (v37) or Apex Season 3 (v47) BSP')
@@ -175,7 +175,7 @@ def build(bsp, tools, output, hulls=None, extra_seeds=(), reach=6000.0, models=(
             path = Path(folder) / f'{hull}.navg'
             path.write_bytes(data)
             target = output / f'{bsp.stem}_{hull}.nm'
-            result = subprocess.run([str(tool), str(path), hull, str(target)], capture_output=True, text=True)
+            result = subprocess.run([str(tool), str(path), hull, str(target), str(outside)], capture_output=True, text=True)
             report = {'hull': hull, 'triangles': count, 'seeds_given': len(points), **props}
             if result.returncode:
                 target.unlink(missing_ok=True)
@@ -229,17 +229,19 @@ def main(argv=None):
     p.add_argument('--seed', nargs=3, type=float, action='append', default=[], metavar=('X', 'Y', 'Z'),
                    help='another point whose ground is reachable')
     p.add_argument('--reach', type=float, default=6000, help='ignore geometry further above or below the spawn points')
+    p.add_argument('--outside', type=float, default=512,
+                   help='how far past the bounds of walkable ground islands reached by jumping are kept; raise it on voxel terrain')
     p.add_argument('--models', type=Path, action='append', default=[], metavar='FOLDER',
                    help='folder of .mdl or .rmdl files for static prop collision (repeatable)')
     args = p.parse_args(argv)
     if args.mod:
-        if args.output or args.hull or args.seed:
-            p.error('--mod takes neither --output, --hull nor --seed')
+        if args.output or args.hull or args.seed or args.outside != 512:
+            p.error('--mod takes neither --output, --hull, --seed nor --outside')
         print(json.dumps(add_to_mod(args.mod, args.tools, args.models), indent=2))
         return 0
     if not args.output:
         p.error('--bsp needs --output')
-    reports = build(args.bsp, args.tools, args.output, args.hull, args.seed, args.reach, args.models)
+    reports = build(args.bsp, args.tools, args.output, args.hull, args.seed, args.reach, args.models, args.outside)
     print(json.dumps(reports, indent=2))
     return int(any('error' in r for r in reports))
 

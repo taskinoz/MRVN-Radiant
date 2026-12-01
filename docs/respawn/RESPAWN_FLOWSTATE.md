@@ -1,7 +1,47 @@
 # R5Flowstate map format (1 December 2026)
 
-What an R5Flowstate map is made of, read from `mp_rr_canyonlands_staging_mu1` with RSX
-2.4.1. Nothing here has been written by MRVN or loaded in game yet.
+What an R5Flowstate map is made of, read from `mp_rr_canyonlands_staging_mu1` and the
+`DevBox` custom map mod with RSX 2.4.1, and how to package one compiled with MRVN.
+
+## Building a map
+
+```
+remap -game apexlegends -bsp maps/box.map
+python tools/respawn/build_navmesh.py --bsp maps/box.bsp --tools BUILD/Release --output maps/navmesh
+python tools/respawn/build_flowstate_map.py --bsp maps/box.bsp --mod-id Author.MyMap --name box \
+    --map-rpak FLOWSTATE/paks/Win64/mp_rr_canyonlands_staging_mu1.rpak --output NEW_DIRECTORY
+```
+
+Copy the mod folder into Flowstate's `mods/` and list its id in `mods.vdf`. The map is
+`mp_<author>_<mod>__<name>` and its playlist `<author>_<mod>`.
+
+- **Materials** come from `--map-rpak`, which is copied into the mod under the map's
+  name. An installed retail map's pak works for local maps: name its materials in the
+  `.map` (RSX lists them; `world/dev/dev_white_512_wldc` is `world/dev/dev_white_512`).
+  Do not distribute it. Without a pak the client crashes. Writing materials is FS-04.
+- **Sky:** put a closed room with a `sky_camera` outside the map
+  (`apex_native_regression.sky_backdrop`). Without it sky pixels keep an old frame.
+  Retail's sky meshes (flags 0x404) were tried too and changed nothing.
+- Flowstate refuses a mod that ships files outside its own id, such as another map's
+  starpak.
+
+## In-game results
+
+A walled yard compiled by remap, one map, harness `ARES flowstate_harness.py` in an
+isolated copy (`.local/respawn/flowstate-map`: `fixture.py`, `checks.py`).
+
+| Check | Result |
+| --- | --- |
+| Dedicated server loads the v47 BSP from the mod | yes; player spawns on the floor |
+| Line and hull traces (7) | all at the authored planes |
+| Navmesh queries (5) | right, including null inside a solid block |
+| Prowler sent past a wall | walks to the gap (run ended there) |
+| Client loads the v52 BSP | yes, with DevBox's and with Firing Range's materials |
+| Lightmaps, sun shadows, textures, normal maps, sun highlight | visible in screenshots |
+| Server pak with no assets | accepted |
+
+Not tested: static props, realtime and static local lights, cubemaps, brush entities,
+water, several cells, large maps, other players.
 
 ## Where a map lives
 
@@ -33,6 +73,7 @@ Same lump numbers, all lump versions 0.
 | `0x65` light probes | 48 bytes | **44**: the last 4 padding bytes are gone (31,904 probes, highest reference 31,903) |
 | `0x53` lightmap header | flags 1 | flags 11 (0x0b) |
 | `0x61` | empty | 2 bytes per lightmap texel |
+| `0x63`, `0x77` tree nodes | 8-bit count, 22-bit index, 2 flag bits | 8-bit count, **24-bit** index: the flags must be 0 or the client crashes |
 | `0x62`, `0x69` | 8 and 6.5 bytes per texel (`0x69` file 6.0) | same |
 | `0x19`, `0x1a`, `0x1b` | empty | 72-byte header with 128 x 128 x 64, 2 bytes and 25 bytes per cell (probably a light grid) |
 | `0x28` pakfile | cubemap VTF | empty; `cube` assets instead |
@@ -41,8 +82,24 @@ Same lump numbers, all lump versions 0.
 
 Mesh flags 0x800, 0x2000 and 0x2000000 also appear; their meaning is unknown.
 
-Next for a client writer: version 52 and flag 1, 44-byte probes, an RPak v8 with `wrap`
-assets, and finding out whether `rmap`, `0x19`-`0x1b` and `0x61` are required.
+DevBox has no `rmap`, `0x19`-`0x1b`, `0x61` or `0x39` and lightmap flags 1, so a map does
+not need them. Its `0x2b` holds one float per cubemap.
+
+## `wrap` assets
+
+RPak v8, uncompressed, two slabs (headers: type 0, align 8; data: type 1, align 64).
+Asset rows have version 7 and a 40-byte header:
+
+| Offset | Field |
+| --- | --- |
+| 0, 8 | pointers to the path (`maps\...`, NUL-terminated) and the data |
+| 16 | low half of the GUID |
+| 20, 24 | stored and real size |
+| 28 | path length with NUL, then the offset after the first folder, twice |
+| 34 | flags 4, alignment 64, 255 |
+
+The GUID is `StringToGuid` of the path; `/` and `\` are equal and case is ignored. The
+writer reproduces all 60 assets of DevBox's two client paks field by field.
 
 ## RSX
 

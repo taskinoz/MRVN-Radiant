@@ -30,7 +30,7 @@ Output includes the editable `mp_mrvn_minecraft_survival_games.map`, editor asse
 - Water is a non-solid, opaque tinted surface; there is no swimming simulation or underwater postprocessing.
 - Glass, including the original glass containment dome, is omitted; the procedural Minecraft sky replaces the dome backdrop. Leaves have an opaque backing.
 - The existing block resolver omits plants, signs and some zero-thickness details and approximates rotated elements and subrectangle UVs. See `conversion.json` for resolver omissions.
-- No loot placements, ring progression or multiplayer balance pass is supplied. `--navmesh-tools` adds navmeshes; see below.
+- No loot placements, ring progression or multiplayer balance pass is supplied. `--navmesh-tools` adds navmeshes, which only cover the area around the spawns ([RESPAWN_NAVMESH.md](RESPAWN_NAVMESH.md)); untested in game.
 
 Importer checks: `python -m unittest discover -s tools/respawn -p test_minecraft_apex.py -v`. Native runtime evidence and screenshots are saved alongside the local build; compilation alone does not establish rendering or playability.
 

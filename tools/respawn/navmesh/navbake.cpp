@@ -101,7 +101,7 @@ constexpr float AreaUnit = 50;       // of dtPoly::surfaceArea
 // Retail Titanfall 2 files say 12 for the small hull, but its agents step 18 and with
 // 12 retail Glitch falls apart at its stairs.
 constexpr float StepHeight = 18;
-constexpr float OutsideMargin = 512;
+float OutsideMargin = 512;
 
 struct Geometry {
     std::vector<float> verts, seeds, walls;  // walls: triangles that stop jump links
@@ -668,7 +668,8 @@ void run(const char *input, const char *hullName, const char *output) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 4) { std::fprintf(stderr, "usage: navbake GEOMETRY HULL OUTPUT.nm\n"); return 2; }
+    if (argc != 4 && argc != 5) { std::fprintf(stderr, "usage: navbake GEOMETRY HULL OUTPUT.nm [OUTSIDE]\n"); return 2; }
+    if (argc == 5) OutsideMargin = std::strtof(argv[4], nullptr);
     try { run(argv[1], argv[2], argv[3]); }
     catch (const std::exception &e) { std::fprintf(stderr, "navbake: %s\n", e.what()); return 1; }
     return 0;

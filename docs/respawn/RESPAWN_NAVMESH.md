@@ -163,5 +163,16 @@ seeded from 12 points of the shipped navmesh: 92% of ours lies on theirs and our
 92% of their main area (95% without props, but then only 79% of ours lies on theirs).
 Their other areas are mostly islands ours prunes. Not run in game.
 
+In R5Flowstate's own server a fixture's navmesh answers queries rightly and a prowler
+walks to the gap in a wall ([RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md)).
+
+## Large voxel map
+
+The Minecraft Survival Games island (Apex S3, 882 MB BSP, 3.1 million triangles) bakes in
+12 minutes. Every block is a 48-unit step, so ground on foot is scattered and the small
+hull is cut to the spawn area (9,467 reachable polygons). `--outside 100000` keeps 293,189, but
+the file is 505 MB, mostly reachability tables, which grow with the square of the areas.
+Not practical; not run in game.
+
 Open: off-mesh connections, Titan and Reaper routes, Frontier
-Defense, running one in R5Flowstate, and an Apex rendered-client check.
+Defense, voxel terrain, and an Apex rendered-client check.

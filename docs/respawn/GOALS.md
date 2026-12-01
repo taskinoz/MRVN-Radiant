@@ -825,7 +825,9 @@ shadows and trigger touch also work.
     - **Static props:** a prowler goes over cargo containers; baked without their
       model it walks through them.
     - Reads retail BVHs too, and RSX supplies the models.
-  - Still open: large ports and a rendered client.
+    - Large voxel port (Minecraft island): bakes, but the small hull either covers only
+      the spawn area or makes a 505 MB file.
+  - Still open: voxel terrain and a rendered client.
 
 ### Seasons 0–2 (dropped 28 November 2026)
 
@@ -880,24 +882,32 @@ Goals:
     rBSP **52** in `wrap` files of `_client_perm` and `_client_temp`. Meshes, collision,
     cells and lights use v47's records; light probes are 44 bytes and lightmap flags
     differ. Cubemaps are `cube` assets. Not decoded: the `rmap` asset, lumps
-    0x19-0x1b, 0x61's use, 0x39.
-- [ ] **FS-02 Server BSP** `[unproven]`: check that the S3 writer's v47 output
+    0x19-0x1b, 0x61's use, 0x39; the `DevBox` custom map has none of them.
+- [x] **FS-02 Server BSP**: check that the S3 writer's v47 output
   is accepted as the server half, and decide which lumps belong in the server
   VPK.
-- [ ] **FS-03 Client writer** `[missing]`: emit the client-side map data in the
+  - 1 December 2026: Flowstate's server loads remap's whole v47 BSP from a mod VPK;
+    7 of 7 traces hit the authored planes and the player spawns on the floor.
+- [ ] **FS-03 Client writer** `[partial]`: emit the client-side map data in the
   S30 format once FS-01 is decoded, with the season-30 lighting layouts (BC7
   lightmap copy `0x61` and lightmap header flag `0x08` were seen in later-season
   maps).
-- [ ] **FS-04 RPak v8 writer** `[missing]`: package map materials, models and
+  - 1 December 2026: `build_flowstate_map.py` converts a v47 BSP; the Season 30 client
+    renders it with lightmaps, sun shadows and normal maps
+    (`.local/respawn/flowstate-map/run-retail/view1.png`). Props, local lights and cubemaps untested.
+- [ ] **FS-04 RPak v8 writer** `[partial]` (client BSP `wrap` paks are written; maps borrow
+  materials from an installed retail pak, which cannot be shared): package map materials, models and
   client map data into the per-map RPaks (`map`, `client_perm`, `client_temp`,
   `loadscreen`).
-- [ ] **FS-05 Mod packaging** `[missing]`: a Flowstate mod (`mods.vdf`, playlist
+- [ ] **FS-05 Mod packaging** `[partial]` (the mod folder loads; `r5f-modtool` and a human
+  install are untested): a Flowstate mod (`mods.vdf`, playlist
   and level registration) that installs and uninstalls cleanly. Evaluate
   `r5f-modtool.exe`.
 - [ ] **FS-06 Navmesh** `[partial]`: the `.nm` files per hull; shares work with
   APEX-28.
   - 1 December 2026: baked from the staging server BSP, ours and the shipped small
-    navmesh cover 92% of each other's main area. Not run in R5Flowstate.
+    navmesh cover 92% of each other's main area. On a fixture in R5Flowstate, queries are
+    right and a prowler walks to the gap in a wall.
 - [ ] **FS-07 Rendered-client gate** `[missing]`: the 14-check fixture,
   lighting and targeted-spot fixtures, and a gameplay session through the ARES
   Flowstate harness.

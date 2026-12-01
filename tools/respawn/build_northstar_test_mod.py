@@ -15,6 +15,7 @@ import subprocess
 import zipfile
 
 from pack_vpk import pack_files
+import build_navmesh
 import stbsp
 from validate_records import validate
 
@@ -306,6 +307,7 @@ def main():
     parser.add_argument("--menu-rig", type=Path,
                         help="retail mp_coliseum_env.ent whose menu-stage lights are moved to this map's menu stage; "
                              "without it a small authored rig is used")
+    build_navmesh.add_arguments(parser)
     args = parser.parse_args()
     materials = None
     if args.materials:
@@ -433,7 +435,9 @@ def main():
     for name in ("build_northstar_test_mod.py", "pack_vpk.py", "validate_records.py", "inspect_bsp.py"):
         shutil.copyfile(Path(__file__).with_name(name), source_bundle / name)
     shutil.copyfile(shaders / "test.shader", source_bundle / "test.shader")
-    report.update({"brushes_adapted": brush_count, "pilot_spawn_entities": spawn_count,
+    navmeshes = build_navmesh.package(mod, args)
+    report.update({"navmeshes": navmeshes[LEVEL] if navmeshes else None,
+                   "brushes_adapted": brush_count, "pilot_spawn_entities": spawn_count,
                    "conversion": conversion,
                    "baked_lighting": not conversion["removed_placeholder_lighting_bytes"],
                    "level": LEVEL, "ingame_tested": False,

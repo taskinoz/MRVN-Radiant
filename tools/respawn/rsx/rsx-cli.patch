@@ -1,0 +1,40 @@
+diff --git a/src/core/main.cpp b/src/core/main.cpp
+index ef81bda..813ff3f 100644
+--- a/src/core/main.cpp
++++ b/src/core/main.cpp
+@@ -283,6 +283,20 @@ int main(int argc, char* argv[])
+ 
+     RegisterAssetTypeBindings(&cli);
+ 
++    // local patch: choose the export format of any asset type by its index, e.g. --exportformat mdl_=3 (RMDL)
++    if (const char* const format = cli.GetParamValue("--exportformat"))
++    {
++        uint32_t type = 0;
++        if (strlen(format) > 5 && format[4] == 61)
++        {
++            memcpy(&type, format, 4);
++            const auto found = g_assetData.m_assetTypeBindings.find(type);
++            const int index = atoi(format + 5);
++            if (found != g_assetData.m_assetTypeBindings.end() && index >= 0 && static_cast<size_t>(index) < found->second.e.exportSettingArrSize)
++                found->second.e.exportSetting = index;
++        }
++    }
++
+     if (!IS_NOGUI(&cli))
+     {
+ #if defined(SPLASHSCREEN)
+diff --git a/src/game/rtech/assets/wrap.cpp b/src/game/rtech/assets/wrap.cpp
+index 52796e3..7b77af6 100644
+--- a/src/game/rtech/assets/wrap.cpp
++++ b/src/game/rtech/assets/wrap.cpp
+@@ -171,6 +171,10 @@ void PostLoadWrapAsset(CAssetContainer* const pak, CAsset* const asset)
+     if (auto it = s_vpkFileTypes.find(extension); it != s_vpkFileTypes.end())
+         wrapAsset->type = it->second;
+ 
++    // local patch: export the BSP file itself, not an OBJ of it
++    if (wrapAsset->type == VPKFileType_e::BSP)
++        wrapAsset->type = VPKFileType_e::UNKNOWN;
++
+     switch (wrapAsset->type)
+     {
+     case VPKFileType_e::BSP:

@@ -16,8 +16,14 @@ path or by unique file name. Props without a file are left out and listed.
 
 - **Titanfall 2:** `tf2vpk get VPK_dir.vpk models/.../name.mdl > MODELS/models/.../name.mdl`,
   from the map's VPK and `client_mp_common`.
-- **Apex:** LegionPlus `--export PAK.rpak --loadmodels --mdlfmt rmdl`. LegionPlus 1.5.1
-  crashed on `mp_rr_canyonlands_staging` after 23 of its models.
+- **Apex Season 3:** RSX with `tools/respawn/rsx/rsx-cli.patch`
+  ([RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md)).
+- **R5Flowstate:** `flowstate_models.py --rpak paks/Win64_server/MAP.rpak --output MODELS`.
+
+Ports: `build_navmesh.py --mod MOD --tools BUILD/Release` adds navmeshes to a built
+Northstar mod in place. The port builders (Source, Source 2, Minecraft, Box Genesis, E1M1)
+do it when given `--navmesh-tools BUILD/Release` (and `--navmesh-models`). A hull that
+fits no spawn point is left out and reported.
 
 Northstar loads the files from any mod's `mod/maps/navmesh/`. For Apex, put them in
 `navmesh/` beside the BSP and `stage_r5_map.py` packages them as `maps/navmesh/`.
@@ -37,8 +43,12 @@ Northstar loads the files from any mod's `mod/maps/navmesh/`. For Apex, put them
 - Input: collision that is SOLID, WINDOW, GRATE or NPC clip, plus Titan clip for
   Titanfall 2's large hull. Geometry more than 6,000 units above or below the spawn
   points is ignored (`--reach`). Player clip only stops jump links.
-- Apex collision is read from the BVH remap writes (leaf kinds 4, 5 and 9), not from
-  retail maps.
+- Apex collision is read from remap's and retail's BVHs.
+- World triangles count from both sides, like the engines: traced from behind, 272 of 300
+  Titanfall 2 triangles (Nuke port) and 75 of 80 Apex ones stop a line at their plane and
+  the rest are hit earlier or start inside something.
+- Apex props: parts with contents 0x8 (godrays, decals, casings, grass) are left out. 80
+  of 80 traces passed through them, although `TRACE_MASK_NPCSOLID` has the bit.
 - Kept: ground that can be walked to from a spawn point (`info_spawnpoint_*`,
   `info_player_start`, `--seed`), and islands that can then be jumped to inside the
   bounds of that ground plus 512 units. Without the bounds rule, climbs over
@@ -90,7 +100,9 @@ grid points of five Season 3 models (R5Reloaded) show which one the engines use:
 | Titanfall 2 (`.mdl` v53) | map-collision brushes at `0x1cc`, per-triangle tree at `0x198` | the brushes if the model has any, else the triangles. No line hit the triangles of a model with brushes. Of 14 hull hits that could be told apart, 11 fit the brushes and 3, all on one rock, the triangles (the footprint was sampled, so this is the weaker test) |
 | Apex (`.rmdl` v54) | BVHs at `0x214`: detailed, then simple (it matches the `.phy`) | always the simple one; points with only detailed geometry fall through |
 
-Brushes wind outward. The triangle tree and the BVHs wind inward and are flipped.
+Brushes wind outward. The triangle tree and the BVHs wind inward and are flipped. Some
+8-unit trims of one staging model were missed by traces at their thin sides (not looked
+into; below a step).
 
 ## Native evidence
 
@@ -124,5 +136,32 @@ R5Reloaded, a gap filled with cargo containers but for one end, one run each: wi
 model, queries inside containers return nothing and a prowler goes over them. Without
 it the same prowler walks straight through a solid container at floor level.
 
+## Ports
+
+Navmeshes added with `--mod`, then 16 grunts sent to a spawn over 900 units away in
+Northstar, 75 seconds, one run each:
+
+| Port | Arrive |
+| --- | --- |
+| Source Nuke | 16 of 16 (without files: 0) |
+| Minecraft Glitch | 16 of 16 |
+| Quake E1M1 | 10 of 16 |
+| Source Trainstation 02, Academy 2 | 0 of 16 |
+
+In Trainstation, Academy and between some areas of E1M1 the small hull's human table
+itself has no connection between the areas, so the grunts cannot be expected there
+(spectres have one). Why the areas are apart in the ports was not looked into.
+
+Two faults only showed on these maps: brushes with over 80 planes stopped the reader
+(faces are now clipped plane by plane, 9 times faster), and Nuke's floors, wound
+backwards, were ignored.
+
+## R5Flowstate
+
+Its `mp_rr_canyonlands_staging_mu1` server BSP (v47) with its server models, small hull,
+seeded from 12 points of the shipped navmesh: 92% of ours lies on theirs and ours covers
+92% of their main area (95% without props, but then only 79% of ours lies on theirs).
+Their other areas are mostly islands ours prunes. Not run in game.
+
 Open: off-mesh connections, Titan and Reaper routes, Frontier
-Defense, R5Flowstate, large ports, and an Apex rendered-client check.
+Defense, running one in R5Flowstate, and an Apex rendered-client check.

@@ -95,69 +95,86 @@ def tree_triangles(data, at, nodes, leaves, points):
     return out
 
 
-def apex_triangles(data, root):
-    """(contents, triangle) of the last BVH of an rmdl (stored clockwise from outside)."""
-    masks, _, _, count = unpack(data, '4i', root)
-    if not 0 < count <= 4096:
-        raise FormatError('unsupported rmdl BVH count')
-    flags, node_at, vert_at, leaf_at, *origin, scale = unpack(data, '4i4f', root + 16 + 32 * (count - 1))
-    node_at, vert_at, leaf_at = node_at + root, vert_at + root, leaf_at + root
-    out, seen, stack = [], set(), [0]
+def bvh_leaf_triangles(leaves, leaf_base, floats, float_base, packed, packed_base, frame, nodes, node_base, node_contents, surface):
+    """('tri', contents, triangle) and ('prop', contents, word) of an Apex BVH's leaves.
 
-    def local(i, at=None, frame=(*origin, scale), signed=True):
-        raw = unpack(data, '3h' if signed else '3H', (vert_at if at is None else at) + 6 * i)
+    The arguments are byte buffers and offsets. node_contents(index) gives the contents a
+    node's or compound's mask index stands for, surface(contents, header) those of one
+    polygon leaf. Triangles keep their stored winding.
+    """
+    def local(i, buffer=packed, at=packed_base, frame=frame, signed=True):
+        raw = unpack(buffer, '3h' if signed else '3H', at + 6 * i)
         return tuple(o + n * 65536 * frame[3] for o, n in zip(frame, raw))
 
-    def polygons(at, quad, vertex):
-        header, = unpack(data, 'I', at)
+    def polygons(at, quad, vertex, contents):
+        header, = unpack(leaves, 'I', at)
+        contents = surface(contents, header)
         base, bits = (header >> 16) << 10, 10 if quad else 11
-        number = (header >> 12 & 15) + 1
-        for word in unpack(data, f'{number}I', at + 4):
+        for word in unpack(leaves, f'{(header >> 12 & 15) + 1}I', at + 4):
             base += word & (1 << bits) - 1
             a, b, c = vertex(base), vertex(base + 1 + (word >> bits & 511)), vertex(base + 1 + (word >> bits + 9 & 511))
-            yield a, b, c
+            found = [(a, b, c)]
             if quad:
-                yield b, tuple(y + z - x for x, y, z in zip(a, b, c)), c
+                found.append((b, tuple(y + z - x for x, y, z in zip(a, b, c)), c))
+            for t in found:
+                if len(set(t)) == 3:
+                    yield 'tri', contents, t
 
     def leaf(kind, at, contents):
         if kind in (1, 2):
             return
         if kind == 3:
-            number, = unpack(data, 'I', at)
+            number, = unpack(leaves, 'I', at)
             if number > 256:
-                raise FormatError('unsupported rmdl compound leaf')
+                raise FormatError('unsupported compound collision leaf')
             cursor = at + 4 + 4 * number
             for i in range(number):
-                mask, child, words = unpack(data, 'BBH', at + 4 + 4 * i)
-                leaf(child, cursor, unpack(data, 'I', root + masks + 4 * mask)[0])
+                mask, child, words = unpack(leaves, 'BBH', at + 4 + 4 * i)
+                yield from leaf(child, cursor, node_contents(mask))
                 cursor += 4 * words
         elif kind in (4, 6):
-            out.extend((contents, t) for t in polygons(at, kind == 6, lambda i: unpack(data, '3f', vert_at + 12 * i)))
+            yield from polygons(at, kind == 6, lambda i: unpack(floats, '3f', float_base + 12 * i), contents)
         elif kind in (5, 7):
-            out.extend((contents, t) for t in polygons(at, kind == 7, local))
+            yield from polygons(at, kind == 7, local, contents)
         elif kind == 8:
-            points, faces, triangle_sets, quad_sets, *frame = unpack(data, '4B4f', at)
+            points, faces, triangle_sets, quad_sets, *hull = unpack(leaves, '4B4f', at)
             cursor = at + 20 + (6 * points + 3 * faces + 3) // 4 * 4
             for quad in [False] * triangle_sets + [True] * quad_sets:
-                found = list(polygons(cursor, quad, lambda i: local(i, at + 20, frame, False)))
-                out.extend((contents, t) for t in found)
-                cursor += 4 + 4 * ((unpack(data, 'I', cursor)[0] >> 12 & 15) + 1)
+                yield from polygons(cursor, quad, lambda i: local(i, leaves, at + 20, hull, False), contents)
+                cursor += 4 + 4 * ((unpack(leaves, 'I', cursor)[0] >> 12 & 15) + 1)
+        elif kind == 9:
+            yield 'prop', contents, unpack(leaves, 'I', at)[0]
         else:
-            raise FormatError(f'unsupported rmdl collision leaf {kind}')
+            raise FormatError(f'unsupported collision leaf kind {kind}')
 
+    stack, seen = [0], set()
     while stack:
         node = stack.pop()
         if node in seen:
-            continue
+            continue  # models share nodes
         seen.add(node)
-        meta = unpack(data, '4I', node_at + 64 * node + 48)
-        contents, = unpack(data, 'I', root + masks + 4 * (meta[0] & 255))
+        meta = unpack(nodes, '4I', node_base + 64 * node + 48)
+        contents = node_contents(meta[0] & 255)
         for kind, child in zip((meta[2] & 15, meta[2] >> 4 & 15, meta[3] & 15, meta[3] >> 4 & 15), (m >> 8 for m in meta)):
             if kind == 0:
                 stack.append(child)
             else:
-                leaf(kind, leaf_at + 4 * child, contents)
-    return [(c, (t[0], t[2], t[1])) for c, t in out if len(set(t)) == 3]
+                yield from leaf(kind, leaf_base + 4 * child, contents)
+
+
+def apex_triangles(data, root):
+    """(contents, triangle) of the last BVH of an rmdl (stored clockwise from outside)."""
+    masks, _, _, count = unpack(data, '4i', root)
+    if not 0 < count <= 4096:
+        raise FormatError('unsupported rmdl BVH count')
+    flags, node_at, vert_at, leaf_at, *frame = unpack(data, '4i4f', root + 16 + 32 * (count - 1))
+    out = []
+    for what, contents, t in bvh_leaf_triangles(data, root + leaf_at, data, root + vert_at, data, root + vert_at, frame, data, root + node_at,
+                                                lambda i: unpack(data, 'I', root + masks + 4 * i)[0], lambda c, header: c):
+        if what != 'tri':
+            raise FormatError('a model holds a static prop')
+        out.append((contents, (t[0], t[2], t[1])))
+    return out
 
 
 def model_collision(data):

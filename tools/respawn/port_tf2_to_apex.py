@@ -136,28 +136,55 @@ def entity(values):
     return '{\n'+''.join(f'"{k}" "{v}"\n' for k,v in values)+'}\n'
 
 
+def brush_faces(planes, lo, hi):
+    """(plane, corners) of the convex solid n.p <= d, counter-clockwise from outside.
+
+    Each plane's square is cut by the others, so any number of planes works.
+    """
+    center = [(a + b) / 2 for a, b in zip(lo, hi)]
+    reach = math.dist(lo, hi) + 16
+    for k, (*n, d) in enumerate(planes):
+        axis = max(range(3), key=lambda i: abs(n[i]))
+        up = [0., 0., 0.]; up[(axis + 1) % 3] = 1.
+        u = [n[1]*up[2]-n[2]*up[1], n[2]*up[0]-n[0]*up[2], n[0]*up[1]-n[1]*up[0]]
+        size = math.sqrt(sum(x*x for x in u)); u = [x/size*reach for x in u]
+        v = [n[1]*u[2]-n[2]*u[1], n[2]*u[0]-n[0]*u[2], n[0]*u[1]-n[1]*u[0]]
+        off = d - sum(x*y for x, y in zip(n, center))
+        base = [c + x*off for c, x in zip(center, n)]
+        poly = [[base[i] + s*u[i] + t*v[i] for i in range(3)] for s, t in ((-1,-1),(1,-1),(1,1),(-1,1))]
+        for j, (*m, e) in enumerate(planes):
+            if j == k: continue
+            if sum(x*y for x, y in zip(n, m)) > .999999 and abs(d - e) < .02:  # the same plane twice
+                if j < k: poly = []; break
+                continue
+            sides = [sum(x*y for x, y in zip(m, q)) - e for q in poly]
+            if max(sides) <= .01: continue
+            out = []
+            for i, q in enumerate(poly):
+                a, b, r = sides[i], sides[(i+1) % len(poly)], poly[(i+1) % len(poly)]
+                if a <= .01: out.append(q)
+                if (a <= .01) != (b <= .01) and abs(a - b) > 1e-12:
+                    f = min(1., max(0., a / (a - b))); out.append([x + f*(y-x) for x, y in zip(q, r)])
+            poly = out
+            if len(poly) < 3: break
+        poly = [q for i, q in enumerate(poly) if math.dist(q, poly[i-1]) > .001]
+        if len(poly) >= 3: yield (*n, d), poly
+
+
 def brush_triangles(r, index):
     """Recover convex faces from active TF2 brush planes, including cuts."""
-    import numpy as np
     b=r[92][index]; planes=[]
     for axis in range(3):
         for sign in (-1,1):
             n=[0.,0.,0.];n[axis]=sign;planes.append((*n,sign*b[axis]+b[axis+6]))
     for j in range(b[4]):
-        at=b[9]+j;planes.append(r[1][r[85][0][6]+at-r[93][at][0]])
-    if len(planes)>80:raise FormatError('Brush plane count exceeds bounded convex recovery')
-    ps=np.array(planes); vertices={}
-    for ids in itertools.combinations(range(len(planes)),3):
-        a=ps[list(ids),:3]
-        if abs(np.linalg.det(a))<1e-9:continue
-        v=np.linalg.solve(a,ps[list(ids),3])
-        if np.all(ps[:,:3]@v<=ps[:,3]+.02):vertices[tuple(round(x,5) for x in v)]=tuple(v)
-    for plane in ps:
-        face=[np.array(v) for v in vertices.values() if abs(np.dot(plane[:3],v)-plane[3])<.03]
-        if len(face)<3:continue
-        center=sum(face)/len(face);n=plane[:3];u=np.cross(n,[0,0,1] if abs(n[2])<.9 else [0,1,0]);u/=np.linalg.norm(u);v=np.cross(n,u)
-        face.sort(key=lambda p:math.atan2(np.dot(p-center,v),np.dot(p-center,u)))
-        for j in range(1,len(face)-1):yield tuple(tuple(float(x) for x in p)for p in (face[0],face[j],face[j+1]))
+        at=b[9]+j;planes.append(tuple(r[1][r[85][0][6]+at-r[93][at][0]]))
+    lo=[b[i]-b[i+6] for i in range(3)];hi=[b[i]+b[i+6] for i in range(3)]
+    for _, face in brush_faces(planes,lo,hi):
+        for j in range(1,len(face)-1):
+            t=(face[0],face[j],face[j+1]);e=[[t[k][i]-t[0][i] for i in range(3)] for k in (1,2)]
+            c=(e[0][1]*e[1][2]-e[0][2]*e[1][1],e[0][2]*e[1][0]-e[0][0]*e[1][2],e[0][0]*e[1][1]-e[0][1]*e[1][0])
+            if sum(x*x for x in c)>1e-6:yield tuple(tuple(map(float,q)) for q in t)
 
 
 def collision_scene(r, omitted_props):

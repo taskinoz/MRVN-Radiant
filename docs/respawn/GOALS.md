@@ -410,6 +410,8 @@ also work.
   maps don't follow the tie rule. Explain or reproduce them.
 - [ ] **TF2-10 Collision breadth** `[unproven]`: backfaces, transforms, moving
   props, and projectile and titan sweeps.
+  - 1 December 2026: triangle collision is two-sided. Traced from behind, 272 of 300
+    triangles of the Nuke port stop a line at their plane and none let one through.
 - [ ] **TF2-11 Water** `[missing]`: authored water volumes with buoyancy and
   underwater checks. `LEAF_WATER_DATA` and `PHYSICS_LEVEL` are empty in retail;
   document why.
@@ -565,8 +567,10 @@ also work.
       hull is stuck at 3 of 600 navmesh points, 13 without props and 16 on the
       NorthstarNavs one. 9 of 16 grunts reach their goals (NorthstarNavs 11).
       Glitch's bases stay separate because of 24-unit parapets.
-  - Still open: titan and reaper routes, Frontier Defense, and packaging it with
-    ports.
+    - **Packaged with ports** (`--mod`, or `--navmesh-tools` in the builders): 16 of
+      16 grunts arrive on Source Nuke (0 without) and Minecraft Glitch, 10 on E1M1,
+      and 0 on Trainstation 02 and Academy 2, whose areas a human cannot connect.
+  - Still open: titan and reaper routes, Frontier Defense.
 
 ---
 
@@ -820,7 +824,8 @@ shadows and trigger touch also work.
       the files it never moves.
     - **Static props:** a prowler goes over cargo containers; baked without their
       model it walks through them.
-  - Still open: R5Flowstate, large ports and a rendered client.
+    - Reads retail BVHs too, and RSX supplies the models.
+  - Still open: large ports and a rendered client.
 
 ### Seasons 0–2 (dropped 28 November 2026)
 
@@ -871,6 +876,11 @@ Goals:
 - [ ] **FS-01 Client map format** `[research]`: find where the S30 client loads
   render geometry, lightmaps, RTL, probes and cubemaps for a map. Check whether
   that is a BSP inside an RPak, which version, and which lumps.
+  - Progress 1 December 2026 ([RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md)): it is an
+    rBSP **52** in `wrap` files of `_client_perm` and `_client_temp`. Meshes, collision,
+    cells and lights use v47's records; light probes are 44 bytes and lightmap flags
+    differ. Cubemaps are `cube` assets. Not decoded: the `rmap` asset, lumps
+    0x19-0x1b, 0x61's use, 0x39.
 - [ ] **FS-02 Server BSP** `[unproven]`: check that the S3 writer's v47 output
   is accepted as the server half, and decide which lumps belong in the server
   VPK.
@@ -884,8 +894,10 @@ Goals:
 - [ ] **FS-05 Mod packaging** `[missing]`: a Flowstate mod (`mods.vdf`, playlist
   and level registration) that installs and uninstalls cleanly. Evaluate
   `r5f-modtool.exe`.
-- [ ] **FS-06 Navmesh** `[missing]`: the `.nm` files per hull; shares work with
+- [ ] **FS-06 Navmesh** `[partial]`: the `.nm` files per hull; shares work with
   APEX-28.
+  - 1 December 2026: baked from the staging server BSP, ours and the shipped small
+    navmesh cover 92% of each other's main area. Not run in R5Flowstate.
 - [ ] **FS-07 Rendered-client gate** `[missing]`: the 14-check fixture,
   lighting and targeted-spot fixtures, and a gameplay session through the ARES
   Flowstate harness.

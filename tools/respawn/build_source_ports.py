@@ -26,6 +26,7 @@ from compiler_regression import entity
 from inspect_bsp import inspect
 from minecraft_scenery import SKY_LEVEL, sky_dome
 from pack_vpk import pack_files
+import build_navmesh
 from rpak import RPak
 from source_engine import (BSP, Content, CONTENTS_GRATE, CONTENTS_PLAYERCLIP, CONTENTS_SOLID, CONTENTS_WINDOW, Model,
                            SURF_HINT, SURF_NODRAW, SURF_SKIP, SURF_SKY, SURF_SKY2D, angle_matrix, material_info, read_vtf,
@@ -1113,6 +1114,8 @@ Extract {modname} into R2Northstar/mods and run `map {level} tdm`.
 
 {converted}'''
     (mod/'README.md').write_text(readme); (out/'README.md').write_text(readme)
+    navmeshes = build_navmesh.package(mod, args)
+    if navmeshes: metadata = {**metadata, 'navmeshes': navmeshes[level]}
     metadata = {'level': level, 'source': str(source), 'input_sha256': hashlib.sha256(source.read_bytes()).hexdigest(), **metadata,
                 'world_meshes': meshes, 'mesh_cluster': cluster, 'luxel_size': luxel, 'lightmap_pages': pages, 'teleports': len(teleports), 'pushes': len(pushes), 'surf': surf, 'kill_z': kill_z, 'engine_verified': False}
     if getattr(args, 'surf_config_data', None):
@@ -1421,5 +1424,6 @@ if __name__ == '__main__':
     p.add_argument('--surf-config', type=Path, help='JSON with explicit Surf start/finish zones, checkpoint destinations and optional spawns')
     p.add_argument('--surf-trace', action='store_true', help='Log surfing pilot position, velocity and state to the console 10 times a second (play-test diagnosis)')
     p.add_argument('--rampbug-fix', action='store_true', help='Undo ramp bugs (seam snags between ramp brushes), as surf servers\' rampbug plugins do; off by default, as in Source')
+    build_navmesh.add_arguments(p)
     p.add_argument('--no-props', dest='props', action='store_false', help='Leave static props out')
     print(json.dumps(build(p.parse_args()), indent=2))

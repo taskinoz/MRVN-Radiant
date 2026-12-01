@@ -21,6 +21,7 @@ from build_northstar_test_mod import box_brush, enclosure
 from build_quake_materials import mip_chain, write_dds, solid
 from compiler_regression import entity
 from pack_vpk import pack_files
+import build_navmesh
 from rpak import RPak
 from validate_records import validate
 import stbsp
@@ -334,6 +335,7 @@ def build(args):
     (out/'preview-geometry.json').write_text(json.dumps(yard.surfaces))
     repo=Path(__file__).resolve().parents[2];shutil.copyfile(repo/'GPL',mod/'COPYING')
     shutil.copyfile(repo/'docs/respawn/RESPAWN_BOX_GENESIS.md',mod/'README.md')
+    build_navmesh.package(mod,args)
     package=out/(MOD+'-'+VERSION+'.zip')
     with zipfile.ZipFile(package,'x',zipfile.ZIP_DEFLATED) as z:
         for p in sorted(mod.rglob('*')):
@@ -357,4 +359,5 @@ if __name__=='__main__':
     p.add_argument('--repak',type=Path,required=True)
     p.add_argument('--sky-model',type=Path,required=True,help='Locally extracted models/vistas/homestead_sky.mdl')
     p.add_argument('--material-template',type=Path,required=True,help='Base path before _wld.json / _colpass_wld.json and matching .uber')
+    build_navmesh.add_arguments(p)
     print(build(p.parse_args()))

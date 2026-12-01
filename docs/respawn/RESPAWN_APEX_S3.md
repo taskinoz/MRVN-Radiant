@@ -255,6 +255,6 @@ must not be offset by it.
    (4,194,303) node and reference indices.
 4. **Cubemaps.** Bake cubemaps and write `cubemaps.hdr.vtf` into the
    PAKFILE in the S3 format above.
-5. **Navigation.** R5 maps use separate navmesh files; none are generated.
+5. **Navigation.** R5 maps use separate navmesh files; see [RESPAWN_NAVMESH.md](RESPAWN_NAVMESH.md).
 6. **GPU baking.** The fork's HIPRT path is built only when its SDK is in
    `windeps/hiprt`; the CPU path is used otherwise.

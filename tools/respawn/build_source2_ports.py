@@ -292,4 +292,6 @@ if __name__ == '__main__':
     p.add_argument('--mesh-cluster', type=int, default=MESH_CLUSTER)
     p.add_argument('--luxel-size', type=float, default=LUXEL_SIZE, help='World units per lightmap texel to start from')
     import json
+    import build_navmesh
+    build_navmesh.add_arguments(p)
     print(json.dumps(build(p.parse_args()), indent=2))

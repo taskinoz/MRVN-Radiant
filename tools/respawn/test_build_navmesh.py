@@ -32,16 +32,31 @@ class NavmeshTests(unittest.TestCase):
             (Path(folder) / 'mp_x_spawn.ent').write_text(
                 '{\n"classname" "info_spawnpoint_titan"\n"origin" "1 2 3"\n}\n'
                 '{\n"classname" "info_target"\n"origin" "9 9 9"\n}\n'
+                '{\n"classname" "info_spawnpoint_combatrange_target"\n"origin" "8 8 8"\n}\n'
                 '{\n"classname" "info_spawnpoint_human"\n"origin" "nan 0 0"\n}\n')
             text = b'{\n"classname" "info_player_start"\n"origin" "4 5 6"\n}\n\0'
             with mock.patch.object(nav, 'load_raw_payload', return_value=text):
                 self.assertEqual(nav.seeds(bsp, None), [(1.0, 2.0, 3.0), (4.0, 5.0, 6.0)])
 
-    def test_triangle_collision_is_wound_from_its_front(self):
+    def test_triangle_collision_is_two_sided_so_it_faces_up(self):
         records = {69: [(0, 0, 0, 3, 1, 0, 0, 0)], 66: [(0,)], 3: list(TRI)}
         with mock.patch.object(nav, 'collision_owners', return_value=({(0x40, 0): 1}, None)), \
-                mock.patch.object(nav, 'triangle_indices', return_value=(0, 1, 2)):
-            self.assertEqual(list(nav.titanfall2_triangles(records)), [(1, (TRI[0], TRI[2], TRI[1]))])
+                mock.patch.object(nav, 'triangle_indices', side_effect=[(0, 1, 2), (0, 2, 1)]):
+            self.assertEqual([list(nav.titanfall2_triangles(records)) for _ in range(2)], [[(1, TRI)]] * 2)
+
+    def test_add_to_mod_keeps_the_hulls_that_bake(self):
+        with tempfile.TemporaryDirectory() as folder:
+            mod = Path(folder)
+            (mod / 'mod/maps').mkdir(parents=True)
+            with self.assertRaises(FormatError):
+                nav.add_to_mod(mod, mod)
+            (mod / 'mod/maps/mp_x.bsp').touch()
+            good, bad = {'hull': 'small', 'reachable': 5}, {'hull': 'large', 'error': 'no seed'}
+            with mock.patch.object(nav, 'build', return_value=[good, bad]) as build:
+                self.assertEqual(nav.add_to_mod(mod, mod), {'mp_x': [good, bad]})
+                self.assertEqual(build.call_args.args[2], mod / 'mod/maps/navmesh')
+            with mock.patch.object(nav, 'build', return_value=[bad]), self.assertRaises(FormatError):
+                nav.add_to_mod(mod, mod)
 
     def test_unknown_collision_is_an_error(self):
         with mock.patch.object(nav, 'collision_owners', return_value=({(0x20, 0): 1}, None)):
@@ -66,9 +81,8 @@ class NavmeshTests(unittest.TestCase):
     def test_apex_props_are_skipped_and_unknown_leaves_rejected(self):
         self.assertEqual(self.apex(9), [])
         with self.assertRaises(FormatError):
-            self.apex(8)
-        with self.assertRaises(FormatError):
-            self.apex(0)  # a node that is its own child
+            self.apex(10)
+        self.assertEqual(self.apex(0), [])  # nodes are read once, as models share them
 
 
 if __name__ == '__main__':

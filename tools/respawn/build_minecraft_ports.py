@@ -27,6 +27,7 @@ from build_northstar_test_mod import box_brush, enclosure
 from build_quake_materials import mip_chain, write_dds, solid
 from compiler_regression import entity
 from pack_vpk import pack_files
+import build_navmesh
 from rpak import RPak
 from validate_records import validate, load_records
 from inspect_bsp import inspect
@@ -984,6 +985,8 @@ void function KillFallenPilots()
         'Description':args.display_name+'. Original Minecraft build by '+author,
         'Localisation':['resource/'+level+'_%language%.txt'],
         'Scripts':[{'Path':'mp/levels/'+level+'.nut','RunOn':'SERVER && MP && MAP_'+level}]},indent=2))
+    navmeshes=build_navmesh.package(mod,args)
+    missing='No Titans, AI' if navmeshes else 'No navmesh, Titans, AI'
     readme=f'''# {args.display_name}: Minecraft to Titanfall 2 test port
 
 Original Minecraft map: {author}, {source}
@@ -993,7 +996,7 @@ Local conversion by MRVN-Radiant. Retain these credits with any derivative.
 Extract {modname} into R2Northstar/mods. In a local Northstar session use:
 `map {level} tdm`
 
-This is an experimental pilot-only geometry port. No navmesh, Titans, AI,
+This is an experimental pilot-only geometry port. {missing},
 objective placements, Minecraft commands/redstone, or moving mechanisms.
 48 Source units per block. Shape boxes follow Java blockstate/model variants;
 rotated subelements use unrotated bounds. Plants, signs and zero-thickness
@@ -1014,7 +1017,8 @@ Third-party game assets are for local use; no redistribution license is granted.
         'approximated_rotated_types':dict(models.approximated),'engine_verified':False,
         'input_sha256':hashlib.sha256((args.blocks or args.world).read_bytes()).hexdigest(),
         'selection_bounds_minecraft':args.bounds,'spawn_areas_minecraft':args.spawns,
-        'world_meshes':meshes,'mesh_cluster':cluster,'torches':len(torches),'kill_z':kill_z}
+        'world_meshes':meshes,'mesh_cluster':cluster,'torches':len(torches),'kill_z':kill_z,
+        'navmeshes':navmeshes[level] if navmeshes else None}
     (out/'conversion.json').write_text(json.dumps(metadata,indent=2))
     with zipfile.ZipFile(out/(modname+'-'+VERSION+'.zip'),'x',zipfile.ZIP_DEFLATED) as z:
         for p in sorted(mod.rglob('*')):
@@ -1051,6 +1055,7 @@ if __name__=='__main__':
     p.add_argument('--view-portals',action='store_true',help='Build visibility cells and portals (experimental culling)')
     p.add_argument('--loadscreen',type=Path,help='1920x1080 image; without it the map shows Coliseum\'s')
     p.add_argument('--loadscreen-template',type=Path,help='Base path of a retail loadscreen _gen material .json/.uber pair')
+    build_navmesh.add_arguments(p)
     parsed=p.parse_args()
     if parsed.spawns:parsed.spawns=[parsed.spawns[:2],parsed.spawns[2:]]
     print(json.dumps(build(parsed),indent=2))

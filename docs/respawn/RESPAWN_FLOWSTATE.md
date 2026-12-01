@@ -180,6 +180,41 @@ shadows on glass.
 
 ## Models
 
+### Server BSP relocation fix, 1 December 2026
+
+`build_flowstate_map.py` now packages the server lumps observed in Flowstate's
+server maps, rebuilding their aligned directory. The authored prop fixture's
+server BSP shrinks from 11,698,708 to 32,268 bytes.
+
+The first trimming implementation moved `GAME_LUMP` (0x23) while retaining its
+inner directory's BSP-absolute static-prop offset. The server then read unrelated
+bytes as model data. Three retained trimmed runs failed at the pipe trace with
+invalid model handles, while six runs with the original full BSP passed.
+Repacking every lump also failed until the inner offset was relocated. This
+explains the apparent intermittent failure during the earlier packaging trials.
+
+The packager now validates the game-lump directory and relocates each unencoded
+v47 `sprp` entry to its new absolute position. A regression moves an odd-sized
+synthetic game lump and checks its inner offset, payload preservation and all
+retained lump alignments. It also rejects an invalid inner payload offset.
+
+With the correction, six isolated dedicated-server launches passed all five
+floor, wall, slab, pipe and crate rays, with model handles 8299 and 8300 throughout.
+The corrected trimmed BSP SHA-256 is
+`af2702e35988dbd5747b3e7dc941971847a49f7c035792dfdcf88372166d5b84`.
+The source fixture was compiled with `remap.exe` SHA-256
+`ff8b52b4ce54bd89bb5063e455a8b0fe81976e5737e4f01db18a6173bf50c476`.
+The packager tests pass 8/8, the game-lump tests 13/13, and the Flowstate
+asset tests pass 16 with one optional skip.
+
+Evidence is under `.local/respawn/flowstate-map/prop-relocation-fix-20261201/`.
+`evidence.json` has SHA-256
+`c381e500716fbdc97e4b6a07651fd43245f45db968b75e359adfe0b9901cb056` and
+records runtime, source, package and log hashes, plus paths to the failed and
+successful series. The failing crash reports are retained alongside it.
+These runs cover dedicated-server traces on the prop fixture. Client prediction,
+the large Survival Games port and a gameplay session remain separate gates.
+
 `flowstate_props.py` converts a Season 3 static prop (RMDL and VG from `r5studiomdl`) to the
 client's `mdl_` 20. The server loads the Season 3 model, so each prop is packed twice:
 

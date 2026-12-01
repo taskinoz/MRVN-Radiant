@@ -114,6 +114,40 @@ class FlowstateMapTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<4I', header, 16), (2064, 5, 0, 0))
         self.assertEqual(struct.unpack_from('<4I', header, 16 + 32), (2072, 8, 0, 0))
 
+    def test_server_bsp_preserves_payloads_and_aligns_repacked_lumps(self):
+        # Odd sizes force every following directory offset to move.
+        payloads = {i: bytes([i]) * (i % 7 + 1) for i in range(128)}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'map.bsp'
+            old_base = 2064 + sum(len(payloads[i]) for i in range(0x23))
+            props = b'prop payload'
+            payloads[0x23] = struct.pack('<I4sHHII', 1, b'prps', 0, 47, old_base + 20, len(props)) + props
+            path.write_bytes(bsp_bytes(payloads))
+            packed = fs.server_bsp(path)
+            self.assertEqual(packed[:16], path.read_bytes()[:16])
+            for i in range(128):
+                at, size, version, fourcc = struct.unpack_from('<4I', packed, 16 + 16 * i)
+                if i in fs.SERVER:
+                    self.assertEqual(at % 4, 0)
+                    if i == 0x23:
+                        self.assertNotEqual(at, old_base)
+                        self.assertEqual(struct.unpack_from('<I', packed, at + 12)[0], at + 20)
+                        self.assertEqual(packed[at + 20:at + size], props)
+                    else:
+                        self.assertEqual(packed[at:at + size], payloads[i])
+                else:
+                    self.assertEqual((at, size), (0, 0))
+                self.assertEqual((version, fourcc), (0, 0))
+            # A stale inner offset must be rejected before the BSP is packaged.
+            broken = bytearray(path.read_bytes())
+            struct.pack_into('<I', broken, old_base + 12, old_base - 1)
+            path.write_bytes(broken)
+            with self.assertRaises(FormatError):
+                fs.server_bsp(path)
+            path.write_bytes(bsp_bytes({}, version=37))
+            with self.assertRaises(FormatError):
+                fs.server_bsp(path)
+
     def test_mod_folder(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

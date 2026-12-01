@@ -904,6 +904,13 @@ Goals:
   VPK.
   - 1 December 2026: Flowstate's server loads remap's whole v47 BSP from a mod VPK;
     7 of 7 traces hit the authored planes and the player spawns on the floor.
+  - 1 December 2026: the packager now trims drawing payloads from the server BSP
+    and relocates the static-prop directory's absolute offset. The initial
+    trimming code read unrelated data as prop model handles and crashed on prop
+    traces. Six launches of the corrected 32,268-byte server fixture passed all
+    five world/prop rays per launch. Runtime, package and failed-run hashes are in
+    `.local/respawn/flowstate-map/prop-relocation-fix-20261201/evidence.json`.
+    See [the relocation evidence](RESPAWN_FLOWSTATE.md#server-bsp-relocation-fix-1-december-2026).
 - [ ] **FS-03 Client writer** `[partial]`: emit the client-side map data in the
   S30 format once FS-01 is decoded, with the season-30 lighting layouts (BC7
   lightmap copy `0x61` and lightmap header flag `0x08` were seen in later-season

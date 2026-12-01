@@ -22,6 +22,7 @@ import zipfile
 from pathlib import Path
 
 from inspect_bsp import FormatError
+from game_lump import parse_directory
 from pack_vpk import pack_files
 
 PARTITIONS = ('env', 'fx', 'script', 'snd', 'spawn')
@@ -33,6 +34,8 @@ PROBE_V47, PROBE_V52 = 48, 44
 SURFACE_NAMES = 0x0f
 # The client frees these once the level has started (as in Flowstate's own maps).
 TEMPORARY = {0x00, 0x02, 0x04, 0x0e, 0x18, 0x19, 0x1a, 0x1b, 0x23, 0x2a, 0x2b, 0x36, 0x53, 0x55, 0x66, 0x7a, 0x7b, 0x7d}
+# The lumps of Flowstate's own server BSPs; the rest is for drawing.
+SERVER = {*range(0x04), *range(0x0e, 0x14), 0x18, 0x23, 0x25, 0x27, 0x36, 0x50, 0x52, 0x55, 0x6a, 0x6b, 0x77, 0x78, 0x79, 0x7b}
 MASK = (1 << 64) - 1
 PAGE = 0x10000
 
@@ -175,6 +178,31 @@ def read_bsp(path):
     return lumps
 
 
+def server_bsp(path, lumps=None):
+    """Keep the Season 3 server payloads and rebuild their aligned directory."""
+    if lumps is None:
+        lumps = read_bsp(path)
+    with path.open('rb') as stream:
+        out = bytearray(stream.read(16 + 16 * LUMPS))
+    for i in range(LUMPS):
+        payload = lumps.get(i, b'') if i in SERVER else b''
+        if i == 0x23 and payload:
+            old_base = struct.unpack_from('<I', out, 16 + 16 * i)[0]
+            entries = parse_directory(payload, old_base)
+            payload = bytearray(payload)
+            for j, entry in enumerate(entries):
+                if entry['name'] != 'sprp' or entry['version'] != 47 or entry['flags']:
+                    raise FormatError('server BSP requires unencoded Apex v47 static props')
+                if entry['offset']:
+                    # GAME_LUMP's inner directory uses BSP-absolute offsets.
+                    struct.pack_into('<I', payload, 12 + 16 * j,
+                                     len(out) + entry['relative_offset'])
+        size = len(payload)
+        struct.pack_into('<2I', out, 16 + 16 * i, len(out) if size else 0, size)
+        out += payload + bytes(-size % 4)
+    return bytes(out)
+
+
 def client_lumps(lumps):
     """(v52 lump bytes, v52 header lengths) from v47 lumps."""
     out = {i: data for i, data in lumps.items() if i != PAKFILE}  # cubemaps are RPak assets in Season 30
@@ -290,7 +318,7 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
         put(f'paks/Win64/{level}_loadscreen.rpak', flowstate_loadscreen.build_pak(Image.open(loadscreen), level))
     for path in starpaks:
         put(f'paks/Win64/{path.name}', path.read_bytes())
-    members = {f'maps/{level}.bsp': bsp.read_bytes(), **{f'maps/{level}_{part}.ent': text for part, text in partitions.items()}}
+    members = {f'maps/{level}.bsp': server_bsp(bsp, lumps), **{f'maps/{level}_{part}.ent': text for part, text in partitions.items()}}
     pack_files(members, mod / 'vpk', f'server_{level}.bsp.pak000')
     for path in sorted((bsp.parent / 'navmesh').glob(f'{bsp.stem}_*.nm')):
         put(f'maps/navmesh/{level}{path.name[len(bsp.stem):]}', path.read_bytes())

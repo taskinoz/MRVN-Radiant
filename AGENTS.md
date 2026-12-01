@@ -90,8 +90,8 @@ which refuses a mod that ships files outside its own id.
   uncompressed one drew only low mips, 8 MB of BC1 was fine.
 - **Apex S3:** RePak with Season 3 templates (`build_apex_coliseum_materials.py`), or any
   material already in a loaded pak (`world/dev/dev_gray_512`).
-- **Flowstate:** `flowstate_materials.py` writes the pak from DDS files. No retail data in
-  it. Every material of the map must be in a loaded pak, or the client crashes.
+- **Flowstate:** `flowstate_materials.py` writes the pak from DDS files: opaque, masked,
+  translucent and unlit materials. No retail data in it. Every material of the map must be in a loaded pak, or the client crashes.
 - **Missing material:** a checkerboard (Apex S3, TF2). Translucent surfaces need
   `$compileflag trans`; alpha-tested ones `alphashadow` and their own depth materials.
 
@@ -149,8 +149,8 @@ which refuses a mod that ships files outside its own id.
     under 3,145,728 padded indices (`audit_tf2_budget.py`) and Apex S3 at 32 lightmap pages
     (`_remap_luxelsize`).
 12. **Text and images.** A display name (TF2: `_english.txt` tokens; Flowstate:
-    `resource/*_english.txt`), a loading screen pak `<map>_loadscreen.rpak` (1920x1080 BC1)
-    and a minimap. The minimap has no tool yet.
+    `resource/*_english.txt`), a loading screen pak `<map>_loadscreen.rpak` (1920x1080 BC1;
+    Flowstate: `--loadscreen`) and a minimap. The minimap has no tool yet.
 
 ### Before calling a map done
 

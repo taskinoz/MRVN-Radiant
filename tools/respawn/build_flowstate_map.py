@@ -250,7 +250,7 @@ def material_pak(manifest_path, level, lumps):
     return flowstate_materials.build_pak(manifest, manifest_path.parent, level)
 
 
-def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak=None, title=None, playlist='survival_dev', materials=None):
+def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak=None, title=None, playlist='survival_dev', materials=None, loadscreen=None):
     if not re.fullmatch(r'[A-Za-z0-9]+\.[A-Za-z0-9]+', mod_id) or not re.fullmatch(r'[a-z0-9]+', name):
         raise FormatError('the mod id must be Author.Mod and the name lowercase letters and digits')
     slug = mod_id.lower().replace('.', '_')
@@ -278,6 +278,10 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
     put(f'paks/Win64/{level}_client_temp.rpak', wrap_rpak(temporary))
     put(f'paks/Win64/{level}.rpak', map_rpak if isinstance(map_rpak, bytes) else map_rpak.read_bytes() if map_rpak else wrap_rpak([]))
     put(f'paks/Win64_server/{level}.rpak', server_rpak.read_bytes() if server_rpak else wrap_rpak([]))
+    if loadscreen:
+        from PIL import Image
+        import flowstate_loadscreen
+        put(f'paks/Win64/{level}_loadscreen.rpak', flowstate_loadscreen.build_pak(Image.open(loadscreen), level))
     for path in starpaks:
         put(f'paks/Win64/{path.name}', path.read_bytes())
     members = {f'maps/{level}.bsp': bsp.read_bytes(), **{f'maps/{level}_{part}.ent': text for part, text in partitions.items()}}
@@ -307,6 +311,7 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
     put(f'resource/{slug}__english.txt', f'"lang"\n{{\n\t"Language" "english"\n\t"Tokens"\n\t{{\n\t\t"{level}" "{title}"\n\t}}\n}}\n')
     put('manifest.json', json.dumps({'name': mod_id.split('.')[1], 'version_number': '1.0.0', 'website_url': '',
                                      'description': title, 'dependencies': []}, indent=2))
+    screen = '                force_level_loadscreen                  1\n' if loadscreen else ''
     put('playlists_r5_patch.txt', f'''playlists
 {{
     Playlists
@@ -323,7 +328,7 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
                 loot_drones_spawn_count                 0
                 loot_drones_vault_key_count             0
                 disable_minimap                         1
-            }}
+{screen}            }}
             gamemodes {{ survival {{ maps {{
                 {level}       1
             }} }} }}
@@ -346,11 +351,12 @@ def main(argv=None):
     p.add_argument('--starpak', type=Path, action='append', default=[], help='streaming file of --map-rpak (repeatable)')
     p.add_argument('--server-rpak', type=Path, help='RPak with the server models (default: an empty one)')
     p.add_argument('--materials', type=Path, help='flowstate_materials.py manifest; replaces --map-rpak')
+    p.add_argument('--loadscreen', type=Path, help='1920x1080 image for the loading screen')
     p.add_argument('--title')
     args = p.parse_args(argv)
     if args.materials and args.map_rpak:
         p.error('--materials replaces --map-rpak')
-    print(json.dumps(build_mod(args.bsp, args.mod_id, args.name, args.output, args.map_rpak, args.starpak, args.server_rpak, args.title, materials=args.materials), indent=2))
+    print(json.dumps(build_mod(args.bsp, args.mod_id, args.name, args.output, args.map_rpak, args.starpak, args.server_rpak, args.title, materials=args.materials, loadscreen=args.loadscreen), indent=2))
     return 0
 
 

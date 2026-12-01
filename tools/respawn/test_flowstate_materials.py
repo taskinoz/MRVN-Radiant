@@ -5,7 +5,9 @@ import unittest
 from pathlib import Path
 
 import build_flowstate_map as fs
+import flowstate_loadscreen as ls
 import flowstate_materials as fm
+from PIL import Image
 from inspect_bsp import FormatError
 
 
@@ -96,7 +98,7 @@ class FlowstateMaterials(unittest.TestCase):
         self.assertEqual(pak.at(row[4], 0, 8) + pak.at(row[4], 48, 8), b'\4' * 8 + b'\1' * 8)  # smallest first
 
     def test_shader_matches_the_pixel_shader(self):
-        code = fm.SHADER.read_bytes()
+        code = (fm.SHADERS / 'world_vs.dxil').read_bytes()
         self.assertEqual(code[:4], b'DXBC')
         chunks = [code[struct.unpack_from('<I', code, 32 + 4 * i)[0]:][:4] for i in range(struct.unpack_from('<I', code, 28)[0])]
         self.assertIn(b'DXIL', chunks)
@@ -104,8 +106,53 @@ class FlowstateMaterials(unittest.TestCase):
         for name in (b'POSITION', b'CUBEMAP_ID', b'BINORMAL'):
             self.assertIn(name, code)
 
+    def test_kinds(self):
+        pak = Reader(self.build({'world/x/fence': {'albedo': 'a.dds', 'kind': 'masked', 'two_sided': True, 'alpha_test': 0.25},
+                                 'world/x/glass': {'albedo': 'a.dds', 'kind': 'translucent', 'opacity': 0.5},
+                                 'world/x/lamp': {'albedo': 'a.dds', 'kind': 'unlit', 'intensity': [8, 6, 3]}}))
+        rows = {r[0]: r for r in pak.rows}
+        self.assertEqual(len(rows), len(pak.rows))
+        guid = lambda name: fs.string_to_guid(f'material/{name}_wldc.rpak')  # noqa: E731
+        head = lambda name: pak.at(rows[guid(name)][2], 0, 200)  # noqa: E731
+        constant = lambda name, at: struct.unpack_from('<f', pak.at(rows[guid(name)][4], 16, 592), at)[0]  # noqa: E731
+        state = lambda name: pak.at(rows[struct.unpack_from('<Q', head(name), 8)[0]][2], 0, 64)  # noqa: E731
+        # Masked: its own depth materials, which test the same alpha with the game's depth shaders.
+        self.assertEqual([head(n)[132] for n in ('world/x/fence', 'world/x/fence_colpass', 'world/x/glass', 'world/x/lamp')], [0x90, 0x80, 0x02, 0])
+        self.assertEqual(struct.unpack_from('<4Q', head('world/x/fence'), 48), tuple(guid(f'depth/world/x/fence_{n}') for n in fm.PASSES))
+        for label in fm.PASSES:
+            name = f'depth/world/x/fence_{label}'
+            self.assertEqual(constant(name, 188), 0.25)
+            self.assertEqual(struct.unpack_from('<Q', head(name), 88)[0], fm.MASKED_DEPTH[label][0])
+            self.assertFalse(state(name)[38] & fm.NO_CULL)
+        # Translucent: blended, no depth pass and no colour pass.
+        self.assertEqual(struct.unpack_from('<5Q', head('world/x/glass'), 48), (0,) * 5)
+        self.assertEqual(struct.unpack_from('<9I', state('world/x/glass')), (*fm.TRANSLUCENT_BLEND, 1))
+        self.assertEqual(constant('world/x/glass', 144), 0.5)
+        self.assertEqual([constant('world/x/lamp', 356 + 4 * i) for i in range(3)], [8, 6, 3])
+        for name in ('unlit', 'glass'):
+            code = (fm.SHADERS / f'world_{name}_ps.dxil').read_bytes()
+            self.assertEqual(code[:4], b'DXBC')
+            self.assertNotEqual(code[4:20], bytes(16))
+
+    def test_loading_screen(self):
+        image = Image.new('RGB', (1920, 1080), (200, 30, 30))
+        image.paste((20, 20, 220), (31, 0, 1920, 1080))
+        pak = Reader(ls.build_pak(image, 'mp_test'))
+        self.assertEqual(pak.end, len(pak.pak))
+        self.assertEqual(pak.rows[0][0], fs.string_to_guid('ui_image/loadscreens/mp_test_widescreen.rpak'))
+        page, table = struct.unpack('<2I', pak.at(*pak.pointers[0], 8))
+        tiles = struct.unpack('<2170I', pak.at(page, table, 4 * 2170))
+        self.assertTrue(all(t >> 24 == 0x40 for t in tiles))
+        self.assertEqual(table + (tiles[-1] & 0xffffff) + 512, pak.pages[page][2])
+        first = pak.at(page, table + (tiles[0] & 0xffffff), 512)
+        self.assertEqual(first[0:8], first[8 * 4:8 * 4 + 8])
+        self.assertNotEqual(first[0:8], first[8 * 21:8 * 21 + 8])  # block 21 is at x 7, y 0: it holds the overlapping column
+        with self.assertRaises(FormatError):
+            ls.build_pak(image.resize((8, 8)), 'mp_test')
+
     def test_errors(self):
-        for manifest in ({'world/x': {}}, {'World/X': {'albedo': 'a.dds'}}, {'world/x': {'albedo': 'a.dds', 'glow': 'a.dds'}}):
+        for manifest in ({'world/x': {}}, {'World/X': {'albedo': 'a.dds'}}, {'world/x': {'albedo': 'a.dds', 'glow': 'a.dds'}},
+                         {'world/x': {'albedo': 'a.dds', 'kind': 'fog'}}, {'world/x': {'albedo': 'a.dds', 'opacity': 0.5}}):
             with self.assertRaises(FormatError):
                 self.build(manifest)
         for data in (b'PNG', dds()[:140], dds(size=10), dds(b'RGBG')):

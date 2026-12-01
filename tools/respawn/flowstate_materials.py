@@ -3,10 +3,10 @@
 
 Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 
-The pak holds only our own data: textures, material records, pipeline states and one vertex
-shader (flowstate/world_vs.hlsl). The pixel shader is the game's own lit, lightmapped sticker
-shader; the materials name it, and the depth materials, by GUID. They live in common.rpak and
-startup.rpak, which the client always has loaded (docs/respawn/RESPAWN_FLOWSTATE.md).
+The pak holds only our own data: textures, material records, pipeline states and the shaders in
+flowstate/. The pixel shader of lit materials is the game's own lightmapped sticker shader; the
+materials name it, and the depth shaders, by GUID. They live in common.rpak and startup.rpak,
+which the client always has loaded (docs/respawn/RESPAWN_FLOWSTATE.md).
 
 The manifest maps each material of the map to its DDS files (BC1-BC7, with mips):
 
@@ -14,7 +14,14 @@ The manifest maps each material of the map to its DDS files (BC1-BC7, with mips)
                          "gloss": "brick_gls.dds", "spec": "brick_spc.dds",
                          "ao": "brick_ao.dds", "cavity": "brick_cav.dds", "surface": "concrete"}}
 
-Only albedo is required. Albedo alpha is not used.
+Only albedo is required. Other keys:
+
+  "kind"       "opaque" (default);
+               "masked": cut out where albedo alpha is below "alpha_test" (0.5);
+               "translucent": glass, blended by albedo alpha times "opacity" (1), with
+               reflections ($compileflag trans in the shader);
+               "unlit": albedo times "intensity" (1, or three numbers), for lamps and signs
+  "two_sided"  true to draw back faces as well
 
   python tools/respawn/flowstate_materials.py --manifest materials.json --output map.rpak
 """
@@ -26,10 +33,22 @@ from pathlib import Path
 from build_flowstate_map import MASK, string_to_guid
 from inspect_bsp import FormatError
 
-SHADER = Path(__file__).resolve().parent / 'flowstate/world_vs.dxil'
+SHADERS = Path(__file__).resolve().parent / 'flowstate'
 # Pixel shaders of the sticker material in common.rpak: opaque pass and colour pass.
 PIXEL_SHADERS = (0x8935b8920f6bbf04, 0x251ea71f64f85f7a)
-DEPTH = [string_to_guid(f'material/code_private/depth_{n}_wldc.rpak') for n in ('shadow', 'prepass', 'vsm', 'shadow_tight')]
+PASSES = ('shadow', 'prepass', 'vsm', 'shadow_tight')
+DEPTH = [string_to_guid(f'material/code_private/depth_{n}_wldc.rpak') for n in PASSES]
+PREPASS_TWO_SIDED = string_to_guid('material/code_private/depth_prepass_twosided_wldc.rpak')
+# common.rpak's depth shader sets that test the albedo alpha, and the raster state of each pass.
+MASKED_DEPTH = {'shadow': (0x7b69f3d87cf71a2b, 0x26, 2), 'prepass': (0x7b69f3d87cf71a2b, 0x06, 15),
+                'vsm': (0xacd208381ad0d7aa, 0x22, 3), 'shadow_tight': (0x7b69f3d87cf71a2b, 0x46, 2)}
+KINDS = ('opaque', 'masked', 'translucent', 'unlit')
+# Material flags: alpha tested, two sided, translucent.
+MASKED, TWO_SIDED, TRANSLUCENT = 0x10, 0x80, 0x02
+NO_CULL = 0x04  # raster bit that culls back faces
+# Render target blending: every channel written; or colour over what is behind it.
+OPAQUE_BLEND = (0xf0000000,) * 8
+TRANSLUCENT_BLEND = (0xf0138286, 0xf0138286, 0xf0008286, 0xf0000000, 0xf0138286, 0, 0x80500002, 0xf0138286)
 # Slots of the pixel shader, with common.rpak's neutral textures for those left out.
 SLOTS = {'albedo': None, 'normal': 0x8c9647619e10e9a6, 'gloss': 0xc26aaaff2b114147, 'spec': 0x556001e2ebafd73e,
          'ao': 0x8970c8d83d7162e0, 'cavity': 0x6728f40e4272bd7d}
@@ -48,7 +67,8 @@ SLABS = ((0, 16), (1, 64), (3, 16))
 class Pak:
     """An uncompressed RPak v8 under construction."""
 
-    def __init__(self):
+    def __init__(self, slabs=SLABS):
+        self.slabs = slabs
         self.pages, self.pointers, self.assets, self.index = [], [], [], {}
 
     def page(self, slab, data, align=16):
@@ -87,7 +107,7 @@ class Pak:
                 if s == slab:
                     size += -size % align + len(data)
             return size
-        body = b''.join(struct.pack('<2IQ', kind, align, total(i)) for i, (kind, align) in enumerate(SLABS))
+        body = b''.join(struct.pack('<2IQ', kind, align, total(i)) for i, (kind, align) in enumerate(self.slabs))
         body += b''.join(struct.pack('<3I', slab, align, len(data)) for slab, align, data in self.pages)
         body += b''.join(struct.pack('<2I', *p) for p in sorted(self.pointers)) + b''.join(rows)
         body += b''.join(struct.pack('<2I', *u) for u in uses) + struct.pack(f'<{len(dependents)}I', *dependents)
@@ -96,7 +116,7 @@ class Pak:
         struct.pack_into('<4sHHQ', head, 0, b'RPak', 8, 0, stamp)
         struct.pack_into('<Q', head, 24, 128 + len(body))
         struct.pack_into('<Q', head, 48, 128 + len(body))
-        struct.pack_into('<6H4I', head, 72, 0, 0, len(SLABS), len(self.pages), 0, 0, len(self.pointers), len(rows), len(uses), len(dependents))
+        struct.pack_into('<6H4I', head, 72, 0, 0, len(self.slabs), len(self.pages), 0, 0, len(self.pointers), len(rows), len(uses), len(dependents))
         return bytes(head) + body
 
 
@@ -138,13 +158,13 @@ def add_texture(pak, guid, data, srgb):
     return width, height
 
 
-def uber_constants():
+def uber_constants(opacity=1, alpha_test=0, tint=(1, 1, 1)):
     """CBufUberStatic: neutral values, as in the game's plain world materials."""
     data = bytearray(592)
     for i in range(5):
         struct.pack_into('<6f', data, 24 * i, 1, 0, 0, 1, 0, 0)  # texture transforms
-    for at, *values in ((120, 1, 1, 1, 1, 1 / 6), (144, 1), (164, 1), (180, 10000), (192, 1.778), (204, 1), (212, .9, 10), (320, 1),
-                        (340, .5, 1, 1), (356, 1, 1, 1, 1), (388, .037972, .037972, .037972, 1), (448, 1), (456, 1),
+    for at, *values in ((120, 1, 1, 1, 1, 1 / 6), (144, opacity), (164, 1), (180, 10000), (188, alpha_test), (192, 1.778), (204, 1), (212, .9, 10), (320, 1),
+                        (340, .5, 1, 1), (356, *tint, 1), (388, .037972, .037972, .037972, 1), (448, 1), (456, 1),
                         (528, 1, 1, 1, 1, 1, 1, 10)):
         struct.pack_into(f'<{len(values)}f', data, at, *values)
     struct.pack_into('<7I', data, 564, *[0xffffffff] * 5, 1, 0x3e)
@@ -162,33 +182,45 @@ def add_vertex_shader(pak, guid, code):
     pak.asset(b'shdr', 21, guid, header, table, [(table, 0), (table, 16), (header, 16), (header, 24), (header, 40)])
 
 
+def add_pixel_shader(pak, guid, code, opaque):
+    code_page = pak.page(CPU, code)
+    table = pak.page(CPU, struct.pack('<4I', code_page, 0, len(code), 0))
+    reserved = pak.page(CPU, bytes(64))
+    flags = pak.page(CPU, struct.pack('<2Q', INTERPOLANTS, 0))
+    last = pak.page(CPU, bytes(4))
+    header = pak.page(HEAD, struct.pack('<8x8B2I2I2I2I', 0, 0xff, opaque, 0, 0, 0, 0, 0, reserved, 0, flags, 0, 1, 0, last, 0))
+    pak.asset(b'shdr', 21, guid, header, table, [(table, 0), (header, 16), (header, 24), (header, 40)])
+
+
 def add_shader_set(pak, guid, vertex, pixel):
     header = pak.page(HEAD, struct.pack('<16x3H42x2Q', len(SLOTS), len(SLOTS), 3, vertex, pixel))
     pak.asset(b'shds', 15, guid, header, uses=[(header, 64), (header, 72)])
 
 
-def add_snapshot(pak, guid, shaders, depth_state):
-    # Eight render targets that write every channel, the depth state, back-face culling.
-    header = pak.page(HEAD, struct.pack('<8I2H2H8xQ8x', *[0xf0000000] * 8, 0, 0, depth_state, 6, shaders))
+def add_snapshot(pak, guid, shaders, depth_state, raster=6, blend=OPAQUE_BLEND, stage=0):
+    header = pak.page(HEAD, struct.pack('<8I2H2HI4xQ8x', *blend, blend is TRANSLUCENT_BLEND, 0, depth_state, raster, stage, shaders))
     pak.asset(b'msnp', 1, guid, header, uses=[(header, 48)])
 
 
-def add_material(pak, guid, name, surface, textures, size, shaders, snapshot, colour_pass):
+def add_material(pak, guid, name, surface, textures, size, shaders, snapshot, colour_pass=0, flags=0, depth=DEPTH, constants=None, depth_only=False):
     strings = name.encode('ascii') + b'\0' + surface.encode('ascii') + b'\0'
     at = len(strings) + -len(strings) % 8
     count = len(textures)
     data = strings + bytes(at - len(strings)) + struct.pack(f'<{count}Q', *textures) + bytes(8 * count)
     page = pak.page(CPU, data, 64)
-    uber = uber_constants()
+    uber = constants or uber_constants()
     cpu = len(pak.pages)
-    pak.page(STREAM, struct.pack('<4I', cpu, 16, len(uber), 3) + uber, 8)
-    header = struct.pack('<Q2Q2I2IQ4QQQ2I2I', 0, snapshot, guid, page, 0, page, len(name) + 1, 0, *DEPTH, colour_pass, shaders,
+    pak.page(STREAM, struct.pack('<4I', cpu, 16, len(uber), 1 if depth_only else 3) + uber, 8)
+    header = struct.pack('<Q2Q2I2IQ4QQQ2I2I', 0, snapshot, guid, page, 0, page, len(name) + 1, 0, *depth, colour_pass, shaders,
                          page, at, page, at + 8 * count)
-    header += struct.pack('<4HIIII2I', 0, *size, 0, 0x001d0300, 0, 0x1f5a92bd, 0x72000000, 0x00100000, 0x00000100)
+    if depth_only:
+        header += struct.pack('<4HIIII2I', 0, *size, 0, 0x0000001d, 0, 0xac1a5d6f, 0x10200000 | flags, 0, 0x0000ff00)
+    else:
+        header += struct.pack('<4HIIII2I', 0, *size, 0, 0x001d0300, 0, 0x1f5a92bd, 0x72000000 | flags, 0x00100000, 0x00000100)
     header += bytes(156 - len(header)) + struct.pack('<HBBIf', 0, 7, 0, 0, 1.0)
     h = pak.page(HEAD, header + bytes(200 - len(header)))
     pointers = [(h, 24), (h, 32), (h, 96), (h, 104), (cpu, 0)]
-    uses = [(page, at + 8 * i) for i in range(count)] + [(h, 8)] + [(h, 48 + 8 * i) for i in range(4)] + ([(h, 80)] if colour_pass else []) + [(h, 88)]
+    uses = [(page, at + 8 * i) for i in range(count)] + [(h, 8)] + [(h, 48 + 8 * i) for i in range(4) if depth[i]] + ([(h, 80)] if colour_pass else []) + [(h, 88)]
     pak.asset(b'matl', 23, guid, h, cpu, pointers, uses)
 
 
@@ -196,9 +228,15 @@ def check_manifest(manifest):
     for name, entry in manifest.items():
         if not isinstance(entry, dict) or name != name.lower() or not name.isascii() or '\\' in name or not name:
             raise FormatError(f'bad material entry {name!r}')
-        unknown = set(entry) - set(SLOTS) - {'surface'}
+        unknown = set(entry) - set(SLOTS) - {'surface', 'kind', 'two_sided', 'alpha_test', 'opacity', 'intensity'}
         if unknown or 'albedo' not in entry:
             raise FormatError(f'{name}: albedo is missing or {sorted(unknown)} is unknown')
+        kind = entry.get('kind', 'opaque')
+        if kind not in KINDS:
+            raise FormatError(f'{name}: kind must be one of {", ".join(KINDS)}')
+        for key, owner in (('alpha_test', 'masked'), ('opacity', 'translucent'), ('intensity', 'unlit')):
+            if key in entry and kind != owner:
+                raise FormatError(f'{name}: {key} is only for {owner} materials')
 
 
 def build_pak(manifest, root, namespace):
@@ -207,13 +245,38 @@ def build_pak(manifest, root, namespace):
     own = lambda what: string_to_guid(f'{namespace}/{what}.rpak')  # noqa: E731
     pak, textures = Pak(), {}
     vertex = own('shader/world_vs')
-    add_vertex_shader(pak, vertex, SHADER.read_bytes())
-    sets = []
-    for label, pixel, depth_state in (('world', PIXEL_SHADERS[0], 0x17), ('world_colpass', PIXEL_SHADERS[1], 0x05)):
-        shaders, snapshot = own(f'shaderset/{label}'), own(f'material_snapshot/{label}')
-        add_shader_set(pak, shaders, vertex, pixel)
-        add_snapshot(pak, snapshot, shaders, depth_state)
-        sets.append((shaders, snapshot))
+    add_vertex_shader(pak, vertex, (SHADERS / 'world_vs.dxil').read_bytes())
+
+    def pipeline(label, pixel, depth_state, raster=6, blend=OPAQUE_BLEND):
+        """(shader set, snapshot) of our vertex shader and a pixel shader: a GUID or a file in flowstate/."""
+        if isinstance(pixel, str):
+            guid = own(f'shader/{pixel}')
+            if guid not in pak.index:
+                add_pixel_shader(pak, guid, (SHADERS / f'{pixel}.dxil').read_bytes(), blend is OPAQUE_BLEND)
+            pixel = guid
+        shaders = own(f'shaderset/{label}')
+        if shaders not in pak.index:
+            add_shader_set(pak, shaders, vertex, pixel)
+        snapshot = own(f'material_snapshot/{label}_{depth_state:x}_{raster:x}')
+        if snapshot not in pak.index:
+            add_snapshot(pak, snapshot, shaders, depth_state, raster, blend)
+        return shaders, snapshot
+
+    def masked_depth(name, surface, texture, size, constants, flags):
+        """The depth materials of a masked material: the same cut-out in the prepass and in shadows."""
+        guids = []
+        for label in PASSES:
+            shaders, raster, stage = MASKED_DEPTH[label]
+            raster &= ~NO_CULL if flags & TWO_SIDED else ~0
+            snapshot = own(f'material_snapshot/depth_{label}_{raster:x}')
+            if snapshot not in pak.index:
+                add_snapshot(pak, snapshot, shaders, 0x17, raster, OPAQUE_BLEND if label == 'vsm' else (0,) * 8, stage)
+            path = f'depth/{name}_{label}'
+            guid = string_to_guid(f'material/{path}_wldc.rpak')
+            add_material(pak, guid, path, surface, [texture], size, shaders, snapshot, 0, flags | (TWO_SIDED if label == 'vsm' else 0),
+                         (0,) * 4, constants, True)
+            guids.append(guid)
+        return guids
     for name, entry in sorted(manifest.items()):
         guids, size = [], None
         for slot, default in SLOTS.items():
@@ -228,9 +291,28 @@ def build_pak(manifest, root, namespace):
             guids.append(textures[key][0])
             size = size or textures[key][1]
         surface = entry.get('surface', 'default')
+        kind = entry.get('kind', 'opaque')
+        tint = entry.get('intensity', 1)
+        tint = tint if isinstance(tint, list) else [tint] * 3
+        constants = uber_constants(entry.get('opacity', 1), entry.get('alpha_test', 0.5) if kind == 'masked' else 0, tint)
+        flags = (TWO_SIDED if entry.get('two_sided') else 0) | {'masked': MASKED, 'translucent': TRANSLUCENT}.get(kind, 0)
+        raster = 2 if flags & TWO_SIDED else 6
+        guid = string_to_guid(f'material/{name}_wldc.rpak')
+        if kind == 'translucent':
+            add_material(pak, guid, name, surface, guids, size, *pipeline('glass', 'world_glass_ps', 0x07, raster, TRANSLUCENT_BLEND),
+                         0, flags, (0,) * 4, constants)
+            continue
+        depth = list(DEPTH)
+        if kind == 'masked':
+            depth = masked_depth(name, surface, guids[0], size, constants, flags)
+        elif flags & TWO_SIDED:
+            depth[1] = PREPASS_TWO_SIDED
+        labels = ('unlit', 'unlit') if kind == 'unlit' else ('world', 'world_colpass')
+        pixels = ('world_unlit_ps',) * 2 if kind == 'unlit' else PIXEL_SHADERS
         colour = string_to_guid(f'material/{name}_colpass_wldc.rpak')
-        add_material(pak, colour, f'{name}_colpass', surface, guids, size, *sets[1], 0)
-        add_material(pak, string_to_guid(f'material/{name}_wldc.rpak'), name, surface, guids, size, *sets[0], colour)
+        add_material(pak, colour, f'{name}_colpass', surface, guids, size, *pipeline(labels[1], pixels[1], 0x05, raster), 0,
+                     flags & ~MASKED, depth, constants)
+        add_material(pak, guid, name, surface, guids, size, *pipeline(labels[0], pixels[0], 0x17, raster), colour, flags, depth, constants)
     return pak.build()
 
 

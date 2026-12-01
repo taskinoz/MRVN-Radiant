@@ -1505,7 +1505,9 @@ def apex_alpha_shadow_fixture(folder, command, reports, game):
     material sort (drawType 0, the sort index) with position + UV vertices in
     0x7D, indices continuing the shared 0x7E stream."""
     path = folder / 'apex-alpha-shadow.map'
-    path.write_text(TF2_ALPHA_SHADOW_FIXTURE, encoding='utf-8')
+    caster = box((992, -32, 256), (1056, 32, 288), 'alpha_caster')
+    glass = box((1200, -32, 301), (1264, 32, 311), 'glass_pane')
+    path.write_text(TF2_ALPHA_SHADOW_FIXTURE.replace(caster, caster + '\n' + glass), encoding='utf-8')
     with path.with_suffix('.log').open('wb') as log:
         subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
     bsp = path.with_suffix('.bsp')
@@ -1519,6 +1521,8 @@ def apex_alpha_shadow_fixture(folder, command, reports, game):
             return stream.read(entry['length'])
         meshes = list(struct.iter_unpack('<IIHH', payload(0x7F)))
         alpha_vertices = list(struct.iter_unpack('<3f2f', payload(0x7D)))
+        opaque_vertices = list(struct.iter_unpack('<3f', payload(0x7C)))
+        first_decal, first_transparent, count = struct.unpack_from('<3I', payload(0x7B))
         index_count = len(payload(0x7E)) // 2
     kinds = [m[2] for m in meshes]
     alpha = [m for m in meshes if m[2] == 0]
@@ -1531,6 +1535,11 @@ def apex_alpha_shadow_fixture(folder, command, reports, game):
         raise RuntimeError('Apex alpha shadow vertices or shared index stream are inconsistent')
     if not all(x - 1 < 1056 and x + 1 > 992 for x, *_ in alpha_vertices):
         raise RuntimeError('Apex alpha shadow stream holds more than the alpha caster')
+    # Glass is drawn in the transparent range and casts no shadow.
+    if any(abs(z - 306) < 6 for _, _, z in opaque_vertices + [v[:3] for v in alpha_vertices]):
+        raise RuntimeError('Apex translucent brush casts a shadow')
+    if not first_decal == first_transparent < count:
+        raise RuntimeError(f'Apex translucent mesh not in the transparent range: {first_decal, first_transparent, count}')
     reports.append({'game': game, 'fixture': 'apex-alpha-shadow', 'alpha_meshes': len(alpha), 'issues': []})
 
 
@@ -1662,6 +1671,7 @@ def main():
     with (shaders / 'compat.shader').open('a',encoding='utf-8') as stream:
         stream.write('\ntextures/compat/sky_shell\n{\n $shadertype LitBumpGeneric\n $compileflag sky\n}\n')
         stream.write('\ntextures/compat/alpha_caster\n{\n $shadertype LitBumpGeneric\n $compileflag alphashadow\n}\n')
+        stream.write('\ntextures/compat/glass_pane\n{\n $shadertype LitBumpGeneric\n $compileflag trans\n}\n')
         stream.write('\ntextures/compat/sky_alpha\n{\n $shadertype LitBumpGeneric\n $compileflag sky\n $compileflag alphashadow\n}\n')
         stream.write('\ntextures/compat/playerclip\n{\n $shadertype LitBumpGeneric\n $contentflag playerclip\n}\n')
         stream.write('\ntextures/compat/bulletclip\n{\n $shadertype LitBumpGeneric\n $contentflag bulletclip\n $contentflag blocklosclip\n}\n')

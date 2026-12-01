@@ -40,6 +40,8 @@ isolated copy (`.local/respawn/flowstate-map`: `fixture.py`, `checks.py`).
 | Client loads the v52 BSP | yes, with DevBox's and with Firing Range's materials |
 | Lightmaps, sun shadows, textures, normal maps, sun highlight | visible in screenshots |
 | Server pak with no assets | accepted |
+| Masked, translucent and unlit materials of our own; their shadows | correct (`kinds.png`, 1 December 2026) |
+| Our own loading screen | shown (`grabs/`, 1 December 2026) |
 | Our own materials: albedo, normal, gloss, lightmaps, sun and local light, shadows | visible (`run-mat/view0-2.png`, 1 December 2026) |
 
 | The Apex 14-check fixture plus 4 static prop checks (`gate.py`) | 18 of 18, at the tolerance of `apex_native_regression.py` |
@@ -141,8 +143,41 @@ uncompressed RPak v8 (slabs of type 0, 1 and 3).
 - Other always loaded paks: `common_mp` has only translucent glass for `wldc`. Mods may
   preload only paks of their own name, so a mod cannot ask for a retail map's pak.
 
-Not written yet: streamed mips, translucent and alpha-tested materials, emissive, vertex
-colour blends, and models (`mdl_`).
+Kinds other than plain opaque ones (`kind` in the manifest):
+
+- **masked:** the sticker shader discards below `c_alphaTestReference` (uber constant 188).
+  Flag 0x10 at 132, and four depth materials of its own (`depth/<name>_<pass>`, flags at 128 from
+  0xac1a5d6f, uber use 1). They use the game's alpha-test depth shader sets, always loaded in
+  `common.rpak` and made for world vertices: `0x7b69f3d87cf71a2b`, and `0xacd208381ad0d7aa` for
+  `vsm`. In the map's shader, give the material `$compileflag alphashadow`: the sun's shadow
+  then comes from the alpha shadow meshes.
+- **translucent:** flag 0x02, blend words as retail glass, depth state 0x07, no depth or colour
+  pass. The pixel shader is ours (`flowstate/world_ps.hlsl`): lightmap, sky and sun (without
+  cascaded shadows), cubemap reflection with Fresnel, fog, premultiplied alpha. Needs
+  `$compileflag trans`.
+- **unlit:** our pixel shader, albedo times `intensity` (uber 356) plus fog. It emits no light;
+  add a `light` beside it.
+- **two_sided:** flag 0x80, raster state 2 instead of 6.
+
+A pixel shader must declare all ten inputs in the vertex shader's order and write seven targets:
+colour, motion (screen offset times 1024, low 15 bits a flag), depth of field, streaming
+feedback, diffuse, and two that matter only with screen-space reflections. `dxc -dumpbin` of
+any retail pixel shader in `common.rpak` shows every constant buffer by name. Cube samples use
+`s1`, textures `s2`.
+
+Not written yet: streamed mips, emissive maps on lit materials, vertex colour blends, sun
+shadows on glass, and models (`mdl_`).
+
+## Loading screen
+
+`build_flowstate_map.py --loadscreen IMAGE` (`flowstate_loadscreen.py`) writes
+`<level>_loadscreen.rpak`, which the client asks the mod for, and sets the playlist's
+`force_level_loadscreen`. It holds one `uiia` 2 asset, `ui_image/loadscreens/<level>_widescreen`:
+a 64-byte record (flags 0xc3 at 18: the tile table names BC1 and BC7 tiles) and CPU data with
+both sizes at 32 and a pointer to the table at 40. Tiles are 32x32 pixels every 31 pixels, 62 by
+35 for 1920x1080. A table entry is the opcode (0x40 BC1, 0x41 BC7, 0xC0 copy of another entry)
+in the top byte and the offset from the table. The 64 blocks of a tile are in Morton order,
+x in the even bits.
 
 ## `wrap` assets
 

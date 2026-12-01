@@ -655,6 +655,8 @@ void ApexLegends::EmitShadowMeshes() {
         const bool known = sharedIdx >= 0 && sharedIdx < static_cast<int>(Shared::meshes.size());
         const uint32_t flags = known ? Shared::meshes[sharedIdx].shaderInfo->compileFlags : 0;
         if (flags & C_SKY) continue;
+        // Glass, water and decals cast no shadow unless they ask for an alpha one.
+        if ((flags & (C_TRANSLUCENT | C_DECAL)) && !(flags & C_ALPHASHADOW)) continue;
         // Alpha-tested casters ("$compileflag alphashadow") go to the alpha stream.
         if (flags & C_ALPHASHADOW) alphaBySort[static_cast<uint16_t>(mesh.materialOffset)].push_back(meshIdx);
         else opaqueMeshes.push_back(meshIdx);

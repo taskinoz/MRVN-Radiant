@@ -833,6 +833,16 @@ void ApexLegends::EmitShadowEnvironments() {
 }
 
 
+// Cubemap names in lump 0x2A order (EmitCubemaps: env_cubemap entities in
+// entity order; a generated default has none).
+std::vector<std::string> ApexLegends::CubemapNames() {
+    std::vector<std::string> names;
+    for (const entity_t &e : entities)
+        if (e.classname_is("env_cubemap")) names.push_back(e.valueForKey("targetname"));
+    names.resize(ApexLegends::Bsp::cubemaps.size());
+    return names;
+}
+
 /*
     AssignMeshCubemaps
     Mesh record field [2] carries the cubemap index in its high byte for lit
@@ -840,13 +850,7 @@ void ApexLegends::EmitShadowEnvironments() {
     and picks the cubemap nearest the mesh's bounds centre.
 */
 void ApexLegends::AssignMeshCubemaps() {
-    // Cubemap names in lump 0x2A order (EmitCubemaps: env_cubemap entities in
-    // entity order; a generated default has none).
-    std::vector<std::string> names;
-    for (const entity_t &e : entities)
-        if (e.classname_is("env_cubemap")) names.push_back(e.valueForKey("targetname"));
-    names.resize(ApexLegends::Bsp::cubemaps.size());
-    const auto volumeCubemap = Titanfall2::EnvmapVolumeLookup(names);
+    const auto volumeCubemap = Titanfall2::EnvmapVolumeLookup(CubemapNames());
     for (std::size_t i = 0; i < ApexLegends::Bsp::meshes.size(); i++) {
         ApexLegends::Mesh_t &mesh = ApexLegends::Bsp::meshes[i];
         const uint16_t pool = mesh.unknown[2] & 0xFF;

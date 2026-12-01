@@ -1159,7 +1159,7 @@ static_assert(sizeof(Probe) == 48, "Light probes are 48 bytes");
 struct ProbeReference {
     float x, y, z;
     std::uint32_t probe;
-    std::int32_t unused;
+    std::int32_t cubemap;  // low 16 bits; the rest is uninitialised in retail
 };
 static_assert(sizeof(ProbeReference) == 20, "Light probe references are 20 bytes");
 

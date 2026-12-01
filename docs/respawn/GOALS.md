@@ -424,11 +424,16 @@ also work.
   see ALL-10.
 - [ ] **TF2-14 Switchable lights** `[research]`: entity I/O toggles or style
   strings, if any engine path exists. Feeds ALL-09.
-- [ ] **TF2-15 CMA value** `[unproven]`: the placeholder is 5.0 near menu anchors
+- [x] **TF2-15 CMA value** `[unproven]`: the placeholder is 5.0 near menu anchors
   and 1.0 elsewhere. The in-game A/B contradicts a simple multiplier.
   - Solved 1 December 2026 ([RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md), Cubemaps): it is
     the reciprocal of the ambient light, exact to 7 digits on 8 retail maps. remap now
-    writes it. Still open: an in-game check in Northstar.
+    writes it.
+  - Closed 1 December 2026 in Northstar (`.local/respawn/cma-ns/ab.png`, the rule above,
+    1.0 below): in a dim room (15.9) model reflections go from black to visible; the bright
+    room (0.48) and the yard (0.57) barely change.
+  - Found on the way: every model reflected cubemap 0, because remap wrote 0 as the
+    cubemap of each probe reference. They now name the one around them.
 - [x] **TF2-16 CRC value** `[wrong]`: always written as 0. Semantics unknown.
   - Closed 29 November 2026: keep 0
     (`.local/respawn/tf2-crc-20261129/vtf_crc.py`).

@@ -40,6 +40,7 @@
 #include "../bspfile_abstract.h"
 #include "../hiprt_trace.h"
 #include "apex_legends.h"
+#include "../titanfall2/titanfall2.h"
 #include "../respawn/lightbake.h"
 #include <atomic>
 #include <memory>
@@ -3718,9 +3719,11 @@ static void GenerateProbePositionsVoronoi(const MinMax &worldBounds,
     Visibility is averaged over a character-sized set of points around the
     probe, since a probe lights a whole character.
 */
-// Every retail S3 probe reference names a cubemap: here the nearest one it can see,
-// else the nearest (-1 without cubemaps).
+// Every retail S3 probe reference names a cubemap: here that of the envmap_volume around
+// it, else the nearest one it can see, else the nearest (-1 without cubemaps).
 static int16_t NearestCubemap(const Vector3 &probePos) {
+    static const auto volumeCubemap = Titanfall2::EnvmapVolumeLookup(ApexLegends::CubemapNames());
+    if (const int volume = volumeCubemap(probePos); volume >= 0) return static_cast<int16_t>(volume);
     int16_t nearest = -1, seen = -1;
     float nearestDist = FLT_MAX, seenDist = FLT_MAX;
     for (std::size_t i = 0; i < ApexLegends::Bsp::cubemaps.size(); i++) {

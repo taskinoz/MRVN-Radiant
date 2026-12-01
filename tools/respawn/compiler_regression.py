@@ -863,6 +863,7 @@ def lit_fixture_checks(bsp):
         probes = list(struct.iter_unpack("<16h4B4hI", lump(0x65)))
         tree = list(struct.iter_unpack("<2I", lump(0x67)))
         references = list(struct.iter_unpack("<3fIi", lump(0x68)))
+        cubemaps = [c[:3] for c in struct.iter_unpack("<4i", lump(0x2A))]
         shadow_positions = list(struct.iter_unpack("<3f", lump(0x7C)))
     if not any(p[2] == 768 for p in positions):
         raise RuntimeError("Compile-only sky shell missing from render geometry")
@@ -872,6 +873,10 @@ def lit_fixture_checks(bsp):
         raise RuntimeError(f"light probe parent info {parents} does not match the probe lumps")
     if sorted(r[3] for r in references) != list(range(len(probes))):
         raise RuntimeError("probe references do not cover each probe exactly once")
+    for x, y, z, _, cubemap in references:
+        near = min(range(len(cubemaps)), key=lambda i: sum((a - b) ** 2 for a, b in zip(cubemaps[i], (x, y, z))))
+        if cubemap != near:
+            raise RuntimeError(f"probe reference at {(x, y, z)} names cubemap {cubemap}, not its nearest {near}")
     leaves = [n for n in tree if n[0] & 3 == 3]
     if sum(n[1] for n in leaves) != len(references) or max(n[1] for n in leaves) > 8:
         raise RuntimeError("probe tree leaves do not partition the references")

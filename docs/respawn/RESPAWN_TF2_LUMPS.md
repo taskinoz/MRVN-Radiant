@@ -53,10 +53,12 @@ retail lump versions.
   light) plus 15% of the sky colour; misses take the first light_environment's
   ambient, plus the sun disc. `respawn/bc6h.h` encodes mode-11 BC6H blocks; a
   GPU round trip through D3D11's BC6H decoder confirmed the bit layout.
-- **CMA:** one float per cubemap, inline (`CMA\x02`) for a single cubemap. Its
-  meaning is unresolved: it does not track the cubemap's mean, max or median, or
-  the nearest probe's ambient. Retail menu cubemaps store about 5.0, so remap
-  writes 5.0 for cubemaps within 2048 units of a menu anchor and 1.0 elsewhere.
+- **CMA:** one float per cubemap, inline (`CMA\x02`) for a single cubemap: the
+  reciprocal of the ambient light there, at most 1000. See the rule in
+  [RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md) (TF2 uses Rec. 601 weights).
+- **Models:** the low 16 bits of a probe reference's last field (0x68) are the cubemap
+  its models reflect (Glitch: the nearest for all 73,760 references); the upper 16 are
+  uninitialised in retail.
   `CRC` is written as 0; it matches no CRC32 of the file.
 - **Path fix:** builds before 4 November 2026 named the texture
   `materials/maps//cubemaps.hdr.vtf`: remap's `mapName` is empty when no map

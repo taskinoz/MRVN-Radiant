@@ -302,6 +302,7 @@ namespace ApexLegends {
     int16_t     GetLightmapPageIndex(int meshIndex);
     void        GetLightmapOrigin(int meshIndex, uint16_t &x, uint16_t &y);
     void        AssignMeshCubemaps();
+    std::vector<std::string> CubemapNames();
     void        BuildLightOccluders(const entity_t &world);
     // A world-space triangle that blocks baked light (static prop geometry).
     void        AddBakeOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c);

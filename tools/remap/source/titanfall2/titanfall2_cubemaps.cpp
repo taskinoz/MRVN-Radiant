@@ -474,6 +474,17 @@ void Titanfall2::EmitCubemaps(const Respawn::Bake::Occluders *occluders, const R
         }
     }
 
+    // Models reflect the cubemap that their probe reference names, by the same rule
+    // (mp_glitch, without volumes: the nearest one for all 73,760 references).
+    for (Respawn::Bake::ProbeReference &ref : Titanfall2::Bsp::lightprobeReferences) {
+        if (const int volume = volumeCubemap(Vector3(ref.x, ref.y, ref.z)); volume >= 0) { ref.cubemap = volume; continue; }
+        double best = 1e300;
+        for (std::size_t i = 0; i < pendingCubemaps.size(); ++i) {
+            const double d = Respawn::Bake::length(pendingCubemaps[i].origin - V3{ref.x, ref.y, ref.z});
+            if (d < best) { best = d; ref.cubemap = int32_t(i); }
+        }
+    }
+
     // Each cubemap sees the bake's lit surfaces and the first environment's sky.
     std::vector<Respawn::Bake::Light> suns;
     for (const Respawn::Bake::Light &light : Titanfall2::Bsp::bakeLights)

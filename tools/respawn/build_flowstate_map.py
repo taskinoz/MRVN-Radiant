@@ -5,6 +5,7 @@ Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 
 The server half is the v47 BSP in a VPK. The client half is a v52 BSP whose header, lumps
 and entity files are `wrap` assets of two uncompressed RPaks (docs/respawn/RESPAWN_FLOWSTATE.md).
+The compiler's cubemaps become `cube` assets streamed from a starpak.
 The map's materials come from --map-rpak, an RPak v8 built for the Season 30 client; its
 name inside the mod becomes <map>.rpak. A navmesh folder beside the BSP is packaged too.
 
@@ -13,9 +14,11 @@ name inside the mod becomes <map>.rpak. A navmesh folder beside the BSP is packa
       --map-rpak materials.rpak --output NEW_DIRECTORY
 """
 import argparse
+import io
 import json
 import re
 import struct
+import zipfile
 from pathlib import Path
 
 from inspect_bsp import FormatError
@@ -25,6 +28,7 @@ PARTITIONS = ('env', 'fx', 'script', 'snd', 'spawn')
 LUMPS = 128
 PROBES, RTL, PAKFILE, MAP_REVISION = 0x65, 0x69, 0x28, 30
 TREES = (0x63, 0x77)  # shadow and visibility trees
+CUBEMAPS, CUBEMAP_SCALES, CUBE_FACE, CUBE_MIPS = 0x2a, 0x2b, 256, 9
 PROBE_V47, PROBE_V52 = 48, 44
 # The client frees these once the level has started (as in Flowstate's own maps).
 TEMPORARY = {0x00, 0x02, 0x04, 0x0e, 0x18, 0x19, 0x1a, 0x1b, 0x23, 0x2a, 0x2b, 0x36, 0x53, 0x55, 0x66, 0x7a, 0x7b, 0x7d}
@@ -47,8 +51,71 @@ def string_to_guid(text):
         at += 4
 
 
-def wrap_rpak(files, stamp=0):
-    """An uncompressed RPak v8 of `wrap` assets. files: [(game path, bytes)]."""
+def starpak(items):
+    """(file bytes, [offset]) of streamed items, each padded to 4096 bytes."""
+    data, rows = bytearray(struct.pack('<4sI', b'SRPk', 1) + b'\xcb' * 4088), []
+    for item in items:
+        rows.append((len(data), len(item) + -len(item) % 4096))
+        data += item + bytes(-len(item) % 4096)
+    return bytes(data) + b''.join(struct.pack('<2Q', *r) for r in rows) + struct.pack('<Q', len(rows)), [r[0] for r in rows]
+
+
+def oodle_stored(data):
+    """data as uncompressed Oodle blocks (256 KB, the first one restarts the decoder)."""
+    return b''.join(bytes((0xcc if at == 0 else 0x4c, 6)) + data[at:at + 0x40000] for at in range(0, len(data), 0x40000))
+
+
+def mean_luminance(blocks):
+    """Mean luminance of one-texel mips: BC6H blocks of remap's mode 11 (10-bit endpoints)."""
+    total = 0.0
+    for at in range(0, len(blocks), 16):
+        word = int.from_bytes(blocks[at:at + 16], 'little')
+        if word & 31 != 3:
+            raise FormatError('unexpected BC6H mode')
+        for shift, weight in ((5, .2126), (15, .7152), (25, .0722)):
+            x = word >> shift & 1023
+            x = 0 if x == 0 else 0xffff if x == 1023 else (x << 16) + 0x8000 >> 10
+            total += weight * struct.unpack('<e', struct.pack('<H', x * 31 >> 6))[0]
+    return total / (len(blocks) // 16)
+
+
+def cubemaps(pakfile):
+    """[(BC6H bytes: mips largest first, six faces each; mean luminance; CMA)] of remap's PAKFILE lump."""
+    with zipfile.ZipFile(io.BytesIO(pakfile)) as archive:
+        names = [n for n in archive.namelist() if n.endswith('/cubemaps.hdr.vtf')]
+        if len(names) != 1:
+            return []
+        vtf = archive.read(names[0])
+    width, height, _, frames = struct.unpack_from('<2HIH', vtf, 16)
+    resources = {bytes(vtf[80 + 8 * i:83 + 8 * i]): 84 + 8 * i for i in range(struct.unpack_from('<I', vtf, 68)[0])}
+    if not {b'0\0\0', b'CMA'} <= set(resources):
+        raise FormatError('unexpected cubemap VTF')
+    scales = resources[b'CMA']  # one value is in the resource itself
+    scales = struct.unpack_from(f'<{frames}f', vtf, scales if frames == 1 else struct.unpack_from('<I', vtf, scales)[0] + 4)
+    at, sizes = struct.unpack_from('<I', vtf, resources[b'0\0\0'])[0], [max(CUBE_FACE >> m, 4) ** 2 for m in range(CUBE_MIPS)]
+    if (vtf[:4], width, height, vtf[56]) != (b'VTF\0', CUBE_FACE, CUBE_FACE, CUBE_MIPS) or at + 6 * frames * sum(sizes) != len(vtf):
+        raise FormatError('unexpected cubemap VTF')
+    mips = [[] for _ in range(frames)]
+    for size in reversed(sizes):  # the VTF has the smallest mip first, then frames, then faces
+        for frame in range(frames):
+            mips[frame].insert(0, vtf[at:at + 6 * size])
+            at += 6 * size
+    return [(b''.join(m), mean_luminance(m[-1]), scale) for m, scale in zip(mips, scales)]
+
+
+def cube_assets(level, cubes):
+    """([(GUID, 40-byte header, starpak offset)], starpak bytes)."""
+    stored = [oodle_stored(data) for data, _, _ in cubes]
+    pak, offsets = starpak(stored)
+    return [(string_to_guid(f'cubemap/maps/{level}/cubemap_{i}.rpak'),
+             struct.pack('<16x2H4If', CUBE_FACE, CUBE_FACE, i, len(item) + -len(item) % 4096, len(data), 3, mean), at)
+            for i, ((data, mean, _), item, at) in enumerate(zip(cubes, stored, offsets))], pak
+
+
+def wrap_rpak(files, stamp=0, cubes=(), star=''):
+    """An uncompressed RPak v8 of `wrap` assets, and `cube` assets streamed from the starpak at path star.
+
+    files: [(game path, bytes)]."""
     headers, pointers, assets = bytearray(), [], []
     pages = [[0, 8, None], [1, 64, bytearray()]]  # (slab, alignment, data); paths and small files share page 1
     for path, data in files:
@@ -72,16 +139,21 @@ def wrap_rpak(files, stamp=0):
         headers += struct.pack('<4I3I6H', shared, name_at, page, at, guid & 0xffffffff, len(data), len(data), len(name), folder, folder, 4, 64, 255)
         assets.append(struct.pack('<2Q4I2Q2H5II4s', guid, 0, 0, header, page, at, MASK, MASK, max(page, shared) + 1, 1,
                                   0, 0, 0, 0, 40, 7, b'wrap'))
+    for guid, header, at in cubes:
+        assets.append(struct.pack('<2Q4I2Q2H5II4s', guid, 0, 0, len(headers), 0xffffffff, 0, at, MASK, 1, 1, 0, 0, 0, 0, 40, 2, b'cube'))
+        headers += header
+    streams = star.replace('/', '\\').encode('ascii') + b'\0' if cubes else b''
+    streams += bytes(-len(streams) % 8)
     pages[0][2] = headers
     total = lambda slab: sum(len(p[2]) + -len(p[2]) % p[1] for p in pages if p[0] == slab)  # noqa: E731
-    body = b''.join(struct.pack('<IIQ', slab, align, total(slab)) for slab, align in ((0, 8), (1, 64)))
+    body = streams + b''.join(struct.pack('<IIQ', slab, align, total(slab)) for slab, align in ((0, 8), (1, 64)))
     body += b''.join(struct.pack('<3I', slab, align, len(data)) for slab, align, data in pages)
     body += b''.join(struct.pack('<2I', *p) for p in pointers) + b''.join(assets) + b''.join(bytes(p[2]) for p in pages)
     head = bytearray(128)
     struct.pack_into('<4sHHQ', head, 0, b'RPak', 8, 0, stamp)
     struct.pack_into('<Q', head, 24, 128 + len(body))
     struct.pack_into('<Q', head, 48, 128 + len(body))
-    struct.pack_into('<6H4I', head, 72, 0, 0, 2, len(pages), 0, 0, len(pointers), len(assets), 0, 0)
+    struct.pack_into('<6H4I', head, 72, len(streams), 0, 2, len(pages), 0, 0, len(pointers), len(assets), 0, 0)
     return bytes(head) + body
 
 
@@ -119,6 +191,10 @@ def client_lumps(lumps):
             struct.pack_into('<I', data, at, struct.unpack_from('<I', data, at)[0] & 0x3fffffff)
         if data:
             out[tree] = bytes(data)
+    if PAKFILE in lumps and CUBEMAPS in out:
+        scales = [scale for _, _, scale in cubemaps(lumps[PAKFILE])]  # the VTF's CMA: reciprocal ambient
+        if len(scales) == len(out[CUBEMAPS]) // 16:
+            out[CUBEMAP_SCALES] = struct.pack(f'<{len(scales)}f', *scales)
     lengths = {i: len(data) for i, data in out.items()}
     if RTL in out:
         # The header counts 6.5 bytes per texel, the file holds the first 6.
@@ -180,7 +256,11 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
         path.write_bytes(data if isinstance(data, bytes) else data.encode('utf-8'))
 
     permanent, temporary = client_paks(level, lumps, partitions)
-    put(f'paks/Win64/{level}_client_perm.rpak', wrap_rpak(permanent))
+    cubes, stream = cube_assets(level, cubemaps(lumps[PAKFILE])) if PAKFILE in lumps else ([], b'')
+    star = f'paks/Win64/{level}_client_perm.starpak'
+    put(f'paks/Win64/{level}_client_perm.rpak', wrap_rpak(permanent, 0, cubes, star))
+    if cubes:
+        put(star, stream)
     put(f'paks/Win64/{level}_client_temp.rpak', wrap_rpak(temporary))
     put(f'paks/Win64/{level}.rpak', map_rpak.read_bytes() if map_rpak else wrap_rpak([]))
     put(f'paks/Win64_server/{level}.rpak', server_rpak.read_bytes() if server_rpak else wrap_rpak([]))
@@ -238,7 +318,7 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
 }}
 ''')
     files = sorted(p.relative_to(mod).as_posix() for p in mod.rglob('*') if p.is_file())
-    return {'mod': str(mod), 'level': level, 'playlist': slug, 'client_lumps': len(permanent) + len(temporary) - len(partitions) - 1,
+    return {'mod': str(mod), 'level': level, 'playlist': slug, 'cubemaps': len(cubes), 'client_lumps': len(permanent) + len(temporary) - len(partitions) - 1,
             'files': files}
 
 

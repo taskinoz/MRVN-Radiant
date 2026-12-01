@@ -48,7 +48,7 @@ void ApexLegends::EmitMeshes(const entity_t &e) {
 
     Sys_FPrintf(SYS_VRB, "--- Emitting Meshes ---\n");
 
-    int meshIndex = 0;
+    int meshIndex = static_cast<int>(ApexLegends::Bsp::meshes.size());
     for (const Shared::Mesh_t &mesh : Shared::meshes) {
         ApexLegends::Mesh_t &m = ApexLegends::Bsp::meshes.emplace_back();
         m.flags = mesh.shaderInfo->surfaceFlags;

@@ -1322,6 +1322,14 @@ def apex_probe_placement_fixture(folder, command, reports, game):
         probes = list(struct.iter_unpack('<12h3hh4B4HI', payload(0x65)))
         references = list(struct.iter_unpack('<3fIhH', payload(0x68)))
         world_lights = payload(0x36)
+        parents = list(struct.iter_unpack('<7I', payload(0x04)))
+        tree_nodes = len(payload(0x67)) // 8
+        cubemap_count = len(payload(0x2a)) // 16
+    # Retail S3 and S30: brush, cubemap, 0, first reference, references, first node, nodes.
+    if parents != [(0, 0, 0, 0, len(references), 0, tree_nodes)]:
+        raise RuntimeError(f'Apex probe parent info {parents}')
+    if not cubemap_count or any(not 0 <= r[4] < cubemap_count for r in references):
+        raise RuntimeError('Apex probe references must each name a cubemap')
     # ALL-13: the sky-ambient light's normal was never written, so it carried
     # stack garbage (often a heap address) into the BSP.
     ambient_normals = [world_lights[k + 0x18:k + 0x24] for k in range(0, len(world_lights), 112)
@@ -1399,6 +1407,22 @@ def apex_bake_fixture(folder, command, reports, game):
     if density_sizes['default'] != density_sizes['explicit16'] or not density_sizes['coarse96'] < density_sizes['default']:
         raise RuntimeError(f'Apex lightmap density ignored or default changed: {density_sizes}')
     reports.append({'game': game, 'fixture': 'apex-lightmap-density', 'sizes': density_sizes, 'issues': []})
+
+    # Brush entities have charts of their own (they once reused world mesh 0's).
+    path = folder / 'apex-brush-lightmap.map'
+    path.write_text('{\n"classname" "worldspawn"\n' + box((-512, -512, -16), (512, 512, 0), 'bump') + '\n}\n' +
+                    '{\n"classname" "func_brush"\n' + box((0, 0, 32), (64, 64, 96), 'bump') + '\n}\n' +
+                    entity(classname='info_player_start', origin='0 0 8'))
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + ['-singlelightprobe', str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    data = path.with_suffix('.bsp').read_bytes()
+    lumps = inspect(path.with_suffix('.bsp'))['lumps']
+    models = [struct.unpack_from('<2I', data, lumps[0x0e]['offset'] + 64 * k + 24) for k in range(lumps[0x0e]['length'] // 64)]
+    origins = [struct.unpack_from('<2H', data, lumps[0x50]['offset'] + 28 * k + 16) for k in range(lumps[0x50]['length'] // 28)]
+    brush_meshes = range(models[1][0], sum(models[1]))
+    if not brush_meshes or any(origins[k] == (0xffff, 0xffff) or origins[k] in origins[:models[0][1]] for k in brush_meshes):
+        raise RuntimeError(f'Apex brush entity meshes have no lightmap charts: {models} {origins}')
+    reports.append({'game': game, 'fixture': 'apex-brush-lightmap', 'issues': []})
 
 
 def apex_shadow_environments_fixture(folder, command, reports, game):

@@ -376,6 +376,28 @@ std::function<int(const Vector3 &)> Titanfall2::EnvmapVolumeLookup(const std::ve
     Places default cubemaps when none were authored, assigns the nearest cubemap
     to every lit mesh, renders each cubemap from the bake and writes the pakfile
 */
+// CMA: the reciprocal of the ambient light at the cubemap, at most 1000. Exact to seven
+// digits on seven retail multiplayer maps and sp_crashsite: the luminance (Rec. 601) of the
+// nearest probe's average plus that of the sky ambient times the probe's sky vector length.
+static float AmbientReciprocal(V3 origin, const std::vector<Respawn::Bake::ProbeReference> &references,
+                               const std::vector<Respawn::Bake::Probe> &probes, V3 sky) {
+    const Respawn::Bake::Probe *nearest = nullptr;
+    double best = 1e300;
+    for (const Respawn::Bake::ProbeReference &ref : references) {
+        const V3 d = V3{ref.x, ref.y, ref.z} - origin;
+        if (const double length = Respawn::Bake::dot(d, d); length < best && ref.probe < probes.size()) {
+            best = length;
+            nearest = &probes[ref.probe];
+        }
+    }
+    if (!nearest) return 1.0f;
+    const auto luminance = [](double r, double g, double b) { return 0.299 * r + 0.587 * g + 0.114 * b; };
+    const auto &v = nearest->values;
+    const double skyLength = std::sqrt(double(v[12]) * v[12] + double(v[13]) * v[13] + double(v[14]) * v[14]) / 8192;
+    const double ambient = luminance(v[3], v[7], v[11]) / 8192 + luminance(sky.x, sky.y, sky.z) * skyLength;
+    return static_cast<float>(1.0 / std::max(ambient, 0.001));
+}
+
 static std::vector<std::size_t> PlaceCubemaps() {
     std::vector<V3> menuAnchors;
     for (const entity_t &e : entities)
@@ -463,8 +485,8 @@ void Titanfall2::EmitCubemaps(const Respawn::Bake::Occluders *occluders, const R
     for (std::size_t i = 0; i < pendingCubemaps.size(); ++i) {
         for (int face = 0; face < 6; ++face)
             rendered[i].push_back(MipChain(RenderFace(pendingCubemaps[i].origin, face, occluders, grid, sky, suns)));
-        // CMA meaning is unresolved; retail menu cubemaps store 5.0, gameplay ones 0.7-42.
-        cma.push_back(pendingCubemaps[i].menu ? 5.0f : 1.0f);
+        cma.push_back(AmbientReciprocal(pendingCubemaps[i].origin, Titanfall2::Bsp::lightprobeReferences,
+                                        Titanfall2::Bsp::lightprobes, sky));
     }
     const std::string name = "materials/maps/" + LevelName() + "/cubemaps.hdr.vtf";
     Titanfall2::Bsp::pakfile = StoredZip({{name, BuildVtf(rendered, cma)}});

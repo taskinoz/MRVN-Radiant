@@ -217,11 +217,11 @@ static_assert(sizeof(CubemapSample_t) == 16, "CubemapSample_t must be exactly 16
 struct LightProbeParentInfo_t {
     uint32_t brushIdx;           // +0x00 - Brush model index (0 for worldspawn)
     uint32_t cubemapIdx;         // +0x04 - Associated cubemap index
-    uint32_t lightProbeCount;    // +0x08 - Number of light probes for this model
+    uint32_t unused;             // +0x08 - 0 in retail (TF2 has the probe count here)
     uint32_t firstLightProbeRef; // +0x0C - First reference index
-    uint32_t lightProbeTreeHead; // +0x10 - Root of probe tree
-    uint32_t lightProbeTreeNodeCount; // +0x14 - Number of tree nodes
-    uint32_t lightProbeRefCount; // +0x18 - Number of references
+    uint32_t lightProbeRefCount; // +0x10 - Number of references
+    uint32_t lightProbeTreeHead; // +0x14 - First tree node
+    uint32_t lightProbeTreeNodeCount; // +0x18 - Number of tree nodes
 };
 #pragma pack(pop)
 static_assert(sizeof(LightProbeParentInfo_t) == 28, "LightProbeParentInfo_t must be exactly 28 bytes");
@@ -283,7 +283,7 @@ namespace ApexLegends {
     void        EmitShadowEnvironments();
     void        EmitShadowMeshes();
     void        EmitLightmaps();
-    void        SetupSurfaceLightmaps();
+    void        SetupSurfaceLightmaps(bool first = true, bool last = true);
     void        ComputeLightmapLighting();
     
     // Light probe system - generates ambient lighting data for the map

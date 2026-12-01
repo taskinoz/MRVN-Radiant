@@ -424,8 +424,11 @@ also work.
   see ALL-10.
 - [ ] **TF2-14 Switchable lights** `[research]`: entity I/O toggles or style
   strings, if any engine path exists. Feeds ALL-09.
-- [ ] **TF2-15 CMA value** `[wrong]`: the placeholder is 5.0 near menu anchors
+- [ ] **TF2-15 CMA value** `[unproven]`: the placeholder is 5.0 near menu anchors
   and 1.0 elsewhere. The in-game A/B contradicts a simple multiplier.
+  - Solved 1 December 2026 ([RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md), Cubemaps): it is
+    the reciprocal of the ambient light, exact to 7 digits on 8 retail maps. remap now
+    writes it. Still open: an in-game check in Northstar.
 - [x] **TF2-16 CRC value** `[wrong]`: always written as 0. Semantics unknown.
   - Closed 29 November 2026: keep 0
     (`.local/respawn/tf2-crc-20261129/vtf_crc.py`).
@@ -641,6 +644,8 @@ shadows and trigger touch also work.
       `func_brush` entities named `train_brush` are moved by script.
     - Moving a compiled `func_brush` with `SetOrigin` moves its collision with
       it (traces checked).
+  - 1 December 2026: brush entities get lightmap charts of their own, as retail ones do.
+    They had reused world mesh 0's and were flat white in R5Reloaded and Flowstate.
   - Still open: `prop_door` and `script_mover` setups.
 - [ ] **APEX-10 Collision breadth** `[unproven]`: broad authored geometry,
   projectile traces, moving props and every contents value.
@@ -653,6 +658,12 @@ shadows and trigger touch also work.
   against retail.
 - [ ] **APEX-13 Static-light RTL and probe references** `[missing]`: not
   reproduced from retail.
+  - 1 December 2026, probes: the parent record (0x04) is brush, 0, 0, first reference,
+    references, first node, nodes (ours was shifted), and each reference names a cubemap.
+    Static lights reach probes with the right average, their spot cone and one bounce.
+    In a room lit by static lights, crates that were black in R5Reloaded and Flowstate are
+    lit (`.local/respawn/flowstate-map/probe2.png`, `s3-new.png`). Probes still do not
+    reference static lights.
 - [x] **APEX-14 Light style** `[wrong]`: copied into the record without a
   retail check. Feeds ALL-09.
   - Done 27 November 2026: all 31,262 retail S0–S3 world lights have style 0.
@@ -678,7 +689,7 @@ shadows and trigger touch also work.
   - Done: the user judged the current reflections (HV-01 row C) good,
     27 November 2026. Remaining quality work is APEX-29.
 - [ ] **APEX-29 Cubemap content quality** `[wrong]`:
-  - CMA is 1.0 (meaning unknown, as TF2-15).
+  - CMA is written by the retail rule since 1 December 2026 (TF2-15).
   - There is no bounce light, and PBR lights are left out of the cubemaps.
   - Reflections are not compared with a retail map.
 - [x] **APEX-16 Character lighting** `[unproven]`: check the third-person probe
@@ -894,7 +905,8 @@ Goals:
   maps).
   - 1 December 2026: `build_flowstate_map.py` converts a v47 BSP; the Season 30 client
     renders it with lightmaps, sun shadows and normal maps
-    (`.local/respawn/flowstate-map/run-retail/view1.png`). Props, local lights and cubemaps untested.
+    (`.local/respawn/flowstate-map/run-retail/view1.png`), props, local lights, brush
+    entities and cubemaps. Water, several cells and large maps untested.
 - [ ] **FS-04 RPak v8 writer** `[partial]` (client BSP `wrap` paks are written; maps borrow
   materials from an installed retail pak, which cannot be shared): package map materials, models and
   client map data into the per-map RPaks (`map`, `client_perm`, `client_temp`,
@@ -908,7 +920,8 @@ Goals:
   - 1 December 2026: baked from the staging server BSP, ours and the shipped small
     navmesh cover 92% of each other's main area. On a fixture in R5Flowstate, queries are
     right and a prowler walks to the gap in a wall.
-- [ ] **FS-07 Rendered-client gate** `[missing]`: the 14-check fixture,
+- [ ] **FS-07 Rendered-client gate** `[partial]` (the 14-check fixture and 4 prop checks
+  pass on the server, 1 December 2026; the targeted-spot fixture and a session are open): the 14-check fixture,
   lighting and targeted-spot fixtures, and a gameplay session through the ARES
   Flowstate harness.
 - [ ] **FS-08 Lighting, collision and gameplay parity** `[missing]`: repeat the

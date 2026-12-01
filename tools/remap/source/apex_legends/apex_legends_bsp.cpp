@@ -294,6 +294,20 @@ void CompileR5BSPFile() {
     {
         int modelIndex = 0;
         int brushEntityCount = 0;
+
+        // Brush entities are lightmapped too. Page sizes must be final before any
+        // UV is written, so every model's charts are laid out first.
+        std::vector<entity_t *> models;
+        for (entity_t &entity : entities) {
+            if (entity.classname_is("worldspawn") || (!entity.brushes.empty() && !entity.classname_is("prop_static")
+             && !entity.classname_is("env_cubemap") && !entity.classname_is("func_occluder")))
+                models.push_back(&entity);
+        }
+        const bool separateLayout = !noLightmaps && models.size() > 1;
+        for (std::size_t i = 0; separateLayout && i < models.size(); i++) {
+            Shared::MakeMeshes(*models[i]);
+            ApexLegends::SetupSurfaceLightmaps(i == 0, i + 1 == models.size());
+        }
         for (entity_t &entity : entities) {
             const char *pszClassname = entity.classname();
 
@@ -303,7 +317,7 @@ void CompileR5BSPFile() {
                 Sys_Printf("\n  Model %d: worldspawn\n", modelIndex);
                 ApexLegends::BeginModel(entity);
                 Shared::MakeMeshes(entity);
-                if (!noLightmaps) {
+                if (!noLightmaps && !separateLayout) {
                     ApexLegends::SetupSurfaceLightmaps();
                 }
                 ApexLegends::EmitMeshes(entity);

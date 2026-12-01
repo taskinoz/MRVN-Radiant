@@ -315,7 +315,8 @@ struct LightmapRect_t {
     Per-surface lightmap data during building
 */
 struct SurfaceLightmap_t {
-    int meshIndex;              // Index into Shared::meshes
+    int meshIndex;              // Mesh of the BSP (worldspawn's first, then each brush entity's)
+    shaderInfo_t *shader = nullptr;
     LightmapRect_t rect;        // Allocated rectangle
     MinMax worldBounds;         // World-space bounds
     Plane3f plane;              // Surface plane
@@ -757,23 +758,30 @@ static void TrimLightmapPages() {
 /*
     SetupSurfaceLightmaps
     Allocate lightmap space for each lit surface and compute UV mappings
+
+    Takes Shared::meshes of one model. Models are passed in BSP order: the first call
+    starts over, the last one trims the pages, after which UVs can be computed.
 */
-void ApexLegends::SetupSurfaceLightmaps() {
-    LightmapBuild::surfaces.clear();
-    LightmapBuild::atlasUsed.clear();
-    LightmapBuild::vertexSurface.assign(Shared::meshes.size(), {});
-    LightmapBuild::vertexUnwrap.assign(Shared::meshes.size(), {});
-    ApexLegends::Bsp::lightmapPages.clear();
-    LightmapBuild::currentPage = 0;
-    LightmapBuild::pageCursorX = 0;
-    LightmapBuild::pageCursorY = 0;
-    LightmapBuild::pageRowHeight = 0;
+void ApexLegends::SetupSurfaceLightmaps(bool first, bool last) {
+    static int litSurfaces, reducedMeshes;
+    if (first) {
+        litSurfaces = reducedMeshes = 0;
+        LightmapBuild::surfaces.clear();
+        LightmapBuild::atlasUsed.clear();
+        LightmapBuild::vertexSurface.clear();
+        LightmapBuild::vertexUnwrap.clear();
+        ApexLegends::Bsp::lightmapPages.clear();
+        LightmapBuild::currentPage = 0;
+        LightmapBuild::pageCursorX = 0;
+        LightmapBuild::pageCursorY = 0;
+        LightmapBuild::pageRowHeight = 0;
+    }
+    const std::size_t firstMesh = LightmapBuild::vertexSurface.size();
+    LightmapBuild::vertexSurface.resize(firstMesh + Shared::meshes.size());
+    LightmapBuild::vertexUnwrap.resize(firstMesh + Shared::meshes.size());
 
-    int litSurfaces = 0;
-    int reducedMeshes = 0;
-
-    for (std::size_t meshIndex = 0; meshIndex < Shared::meshes.size(); meshIndex++) {
-        const Shared::Mesh_t &mesh = Shared::meshes[meshIndex];
+    for (std::size_t meshIndex = firstMesh; meshIndex < firstMesh + Shared::meshes.size(); meshIndex++) {
+        const Shared::Mesh_t &mesh = Shared::meshes[meshIndex - firstMesh];
         // Only process lit surfaces (LIT_BUMP vertex type)
         if (!CHECK_FLAG(mesh.shaderInfo->surfaceFlags, S_VERTEX_LIT_BUMP) || mesh.triangles.size() < 3) {
             continue;
@@ -832,6 +840,7 @@ void ApexLegends::SetupSurfaceLightmaps() {
 
             SurfaceLightmap_t surfLM;
             surfLM.meshIndex = static_cast<int>(meshIndex);
+            surfLM.shader = mesh.shaderInfo;
             surfLM.rect = rect;
             // worldBounds.mins is the projection origin used to map texels back
             // to world space, so it must lie on the chart's plane.
@@ -863,6 +872,7 @@ void ApexLegends::SetupSurfaceLightmaps() {
         }
     }
 
+    if (!last) return;
     TrimLightmapPages();
 
     if (litSurfaces > 0) {
@@ -891,7 +901,7 @@ static void InitRadiosityPatches() {
     RadiosityData::patches.clear();
     
     for (const SurfaceLightmap_t &surf : LightmapBuild::surfaces) {
-        const Shared::Mesh_t &mesh = Shared::meshes[surf.meshIndex];
+        struct { const shaderInfo_t *shaderInfo; } mesh{surf.shader};
         
         // Get surface reflectivity from texture colors for accurate color bleeding
         Vector3 reflectivity(0.5f, 0.5f, 0.5f);  // Default 50% neutral reflectance
@@ -2076,8 +2086,10 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
     EmitCubemapPakfile()
     Renders every lump 0x2A cubemap from the light occluders, the sun and the
     sky ambient, and stores materials/maps/<map>/cubemaps.hdr.vtf in the
-    PAKFILE in the retail S0-S3 layout (shared with Titanfall 2). CMA is 1.0
-    per cubemap; its meaning is not decoded.
+    PAKFILE in the retail S0-S3 layout (shared with Titanfall 2). CMA is the
+    reciprocal of the ambient light at the cubemap, at most 1000: luminance
+    (Rec. 709) of the nearest probe's average plus that of the sky ambient times
+    the probe's sky vector length. Exact on three retail S3 maps.
 */
 void ApexLegends::EmitCubemapPakfile() {
     using Respawn::Bake::V3;
@@ -2136,7 +2148,25 @@ void ApexLegends::EmitCubemapPakfile() {
         cubemapLights.push_back(environmentSuns[slot]);
         cubemapLights.back().insert(cubemapLights.back().end(), suns.begin(), suns.end());
     }
-    ApexLegends::Bsp::pakfile = Titanfall2::CubemapPakfile(level, origins, std::vector<float>(origins.size(), 1.0f),
+    const auto luminance = [](double r, double g, double b) { return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    std::vector<float> cma;
+    for (std::size_t i = 0; i < origins.size(); i++) {
+        const LightProbe_t *nearest = nullptr;
+        float best = FLT_MAX;
+        for (const LightProbeRef_t &ref : ApexLegends::Bsp::lightprobeReferences) {
+            const Vector3 d = ref.origin - Vector3(float(origins[i].x), float(origins[i].y), float(origins[i].z));
+            if (const float length = vector3_dot(d, d); length < best && ref.lightProbeIndex < ApexLegends::Bsp::lightprobes.size()) {
+                best = length;
+                nearest = &ApexLegends::Bsp::lightprobes[ref.lightProbeIndex];
+            }
+        }
+        if (!nearest) { cma.push_back(1.0f); continue; }
+        const V3 skyVector{nearest->skyVector[0] / 8192.0, nearest->skyVector[1] / 8192.0, nearest->skyVector[2] / 8192.0};
+        const double ambient = luminance(nearest->ambientSH[0][3], nearest->ambientSH[1][3], nearest->ambientSH[2][3]) / 8192
+                             + luminance(cubemapSkies[i].x, cubemapSkies[i].y, cubemapSkies[i].z) * Respawn::Bake::length(skyVector);
+        cma.push_back(static_cast<float>(1.0 / std::max(ambient, 0.001)));
+    }
+    ApexLegends::Bsp::pakfile = Titanfall2::CubemapPakfile(level, origins, cma,
                                                            g_occluders.get(), nullptr, cubemapSkies, cubemapLights);
     Sys_Printf("  %zu cubemaps rendered into the PAKFILE (%zu bytes)\n", origins.size(), ApexLegends::Bsp::pakfile.size());
 }
@@ -2373,7 +2403,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
             // Average texture colour, linearised; 0.2 when the material has no
             // editor image (Apex materials usually do not).
             Respawn::Bake::V3 albedo{0.2, 0.2, 0.2};
-            const shaderInfo_t *shader = Shared::meshes[surf.meshIndex].shaderInfo;
+            const shaderInfo_t *shader = surf.shader;
             if (shader->shaderImage && !strEqual(shader->shaderImage->name.c_str(), DEFAULT_IMAGE)) {
                 const Color4f &average = shader->averageColor;
                 const float range = std::max({average[0], average[1], average[2]}) > 1.0f ? 255.0f : 1.0f;
@@ -3688,6 +3718,24 @@ static void GenerateProbePositionsVoronoi(const MinMax &worldBounds,
     Visibility is averaged over a character-sized set of points around the
     probe, since a probe lights a whole character.
 */
+// Every retail S3 probe reference names a cubemap: here the nearest one it can see,
+// else the nearest (-1 without cubemaps).
+static int16_t NearestCubemap(const Vector3 &probePos) {
+    int16_t nearest = -1, seen = -1;
+    float nearestDist = FLT_MAX, seenDist = FLT_MAX;
+    for (std::size_t i = 0; i < ApexLegends::Bsp::cubemaps.size(); i++) {
+        const CubemapSample_t &cube = ApexLegends::Bsp::cubemaps[i];
+        const Vector3 delta = Vector3(float(cube.origin[0]), float(cube.origin[1]), float(cube.origin[2])) - probePos;
+        const float dist = vector3_length(delta);
+        if (dist < nearestDist) { nearestDist = dist; nearest = static_cast<int16_t>(i); }
+        if (dist < seenDist && (dist < 1.0f || !TraceRayAgainstMeshes(probePos, delta * (1.0f / dist), dist))) {
+            seenDist = dist;
+            seen = static_cast<int16_t>(i);
+        }
+    }
+    return seen >= 0 ? seen : nearest;
+}
+
 static const Vector3 kProbeJitter[8] = {
     Vector3(12, 0, 20), Vector3(-12, 0, 20), Vector3(0, 12, 20), Vector3(0, -12, 20),
     Vector3(12, 0, -20), Vector3(-12, 0, -20), Vector3(0, 12, -20), Vector3(0, -12, -20)};
@@ -4150,7 +4198,7 @@ void ApexLegends::EmitSingleLightProbe() {
     LightProbeRef_t ref;
     ref.origin = center;
     ref.lightProbeIndex = 0;
-    ref.cubemapID = -1;
+    ref.cubemapID = NearestCubemap(center);
     ref.padding = 0;
     ApexLegends::Bsp::lightprobeReferences.push_back(ref);
     
@@ -4164,7 +4212,7 @@ void ApexLegends::EmitSingleLightProbe() {
     LightProbeParentInfo_t info;
     info.brushIdx = 0;
     info.cubemapIdx = 0;
-    info.lightProbeCount = 1;
+    info.unused = 0;
     info.firstLightProbeRef = 0;
     info.lightProbeTreeHead = 0;
     info.lightProbeTreeNodeCount = 1;
@@ -4433,7 +4481,8 @@ void ApexLegends::EmitLightProbes() {
                 
                 // Distance attenuation (VRAD formula)
                 float evalDist = std::max(dist, 1.0f);
-                info.falloff = ApexLegends::LocalLightFalloff(light, evalDist);
+                info.falloff = ApexLegends::LocalLightFalloff(light, evalDist)
+                             * ApexLegends::LocalLightSpot(light, dirToLight * -1.0f);
                 info.lightColor = light.intensity;
                 lightRayInfos.push_back(info);
             }
@@ -4463,13 +4512,49 @@ void ApexLegends::EmitLightProbes() {
             size_t probeIdx = lightRayProbeIdx[r];
             const ProbeLightRayInfo &info = lightRayInfos[r];
             
+            // The L1 projection of a light from one direction: average 1/4, gradient 1/2
+            // (ConvertCubeToSphericalHarmonics takes the faces' mean and half differences).
             for (int i = 0; i < 6; i++) {
-                float weight = vector3_dot(info.dirToLight, g_BoxDirections[i]);
-                if (weight > 0) {
-                    probeLightContribs[probeIdx][i] = probeLightContribs[probeIdx][i] + 
-                        info.lightColor * (weight * info.falloff);
-                }
+                const float weight = 0.25f + 0.5f * vector3_dot(info.dirToLight, g_BoxDirections[i]);
+                probeLightContribs[probeIdx][i] = probeLightContribs[probeIdx][i] + info.lightColor * (weight * info.falloff);
             }
+        }
+
+        // One bounce: what the static lights reach where the probe's rays land, albedo 0.5.
+        if (g_occluders) {
+            float boxWeights[6] = {};
+            for (int j = 0; j < 6; j++)
+                for (int d = 0; d < NUM_SPHERE_NORMALS; d++)
+                    boxWeights[j] += std::max(static_cast<float>(vector3_dot(g_SphereNormals[d], g_BoxDirections[j])), 0.0f);
+            Respawn::Bake::detail::parallelFor(numProbes, 0, [&](std::size_t p) {
+                for (int d = 0; d < NUM_SPHERE_NORMALS; d++) {
+                    const size_t ray = p * NUM_SPHERE_NORMALS + d;
+                    if (!dirHits[ray]) continue;
+                    double fraction = 0;
+                    Respawn::Bake::V3 hitNormal{};
+                    const Vector3 from = dirRayOrigins[ray], end = from + dirRayDirs[ray] * LIGHT_PROBE_TRACE_DIST;
+                    if (!g_occluders->firstHit(ToV3(from), ToV3(end), fraction, hitNormal)) continue;
+                    const Vector3 normal(float(hitNormal.x), float(hitNormal.y), float(hitNormal.z));
+                    const Vector3 hit = from + (end - from) * float(fraction) + normal * 1.0f;
+                    Vector3 radiance(0, 0, 0);
+                    for (size_t li : pointLightIndices) {
+                        const WorldLight_t &light = ApexLegends::Bsp::worldLights[li];
+                        const Vector3 delta = light.origin - hit;
+                        const float dist = vector3_length(delta);
+                        if (dist < 1.0f) continue;
+                        const Vector3 l = delta * (1.0f / dist);
+                        const float scale = 0.5f * vector3_dot(normal, l) * ApexLegends::LocalLightFalloff(light, dist)
+                                          * ApexLegends::LocalLightSpot(light, l * -1.0f);
+                        const float strength = std::max({light.intensity[0], light.intensity[1], light.intensity[2]});
+                        if (scale * strength < 1e-3f || TraceRayAgainstMeshes(hit, l, dist - 2.0f)) continue;
+                        radiance = radiance + light.intensity * scale;
+                    }
+                    for (int j = 0; j < 6; j++) {
+                        const float weight = vector3_dot(g_SphereNormals[d], g_BoxDirections[j]);
+                        if (weight > 0) probeLightContribs[p][j] = probeLightContribs[p][j] + radiance * (weight / boxWeights[j]);
+                    }
+                }
+            });
         }
         
         {
@@ -4626,7 +4711,7 @@ void ApexLegends::EmitLightProbes() {
         LightProbeRef_t ref;
         ref.origin = candidate.pos;
         ref.lightProbeIndex = static_cast<uint32_t>(ApexLegends::Bsp::lightprobes.size() - 1);
-        ref.cubemapID = -1;
+        ref.cubemapID = NearestCubemap(candidate.pos);
         ref.padding = 0;
         ApexLegends::Bsp::lightprobeReferences.push_back(ref);
     }
@@ -4640,7 +4725,7 @@ void ApexLegends::EmitLightProbes() {
     LightProbeParentInfo_t info;
     info.brushIdx = 0;
     info.cubemapIdx = 0;
-    info.lightProbeCount = static_cast<uint32_t>(ApexLegends::Bsp::lightprobes.size());
+    info.unused = 0;
     info.firstLightProbeRef = 0;
     info.lightProbeTreeHead = 0;
     info.lightProbeTreeNodeCount = static_cast<uint32_t>(ApexLegends::Bsp::lightprobeTree.size());

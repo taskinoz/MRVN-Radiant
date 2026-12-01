@@ -40,8 +40,10 @@ isolated copy (`.local/respawn/flowstate-map`: `fixture.py`, `checks.py`).
 | Lightmaps, sun shadows, textures, normal maps, sun highlight | visible in screenshots |
 | Server pak with no assets | accepted |
 
-Not tested: static props, realtime and static local lights, cubemaps, brush entities,
-water, several cells, large maps, other players.
+| The Apex 14-check fixture plus 4 static prop checks (`gate.py`) | 18 of 18, at the tolerance of `apex_native_regression.py` |
+| Static props, static and realtime local lights, `func_brush`, cubemap reflections, probe lighting | visible in screenshots (`probe2.png`, `cubes.png`, `final.png`) |
+
+Not tested: trigger touch, water, several cells, large maps, other players.
 
 ## Where a map lives
 
@@ -81,6 +83,28 @@ Same lump numbers, all lump versions 0.
 | `0x39` | empty | 143 bytes named in the header, with no file |
 
 Mesh flags 0x800, 0x2000 and 0x2000000 also appear; their meaning is unknown.
+
+## Cubemaps
+
+Each is a `cube` asset (version 2, no CPU data) streamed from a starpak, with GUID
+`cubemap/maps/<map>/cubemap_<n>.rpak` (49 of 49 in DevBox).
+
+| Header offset | Field |
+| --- | --- |
+| 16, 18 | 256, 256 |
+| 20 | index |
+| 24 | stored size, a multiple of 4096 |
+| 28, 32 | 524,448 bytes unpacked; compression 3 (Oodle) |
+| 36 | mean luminance (correlation 0.9994 over DevBox's 49) |
+
+The data is BC6H, mips largest first and six D3D faces in each: the VTF's blocks in another
+order. Uncompressed Oodle blocks (`cc 06`, then `4c 06` every 256 KB) are accepted.
+Lump `0x2b` holds the CMA of Season 3's VTF (the writer copies it).
+
+**CMA** is the reciprocal of the ambient light at the cubemap, at most 1000:
+`1 / (lum(nearest probe's average) + lum(sky ambient) * |probe's sky vector|)`. Exact to
+7 digits on three Season 3 maps (Rec. 709 weights) and eight Titanfall 2 maps (Rec. 601),
+`.local/respawn/rsx/cma3.py` and `cma_tf2.py`. remap writes it for both.
 
 DevBox has no `rmap`, `0x19`-`0x1b`, `0x61` or `0x39` and lightmap flags 1, so a map does
 not need them. Its `0x2b` holds one float per cubemap.

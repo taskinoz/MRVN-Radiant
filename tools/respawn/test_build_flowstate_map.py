@@ -1,7 +1,9 @@
 """R5Flowstate map packaging tests on a synthetic BSP."""
+import io
 import struct
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import build_flowstate_map as fs
@@ -66,6 +68,44 @@ class FlowstateMapTests(unittest.TestCase):
         for bad in ({0x77: b'x'}, {0x65: b'x'}, {0x69: b'x'}):
             with self.assertRaises(FormatError):
                 fs.client_lumps(bad)
+
+    def test_cubemaps_become_cube_assets(self):
+        def block(value):  # mode 11, both endpoints the same 10-bit value
+            word = 3
+            for k in range(6):
+                word |= value << 5 + 10 * k
+            return word.to_bytes(16, 'little')
+        frames = 2
+        head = bytearray(116)
+        head += struct.pack('<I2f', 8, 2.5, 1000)
+        struct.pack_into('<4s3I2HIH', head, 0, b'VTF\0', 7, 5, 104, 256, 256, 0, frames)
+        head[56] = 9
+        struct.pack_into('<I', head, 68, 2)
+        struct.pack_into('<4sI4sI', head, 80, b'0\0\0\0', 128, b'CMA\0', 116)
+        body = b''
+        for mip in range(8, -1, -1):
+            for frame in range(frames):
+                body += block(100 * (frame + 1)) * (6 * (max(256 >> mip, 4) // 4) ** 2)
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, 'w') as z:
+            z.writestr('materials/maps/x/cubemaps.hdr.vtf', bytes(head) + body)
+        cubes = fs.cubemaps(archive.getvalue())
+        self.assertEqual([len(d) for d, _, _ in cubes], [524448, 524448])
+        self.assertEqual(cubes[1][0][:16], block(200))
+        want = struct.unpack('<e', struct.pack('<H', ((100 << 16) + 0x8000 >> 10) * 31 >> 6))[0]
+        self.assertAlmostEqual(cubes[0][1], want, places=4)
+        assets, star = fs.cube_assets('mp_x', cubes)
+        guid, header, at = assets[1]
+        self.assertEqual(guid, fs.string_to_guid('cubemap/maps/mp_x/cubemap_1.rpak'))
+        self.assertEqual(struct.unpack_from('<16x2H4I', header), (256, 256, 1, 528384, 524448, 3))
+        self.assertEqual((len(header), at), (40, 4096 + 528384))
+        stored = star[at:at + 524448 + 6]
+        self.assertEqual(stored[:2] + stored[0x40002:0x40004], b'\xcc\x06\x4c\x06')
+        self.assertEqual(struct.unpack_from('<Q', star, len(star) - 8)[0], 2)
+        pak = fs.wrap_rpak([('maps/a.bsp', b'x')], 0, assets, 'paks/Win64/mp_x.starpak')
+        self.assertIn(b'paks\\Win64\\mp_x.starpak\0', pak[128:160])
+        lumps, _ = fs.client_lumps({0x28: archive.getvalue(), 0x2a: bytes(32)})
+        self.assertEqual(struct.unpack('<2f', lumps[0x2b]), (2.5, 1000))
 
     def test_client_header(self):
         header = fs.client_header({0: 5, 2: 8})

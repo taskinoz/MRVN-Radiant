@@ -165,7 +165,17 @@ feedback, diffuse, and two that matter only with screen-space reflections. `dxc 
 any retail pixel shader in `common.rpak` shows every constant buffer by name. Cube samples use
 `s1`, textures `s2`.
 
-Not written yet: streamed mips, emissive maps on lit materials, vertex colour blends, sun
+**Streamed mips:** the map's mips of 16 KB and more go to `<level>.starpak`, as retail does, and
+the game loads the ones it needs (checked with a different colour per mip, `stream.png`). The
+`txtr` record counts permanent mips at 24 and streamed ones at 25, has 1 at 27, the texture type
+at 29 (4 albedo, 12 normal, 17 gloss, 13 spec, 25 AO, 26 cavity), two compression bits per mip at
+30 (0 raw, 3 Oodle), pages - 1 per mip from 32, and a rank byte per mip from 48. Size at 20 is
+then the streamed total. **Streamed mips are stored largest first** (RSX reads them the other way
+round), permanent ones smallest first. Retail puts the top two in an optional starpak; one starpak
+works. Pixel shaders ask for mips through their streaming target, every fourth pixel: material id
+in the high half, the smaller squared UV derivative times 4096 in the low half.
+
+Not written yet: emissive maps on lit materials, vertex colour blends, sun
 shadows on glass.
 
 ## Models

@@ -15,7 +15,7 @@ GUID is string_to_guid('material/<MATERIAL>_rgdp.rpak'); MATERIAL has a "model":
 """
 import struct
 
-from build_flowstate_map import starpak, string_to_guid
+from build_flowstate_map import string_to_guid
 from inspect_bsp import FormatError
 
 HEADER = 244
@@ -310,28 +310,17 @@ def convert(rmdl, vg, name):
     return bytes(w.data), group, [textures + 8 * i for i in range(len(model.materials))], model
 
 
-def add_model(pak, name, rmdl, vg, stream_offset):
-    """Add a converted model to a flowstate_materials Pak; returns its vertex data for the starpak."""
+def add_model(pak, name, rmdl, vg):
+    """Add a converted model to a flowstate_materials Pak."""
     from flowstate_materials import CPU, HEAD
     data, group, textures, model = convert(rmdl, vg, name)
     body = pak.page(CPU, data, 64)
     strings = pak.page(CPU, name.encode('ascii') + b'\0')
-    stream = pak.page(CPU, group + bytes(-len(group) % 4096))
+    group += bytes(-len(group) % 4096)
+    stream = pak.page(CPU, group)
     cpu = pak.page(CPU, struct.pack('<QiI', 0, 0, len(data)))
-    size = len(group) + -len(group) % 4096
-    head = pak.page(HEAD, struct.pack('<2I2I8x2I8x2I6f24x', body, 0, strings, 0, stream, 0, 0, size, *model.hull))
-    pak.asset(b'mdl_', 20, string_to_guid(name), head, cpu, [(head, 0), (head, 8), (head, 24)], [(body, at) for at in textures], stream_offset)
-    return group
-
-
-def model_stream(files):
-    """(starpak bytes, {name: offset}) of the vertex data of {name: (rmdl, vg)}."""
-    items = []
-    for name, (rmdl, vg) in sorted(files.items()):
-        _, group, _, _ = convert(rmdl, vg, name)
-        items.append(group + bytes(-len(group) % 4096))
-    data, offsets = starpak(items)
-    return data, dict(zip(sorted(files), offsets))
+    head = pak.page(HEAD, struct.pack('<2I2I8x2I8x2I6f24x', body, 0, strings, 0, stream, 0, 0, len(group), *model.hull))
+    pak.asset(b'mdl_', 20, string_to_guid(name), head, cpu, [(head, 0), (head, 8), (head, 24)], [(body, at) for at in textures], pak.stream(group))
 
 
 def read_files(manifest, root):

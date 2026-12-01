@@ -19,6 +19,7 @@ cbuffer CBufUberStatic : register(b0)
 cbuffer CBufUberDynamic : register(b1)
 {
     float c_desaturate : packoffset(c0.w);
+    uint c_materialID : packoffset(c1.x);
 };
 
 cbuffer CBufCommonPerCamera : register(b3)
@@ -161,7 +162,10 @@ Output ps_main(Input i)
     const float coc = CircleOfConfusion(i.clip.z);
     o.motion = float4(motion * covers, 0, covers);
     o.depthOfField = float4(coc * alpha, -alpha, 0, alpha);
-    o.streaming = 0;
+    // Which mip this texture wants, read back by the engine from every fourth pixel.
+    const float2 dx = ddx_coarse(i.uv) * 4096, dy = ddy_coarse(i.uv) * 4096;
+    const uint2 pixel = (uint2)i.clip.xy;
+    o.streaming = pixel.x & pixel.y & 1 ? c_materialID << 16 | min((uint)min(dot(dx, dx), dot(dy, dy)), 16384) : 0;
     o.diffuse = float4(0, 0, 0, alpha);
     o.normal = c_ssrtEnable ? float4(0, 1, 0, 0) : 1;
     o.surface = c_ssrtEnable ? 0 : 1;

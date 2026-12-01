@@ -54,7 +54,7 @@ class FlowstateMaterials(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             for name, data in (files or {'a.dds': dds(), 'n.dds': dds(b'ATI2', block=16)}).items():
                 (Path(folder) / name).write_bytes(data)
-            return fm.build_pak(manifest, Path(folder), 'mp_test')
+            return fm.build_pak(manifest, Path(folder), 'mp_test')[0]
 
     def test_pak_is_consistent(self):
         pak = Reader(self.build({'world/x/brick': {'albedo': 'a.dds', 'normal': 'n.dds', 'surface': 'concrete'}, 'world/x/wall': {'albedo': 'a.dds'}}))
@@ -96,6 +96,23 @@ class FlowstateMaterials(unittest.TestCase):
         size, mips = struct.unpack_from('<IB', pak.at(row[2], 0, 56), 20)
         self.assertEqual((kind, width, height, size, mips), (1, 8, 8, 32 + 3 * 16, 4))  # sRGB, mips padded to 16 bytes
         self.assertEqual(pak.at(row[4], 0, 8) + pak.at(row[4], 48, 8), b'\4' * 8 + b'\1' * 8)  # smallest first
+
+    def test_streamed_mips(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'a.dds').write_bytes(dds(size=1024, mips=11))
+            data, star = fm.build_pak({'world/x': {'albedo': 'a.dds'}}, Path(folder), 'mp_test', star='paks/Win64/mp_test.starpak')
+        streams, = struct.unpack_from('<H', data, 72)
+        self.assertEqual(data[128:128 + streams].rstrip(bytes(1)), rb'paks\Win64\mp_test.starpak')
+        pak = Reader(data[:128] + data[128 + streams:])
+        row = next(r for r in pak.rows if r[16] == b'txtr')
+        head = pak.at(row[2], 0, 56)
+        size, permanent, streamed, optional, flag, _, kind, packed = struct.unpack_from('<I6BH', head, 20)
+        self.assertEqual((size, permanent, streamed, optional, flag, kind, packed), (524288 + 131072 + 32768, 8, 3, 0, 1, 4, 0))
+        self.assertEqual(struct.unpack_from('<7H', head, 32), (127, 31, 7, 0, 0, 0, 0))
+        self.assertEqual(row[6], 4096)  # largest streamed mip first
+        self.assertEqual((star[4096], star[4096 + 524287], star[4096 + 524288], star[4096 + 524288 + 131072]), (1, 1, 2, 3))
+        self.assertEqual(len(star), 4096 + size + 16 + 8)
+        self.assertEqual(fm.streamed_mips([bytes(8192)]), 0)
 
     def test_shader_matches_the_pixel_shader(self):
         code = (fm.SHADERS / 'world_vs.dxil').read_bytes()

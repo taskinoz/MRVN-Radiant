@@ -248,12 +248,9 @@ def material_pak(manifest_path, level, lumps):
     missing = sorted(n for n in names if n not in manifest)
     if missing:  # the client crashes on a material it cannot find
         raise FormatError(f'{manifest_path.name} has no entry for {", ".join(missing)}')
-    if not models:
-        return flowstate_materials.build_pak(manifest, manifest_path.parent, level), b''
     import flowstate_props
     files = flowstate_props.read_files(models, manifest_path.parent)
-    stream, _ = flowstate_props.model_stream(files)
-    return flowstate_materials.build_pak(manifest, manifest_path.parent, level, files, f'paks/Win64/{level}.starpak'), stream
+    return flowstate_materials.build_pak(manifest, manifest_path.parent, level, files, f'paks/Win64/{level}.starpak')
 
 
 def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak=None, title=None, playlist='survival_dev', materials=None, loadscreen=None):

@@ -31,7 +31,7 @@ import json
 import struct
 from pathlib import Path
 
-from build_flowstate_map import MASK, string_to_guid
+from build_flowstate_map import MASK, starpak, string_to_guid
 from inspect_bsp import FormatError
 
 SHADERS = Path(__file__).resolve().parent / 'flowstate'
@@ -65,6 +65,8 @@ INPUT_LAYOUT = b''.join(struct.pack('<BB', len(n), i) + n for n, i in ((b'POSITI
 DXGI = {71: (0, 8), 72: (1, 8), 77: (4, 16), 78: (5, 16), 80: (6, 8), 81: (7, 8), 83: (8, 16), 84: (9, 16), 98: (12, 16), 99: (13, 16)}
 FOURCC = {b'DXT1': 71, b'DXT5': 77, b'ATI1': 80, b'BC4U': 80, b'ATI2': 83, b'BC5U': 83}
 SRGB = {'albedo', 'spec'}
+TEXTURE_TYPES = {'albedo': 4, 'normal': 12, 'gloss': 17, 'spec': 13, 'ao': 25, 'cavity': 26}
+STREAM_MIN, STREAM_PAGE, STREAM_MIPS = 16384, 4096, 7  # mips of at least this size are streamed
 HEAD, CPU, STREAM = 0, 1, 2  # slabs: records, what the CPU keeps, what is uploaded to the GPU
 SLABS = ((0, 16), (1, 64), (3, 16))
 
@@ -75,7 +77,7 @@ class Pak:
     def __init__(self, slabs=SLABS):
         self.slabs = slabs
         self.pages, self.pointers, self.assets, self.index = [], [], [], {}
-        self.star = ''  # game path of the starpak
+        self.star, self.streams = '', []  # game path of the starpak and what is in it
 
     def page(self, slab, data, align=16):
         self.pages.append((slab, align, bytes(data)))
@@ -88,6 +90,12 @@ class Pak:
         self.pointers += pointers
         self.index[guid] = len(self.assets)
         self.assets.append((kind, version, guid, header, cpu, list(uses), len(self.pages), stream))
+
+    def stream(self, data):
+        """Offset in the starpak that data will have."""
+        at = STREAM_PAGE + sum(len(item) + -len(item) % STREAM_PAGE for item in self.streams)
+        self.streams.append(bytes(data))
+        return at
 
     def guid_at(self, place):
         return struct.unpack_from('<Q', self.pages[place[0]][2], place[1])[0]
@@ -158,11 +166,26 @@ def read_dds(data, srgb):
     return kind, width, height, out
 
 
-def add_texture(pak, guid, data, srgb):
+def streamed_mips(mips):
+    """How many of the largest mips are streamed, as retail does: all big ones that fill whole pages."""
+    count = 0
+    while count < min(len(mips) - 1, STREAM_MIPS) and len(mips[count]) >= STREAM_MIN and len(mips[count]) % STREAM_PAGE == 0:
+        count += 1
+    return count
+
+
+def add_texture(pak, guid, data, srgb, slot='albedo'):
     kind, width, height, mips = read_dds(data, srgb)
+    count = streamed_mips(mips) if pak.star else 0
+    top, mips = mips[:count], mips[count:]
     body = b''.join(m + bytes(-len(m) % 16) for m in reversed(mips))
-    header = struct.pack('<8x3HH4BI2B30x', kind, width, height, 0, 1, 0, 0, 0, len(body), len(mips), 0)
-    pak.asset(b'txtr', 10, guid, pak.page(HEAD, header), pak.page(STREAM, body))
+    # Streamed mips are stored largest first, the others smallest first. Uncompressed ones still
+    # give their size in pages; the bytes from 48 rank them.
+    pages = [len(m) // STREAM_PAGE - 1 for m in top] + [0] * (7 - count)
+    header = struct.pack('<8x3HH4BI6BH7H2x8B', kind, width, height, 0, 1, 0, 0, 0, sum(map(len, top)) or len(body), len(mips), count, 0, bool(count), 0,
+                         TEXTURE_TYPES[slot], 0, *pages, *([0x30] * count + [0] * (8 - count)))
+    at = pak.stream(b''.join(top)) if count else MASK
+    pak.asset(b'txtr', 10, guid, pak.page(HEAD, header), pak.page(STREAM, body), stream=at)
     return width, height
 
 
@@ -250,12 +273,13 @@ def check_manifest(manifest):
 
 
 def build_pak(manifest, root, namespace, models=None, star=''):
-    """manifest: {material: {slot: DDS path}}; namespace makes our shader GUIDs unique.
+    """(pak, starpak) of manifest: {material: {slot: DDS path}}; namespace makes our shader GUIDs unique.
 
-    models: {name: (RMDL, VG)}, streamed from the starpak at path star."""
+    models: {name: (RMDL, VG)}. star is the game path of the starpak; without it nothing is streamed."""
     check_manifest(manifest)
     own = lambda what: string_to_guid(f'{namespace}/{what}.rpak')  # noqa: E731
     pak, textures = Pak(), {}
+    pak.star = star
     vertex = own('shader/world_vs')
     add_vertex_shader(pak, vertex, (SHADERS / 'world_vs.dxil').read_bytes())
 
@@ -296,10 +320,10 @@ def build_pak(manifest, root, namespace, models=None, star=''):
                 guids.append(default)
                 continue
             path = (root / entry[slot]).resolve()
-            key = (path, slot in SRGB)
+            key = (path, slot)
             if key not in textures:
                 guid = own(f'texture/{len(textures)}')
-                textures[key] = guid, add_texture(pak, guid, path.read_bytes(), key[1])
+                textures[key] = guid, add_texture(pak, guid, path.read_bytes(), slot in SRGB, slot)
             guids.append(textures[key][0])
             size = size or textures[key][1]
         surface = entry.get('surface', 'default')
@@ -338,21 +362,26 @@ def build_pak(manifest, root, namespace, models=None, star=''):
         add_material(pak, guid, name, surface, guids, size, *pipeline(labels[0], pixels[0], 0x17, raster), colour, flags, depth, constants)
     if models:
         import flowstate_props
-        pak.star = star
-        _, offsets = flowstate_props.model_stream(models)
+        if not star:
+            raise FormatError('models need a starpak')
         for name, files in sorted(models.items()):
-            flowstate_props.add_model(pak, name, *files, offsets[name])
-    return pak.build()
+            flowstate_props.add_model(pak, name, *files)
+    if not pak.streams:
+        pak.star = ''
+    return pak.build(), starpak(pak.streams)[0] if pak.streams else b''
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--manifest', type=Path, required=True)
     p.add_argument('--namespace', default='mrvn', help='unique to the map; part of the GUIDs of its textures')
+    p.add_argument('--starpak', default='', help='game path of the starpak, paks/Win64/<level>.starpak; it is written beside the output. Without it every mip stays in memory')
     p.add_argument('--output', type=Path, required=True)
     args = p.parse_args(argv)
-    data = build_pak(json.loads(args.manifest.read_text(encoding='utf-8')), args.manifest.parent, args.namespace)
+    data, stream = build_pak(json.loads(args.manifest.read_text(encoding='utf-8')), args.manifest.parent, args.namespace, star=args.starpak)
     args.output.write_bytes(data)
+    if stream:
+        (args.output.parent / Path(args.starpak).name).write_bytes(stream)
     print(f'{args.output}: {len(data)} bytes')
     return 0
 

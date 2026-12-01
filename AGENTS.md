@@ -26,7 +26,11 @@ If it prints `1`, choose by what the command contains:
 | Short script, no backslashes | a heredoc is fine |
 | Commit message | `git commit -F FILE`, or a heredoc without backslashes |
 
-This overrides any general advice to use heredocs for multi-line text. After a failure,
-change the method; do not retry with more escaping. A script that replaces text must check
-that each old string occurs exactly once and that the write finished before anything runs on
-the result: chain with `&&`, not `;`, so a failed edit never leads to testing old code.
+This overrides any general advice to use heredocs for multi-line text. On the maintainer's
+machine a Claude Code hook (`~/.claude/hooks/check_bash_command.py`) denies both cases
+before they run; follow its message instead of rephrasing the command.
+
+After a failure, change the method; do not retry with more escaping. A script that replaces
+text must check that each old string occurs exactly once and that the write finished before
+anything runs on the result: chain with `&&`, not `;`, so a failed edit never leads to
+testing old code.

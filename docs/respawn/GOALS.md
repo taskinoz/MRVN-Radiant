@@ -47,10 +47,19 @@ because a retail-complete map needs AI and titan navigation.
   the docs are uncommitted on `main`.
   - Done 27 November 2026: committed. The Quake-port and TF1→TF2 asset tools
     the first audit called untracked are already tracked.
-- [ ] **ALL-02 One compiler build, all runtimes** `[unproven]`: no single
-  compiler hash has passed native runs in all four runtimes. The newest native
-  evidence is spread over `b0a80649…`, `73e7e0fa…`, `fff36c8f…` and `4d8f394d…`.
-  Done when one hash passes the native fixture set for every target.
+- [ ] **ALL-02 One compiler build, all runtimes** `[partial]`: one hash must
+  pass the native fixture set for every target.
+  - 2 December 2026: compiler `ff8b52b4ce54bd89bb5063e455a8b0fe81976e5737e4f01db18a6173bf50c476`
+    passed 78 compiler regression reports (37 v29, 31 v37, 10 v47) with zero
+    issues. Fresh targeted-spot BSPs passed native floor/hull checks in R1Delta,
+    TFO, Northstar and Apex S3; Flowstate rendered three views of the same v47
+    build converted for its client. This establishes a shared baseline, not a
+    replay of every feature fixture. TFO retains the documented local Sentry
+    patch and uses window captures. Evidence: `.local/respawn/four-gates-20261201/`
+    (`compiler-pin.json`, `compiler-regression/results.json`, native reports).
+    Apex S3 also loaded in the rendered client and produced three engine captures
+    (`apex-rendered/report.json`); these are visibility evidence, not measured
+    spot-cone or shadow parity.
 - [x] **ALL-03 Regression for the realtime slot margin** `[missing]`: a
   tracked fixture that fails if realtime light slots lose the ±1 texel margin.
   The margin fixes stepped spot edges in TF1, TFO and Apex.
@@ -58,9 +67,17 @@ because a retail-complete map needs AI and titan navigation.
     30-unit disc and checks the texels one and two steps outside the cone.
     Building with centre-only scoring fails it. The Apex writer's own copy of
     the slot code (`apex_legends_lightmaps.cpp`) is not covered by this test.
-- [ ] **ALL-04 Image comparison harness** `[missing]`: every lighting gate needs
-  matched-camera, exposure-matched captures against a retail control. Existing
-  checks are luminance centroids and load/trace events only.
+- [ ] **ALL-04 Image comparison harness** `[partial]`: every lighting gate needs
+  matched-camera, exposure-matched captures against a retail control.
+  - 2 December 2026: `compare_lighting.py` validates capture hashes, matched
+    camera/render metadata and fixed exposure; reports sRGB and linear-light
+    errors and writes a difference image. A native Northstar retail Coliseum
+    repeat control passed: sRGB MAE 0.00186036 against a chosen 0.02 limit,
+    with exposure override/min/max read back as 1 before and after capture.
+    This measures repeatability only. The preserved-retail candidate timed out
+    reaching client-ready after 150 seconds; authored-bake parity remains open.
+    Evidence: `.local/respawn/four-gates-20261201/retail-repeat-measurement.json`
+    and `lighting-capture-report.json`.
 - [ ] **ALL-05 Editor-to-game workflow** `[missing]`: one editor action per
   target profile that compiles, bakes, packages and stages the map, with clear
   errors and a reproducible manifest. Today this is a chain of scripts under
@@ -935,13 +952,21 @@ Goals:
   - 1 December 2026: our own static props draw in the client (`models.png`):
     `flowstate_props.py` converts `r5studiomdl` output. Textures stream from a starpak
     (`stream.png`). Open: animated and masked models, emissive maps on lit materials.
-- [ ] **FS-05 Mod packaging** `[partial]` (the mod folder loads; `r5f-modtool` and a human
-  install are untested): a Flowstate mod (`mods.vdf`, playlist
+- [ ] **FS-05 Mod packaging** `[partial]` (automated clean installation and
+  removal pass; human installation remains open): a Flowstate mod (`mods.vdf`, playlist
   and level registration) that installs and uninstalls cleanly. Evaluate
   `r5f-modtool.exe`.
   - 1 December 2026: fixed the generated map token's namespace refusal with an
     exact `LocalizationOverrides` entry. A newly packaged prop fixture loads one
     token with zero refusals and passes the rendered movement checks.
+  - 2 December 2026: `r5f-modtool` 1.1.0/protocol 3 accepted an original
+    stored ZIP with id binding and no risk hits. A deflated ZIP hit its ratio
+    cap. Installed file hashes matched the review; only the map and ARES harness
+    were enabled in a fresh isolated runtime. Three views rendered, then the
+    package and activation were removed. Local review/install/removal passes;
+    signed catalog staging/publishing was not exercised. Evidence:
+    `.local/respawn/four-gates-20261201/modtool-review-stored.json` and
+    `flowstate-clean-native2/report.json`.
 - [ ] **FS-06 Navmesh** `[partial]`: the `.nm` files per hull; shares work with
   APEX-28.
   - 1 December 2026: baked from the staging server BSP, ours and the shipped small
@@ -956,7 +981,15 @@ Goals:
     moves about 206 units. The large Survival Games map also loads and renders
     six views. Runtime, package and capture hashes are in
     `.local/respawn/flowstate-map/next-items-evidence-20261201.json`.
-    Targeted spots, longer gameplay and broader movement cases remain open.
+  - 2 December 2026: the clean targeted-spot package rendered three views.
+    A 308.696-second movement loop completed; jumping reached z=45.5627 and
+    landed at z=0.03125. Corrected clear-floor trials hit a yaw-45 crate and a
+    half-scale crate with matching client/server stopping positions. Crouching
+    was observed; an explicit sliding-state check and prop LODs remain open.
+    Same-map `changelevel` reload passed with a fresh player script name and
+    reset map time. Changing to another map stalled at bridge sign-on, including
+    a same-owner control with both loading-screen paks loaded. Do not call the
+    lifecycle gate complete. See [Flowstate evidence](RESPAWN_FLOWSTATE.md#december-2-runtime-and-package-gates).
 - [ ] **FS-08 Lighting, collision and gameplay parity** `[missing]`: repeat the
   Apex section 4 items that apply to the S30 client.
 

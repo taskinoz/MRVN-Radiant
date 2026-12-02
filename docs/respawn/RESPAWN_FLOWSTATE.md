@@ -332,3 +332,38 @@ Epic's audio libraries; none of them matter for models, so the local build defin
   staging, desertlands, common and common_mp paks.
 - **Titanfall 2:** RSX lists VPKs but does not export from them. Keep `tf2vpk`.
 - **Flowstate server models:** `flowstate_models.py`.
+
+## December 2 runtime and package gates
+
+Evidence is private under `.local/respawn/four-gates-20261201/` and
+`.local/respawn/flowstate-map/`; no extracted game payloads are committed.
+`evidence-index.json` hashes the consolidated reports, captures and logs.
+
+The fresh targeted-spot build rendered three views on an isolated Season 30
+client/Season 3 server installation with only the map and ARES harness enabled.
+`r5f-modtool` 1.1.0 (protocol 3) accepted the stored package ZIP with id binding
+and no risk hits. Its local review is separate from signed catalog staging.
+Installed files matched review hashes and the package/activation were removed
+after capture (`flowstate-clean-native2/report.json`). The tool's default `s21`
+review metadata does not establish another runtime compatibility claim.
+
+`flowstate-map/breadth-20261202/report.json` and its client log record a
+308.696-second, 64-cycle walk/jump/crouch soak. Jump height reached 45.5627365
+and landed at 0.03125; crouching changed the eye offset to 32. Sliding was not
+confirmed with `IsSliding()`. The earlier interrupted soak is excluded.
+
+`flowstate-map/rotation-screen-20261202/report.json` records corrected movement
+into a yaw-45 crate (client y=-661.317322) and a half-scale crate (client
+y=-632.03125, server y=-632.0625). The rotated trial starts at y=-760 on clear
+floor. Earlier y=-800 starts touched an unrelated slab and are excluded.
+Prop LOD switching remains untested.
+
+Same-map `changelevel` succeeds in the same process: a deliberately set player
+script name disappears and map time resets. A different map fails to finish
+sign-on. The same-owner two-map control also fails
+(`flowstate-map/combined-transition-20261202/report.json`), after the requested
+loading-screen pak loads. The client log `20261202_105833.log` records the
+bridge level change and repeated sign-on states 9/10 without a completed join.
+This narrows the failure beyond simple mod ownership or a missing loading
+screen; it does not establish its root cause. Keep FS-07 open until the
+different-map transition, explicit sliding and remaining gameplay checks pass.

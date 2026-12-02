@@ -198,3 +198,31 @@ a neutral-to-friendly capture, native trigger contact and a team-score gain via
 the shared ARES `cp_capture` probe. The sampler does not set ownership or scores.
 One capture/hold passes in both runtimes with the documented TFO compatibility
 setup; contested/recapture, navigation and multiplayer acceptance remain open.
+
+### Controlled lighting comparisons
+
+`compare_lighting.py MANIFEST.json --output REPORT.json` measures two 8-bit sRGB
+captures and writes a difference PNG beside the report. It checks the image
+hashes and requires matching camera poses, FOV, resolution, fixed-exposure
+settings and capture methods. Capture metadata must come from the native run.
+Map and engine SHA-256 hashes identify both inputs.
+
+The manifest contains `reference` and `candidate` objects with `image`,
+`image_sha256`, `map_sha256`, `engine_sha256`, `capture_method`,
+`camera: {origin: [x,y,z], angles: [pitch,yaw,roll]}` and
+`render: {fov: 90, resolution: [1280,720], exposure: {method: "fixed", value: 1}}`.
+Image paths are relative to the manifest. Add recorded render controls inside
+`render` when needed. Both records must agree on them.
+
+Optional `roi: [x,y,width,height]` limits the measurement to corresponding scene
+pixels. Optional `limits` maps metric names to upper bounds, for example
+`{"mean_absolute_srgb": 0.02}`. Without limits the report contains measurements
+and sets `within_limits` to `null`. Metrics include absolute sRGB error and
+linear-light Rec.709 luminance error, RMSE and the 95th percentile. Values are
+normalized to 0–1. A violated limit returns exit status 1. Invalid capture
+metadata or changed image files return 2.
+
+The tool applies the supplied scene correspondence. Keep geometry, materials,
+camera and exposure controls appropriate to the question being tested, and
+retain the capture commands and native readbacks with the manifest. The
+comparison performs no image registration or exposure fitting.

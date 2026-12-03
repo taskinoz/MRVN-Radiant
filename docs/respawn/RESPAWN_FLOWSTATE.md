@@ -279,7 +279,21 @@ client's `mdl_` 20. The server loads the Season 3 model, so each prop is packed 
   type (byte 43) and the finer grouping of LODs. In game, 1 December 2026 (`models.png`):
   a crate and a pipe of our own are drawn, lit and shadowed, and server traces stop on them.
   Client movement into the crate and pipe is checked in the two sessions above.
-  Rotated and scaled props, jumping and sliding are checked below; LOD switching remains open.
+  Rotated and scaled props, jumping and sliding are checked below.
+
+**LODs** switch in the client (3 December 2026, `flowstate-map/lodpos.png`, `lodfix.png`): a prop
+compiled with `$lod 20 { replacemodel ... }` shows its cube LOD0 at 150-250 units and its pyramid
+LOD1 from 400. The threshold is not a distance: retail thresholds run 20-500 regardless of model
+size (a 9-unit fuse box switches at 75 and 95), so use small values like retail's; `$lod 600`
+never switched within 1,500 units.
+
+**Large props were lit black.** Probes are seeded on a grid and only rejected when all six
+32-unit rays hit something, so a probe could sit inside a prop over about 64 units across. It saw
+only the prop's own occluders and baked black, and the prop, which takes the probe nearest its
+origin, was drawn black. remap now drops probes inside closed static props (odd crossings of the
+prop's triangles on most axis rays, independent of winding) and picks each prop's probe nearest
+the middle of its bounds. The compiler regression's probe fixture covers it. Same compiler for
+Apex Season 3.
 
 ## Loading screen
 

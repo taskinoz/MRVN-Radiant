@@ -2049,6 +2049,36 @@ static bool InsideCulledSolid(const Vector3 &point, float reach) {
     return hidden > visible;
 }
 
+// Occluder indices of the static prop triangle prisms (AddBakeOccluderTriangle).
+static std::size_t g_propPrismBegin = 0, g_propPrismEnd = 0;
+
+// True inside a closed static prop: along most axis rays the prop's surface is crossed
+// an odd number of times before the ray reaches the world or leaves. Parity does not
+// depend on which way the triangles wind. Such a probe sees only the inside of the
+// prop and bakes black, and the prop then takes its light from it.
+static bool InsideStaticProp(const Vector3 &point, float reach) {
+    if (g_propPrismBegin == g_propPrismEnd) return false;
+    static const Vector3 directions[] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    int odd = 0;
+    for (const Vector3 &direction : directions) {
+        Vector3 from = point;
+        const Vector3 to = point + direction * reach;
+        int crossings = 0;
+        for (int step = 0; step < 64; step++) {
+            double fraction;
+            Respawn::Bake::V3 normal;
+            int brush = -1;
+            if (!g_occluders->firstHit(ToV3(from), ToV3(to), fraction, normal, &brush)) break;
+            if (brush < static_cast<int>(g_propPrismBegin) || brush >= static_cast<int>(g_propPrismEnd)) break;
+            crossings++;
+            from = from + (to - from) * static_cast<float>(fraction) + direction * 0.25f;  // past the 0.05 prism
+            if (vector3_dot(to - from, direction) <= 0) break;
+        }
+        odd += crossings & 1;
+    }
+    return odd >= 4;
+}
+
 void ApexLegends::BuildLightOccluders(const entity_t &world) {
     std::vector<Respawn::Bake::Brush> brushes, sealers;
     const bool preculled = world.boolForKey("_remap_preculled");
@@ -2097,6 +2127,8 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
     }
     Sys_Printf("  %zu occluder brushes, %zu prop and %zu patch triangles for lighting\n", brushes.size(), propTriangles,
                g_propPrisms.size() - propTriangles);
+    g_propPrismBegin = brushes.size();
+    g_propPrismEnd = g_propPrismBegin + propTriangles;
     brushes.insert(brushes.end(), g_propPrisms.begin(), g_propPrisms.end());
     g_occluders = std::make_unique<Respawn::Bake::Occluders>(std::move(brushes));
     g_sealers = std::make_unique<Respawn::Bake::Occluders>(std::move(sealers));
@@ -3719,6 +3751,15 @@ static void GenerateProbePositionsVoronoi(const MinMax &worldBounds,
             Sys_Printf("  %zu probe positions inside preculled solid dropped\n", size_t(std::count(culled.begin(), culled.end(), 1)));
         }
 
+        // Probes inside a static prop are black and would light the prop itself.
+        if (g_occluders && g_propPrismEnd > g_propPrismBegin) {
+            const float reach = vector3_length(worldBounds.maxs - worldBounds.mins);
+            std::vector<uint8_t> inside(P, 0);
+            Respawn::Bake::detail::parallelFor(P, 0, [&](std::size_t i) { inside[i] = !inVoid[i] && InsideStaticProp(validCentroids[i], reach); });
+            for (size_t i = 0; i < P; i++) inVoid[i] |= inside[i];
+            Sys_Printf("  %zu probe positions inside static props dropped\n", size_t(std::count(inside.begin(), inside.end(), 1)));
+        }
+
         finalPositions.reserve(P);
         const float minSpacingSq = (float)(LIGHT_PROBE_MIN_SPACING * LIGHT_PROBE_MIN_SPACING);
 
@@ -4799,20 +4840,25 @@ void ApexLegends::EmitLightProbes() {
     Sys_FPrintf(SYS_VRB, "  %zu probes with static lights\n", probesWithLights);
 
     // Populate static prop lightprobe indices (lump 0x66)
-    // One entry per static prop, pointing to the nearest light probe
+    // One entry per static prop, pointing to the light probe nearest the middle of its
+    // bounds (its origin is usually on the floor, under or inside the prop).
+    std::vector<Vector3> propCentres;
+    for (const ApexLegends::GameLumpProp_t &prop : ApexLegends::Bsp::gameLumpProps) propCentres.push_back(prop.origin);
+    for (const auto &[propIndex, bounds] : ApexLegends::Bsp::staticPropShadowBounds)
+        if (propIndex < propCentres.size() && bounds.valid()) propCentres[propIndex] = (bounds.mins + bounds.maxs) * 0.5f;
     const uint32_t numStaticProps = ApexLegends::Bsp::gameLumpPropHeader.numStaticProps;
     if (numStaticProps > 0 && !ApexLegends::Bsp::lightprobeReferences.empty()) {
         ApexLegends::Bsp::staticPropLightprobeIndices.resize(numStaticProps);
         for (uint32_t i = 0; i < numStaticProps; i++) {
-            const ApexLegends::GameLumpProp_t &prop = ApexLegends::Bsp::gameLumpProps[i];
+            const Vector3 &centre = propCentres[i];
             // Find nearest light probe reference by distance
             float bestDistSq = FLT_MAX;
             uint32_t bestIdx = 0;
             for (uint32_t j = 0; j < ApexLegends::Bsp::lightprobeReferences.size(); j++) {
                 const LightProbeRef_t &ref = ApexLegends::Bsp::lightprobeReferences[j];
-                float dx = ref.origin[0] - prop.origin[0];
-                float dy = ref.origin[1] - prop.origin[1];
-                float dz = ref.origin[2] - prop.origin[2];
+                float dx = ref.origin[0] - centre.x();
+                float dy = ref.origin[1] - centre.y();
+                float dz = ref.origin[2] - centre.z();
                 float distSq = dx*dx + dy*dy + dz*dz;
                 if (distSq < bestDistSq) {
                     bestDistSq = distSq;

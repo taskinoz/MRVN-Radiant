@@ -488,6 +488,13 @@ Sun- and sky-lit floor is within 0.4-4.3% of retail luminance. The centre differ
 round patch around the spawn point under the camera, most likely the player standing
 there; it is excluded rather than explained.
 
+**Spot-lit menu stage.** The same two builds from five cameras in Coliseum's menu stage,
+whose characters and titans are lit by its realtime spots and light environment: 0.003-0.019
+error, luminance within 0.6%, less than each build's own change between two captures two
+seconds apart (0.010-0.049; the stage animates and has drifting particles). No measurable
+difference for spot-lit models (`spots-summary.json`, `spots-compare.png`, `capture_poses.py`,
+`measure_spots.py`).
+
 **Load the reference the same way.** The retail BSP loaded under a new name is 25% darker
 than retail Coliseum loaded as `mp_coliseum` (luminance 0.173 vs 0.233 in the centre;
 0.0475-0.0737 error), presumably per-level settings keyed to the name. Loading a loose

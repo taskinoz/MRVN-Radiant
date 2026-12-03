@@ -1304,7 +1304,17 @@ def apex_probe_placement_fixture(folder, command, reports, game):
     faces that look into the void, whose seeds used to become probes), the dark
     room's probes must be black (CPU builds traced no probe rays, so sealed rooms
     saw the sun), and the spot room's probes must link the spot even outside its
-    narrow cone."""
+    narrow cone. A large closed prop stands in the spawn room: no probe may sit inside it
+    (such a probe sees only the prop, bakes black and lit the prop black), and the prop
+    must take its light from a probe outside it."""
+    models = folder.parent / 'assets/models/compat'
+    models.mkdir(parents=True, exist_ok=True)
+    # Editor copies are Y up: x, z, -y. A 120 x 120 x 180 box.
+    corners = [(x, z, -y) for x in (-60, 60) for y in (-60, 60) for z in (0, 180)]
+    faces = ((1, 2, 4, 3), (5, 7, 8, 6), (1, 5, 6, 2), (3, 4, 8, 7), (1, 3, 7, 5), (2, 6, 8, 4))
+    (models / 'probe_box.obj').write_text(''.join(f'v {x} {y} {z}\n' for x, y, z in corners) +
+                                          ''.join(f'f {a} {b} {c}\nf {a} {c} {d}\n' for a, b, c, d in faces), encoding='ascii')
+    box_centre = (-1120, 96)
     path = folder / 'apex-probe-placement.map'
     path.write_text(
         '{\n"classname" "worldspawn"\n' + _tf2_light_class_room(-1024) + '\n' + _tf2_light_class_room(0) + '\n}\n'
@@ -1312,7 +1322,8 @@ def apex_probe_placement_fixture(folder, command, reports, game):
                  _light='255 255 255 50', _ambient='0 0 0 0')
         + entity(classname='light_spot', origin='-128 0 240', pitch='-90', angles='90 0 0', realtime='1',
                  _light='255 255 255 400', _distance='500', _cone='25', _inner_cone='15')
-        + entity(classname='info_player_start', origin='-1024 0 16', angles='0 0 0'), encoding='utf-8')
+        + entity(classname='info_player_start', origin='-1024 0 16', angles='0 0 0')
+        + entity(classname='prop_static', model='models/compat/probe_box.obj', origin=f'{box_centre[0]} {box_centre[1]} 0'), encoding='utf-8')
     with path.with_suffix('.log').open('wb') as log:
         subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
     bsp = path.with_suffix('.bsp')
@@ -1330,6 +1341,14 @@ def apex_probe_placement_fixture(folder, command, reports, game):
         parents = list(struct.iter_unpack('<7I', payload(0x04)))
         tree_nodes = len(payload(0x67)) // 8
         cubemap_count = len(payload(0x2a)) // 16
+        prop_probes = [i for (i,) in struct.iter_unpack('<I', payload(0x66))]
+
+    def in_box(x, y, z):
+        return abs(x - box_centre[0]) < 60 and abs(y - box_centre[1]) < 60 and 0 < z < 180
+    inside = [r[:3] for r in references if in_box(*r[:3])]
+    lit_from = [r[:3] for r in references if prop_probes and r[3] == prop_probes[0]]
+    if inside or not lit_from or in_box(*lit_from[0]):
+        raise RuntimeError(f'Apex probes inside a static prop {inside} or the prop lit from inside it {lit_from}')
     # Retail S3 and S30: brush, cubemap, 0, first reference, references, first node, nodes.
     if parents != [(0, 0, 0, 0, len(references), 0, tree_nodes)]:
         raise RuntimeError(f'Apex probe parent info {parents}')

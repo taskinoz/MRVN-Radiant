@@ -84,6 +84,8 @@ because a retail-complete map needs AI and titan navigation.
     0.002), luminance within 4.3%. Loading under a new name alone darkens retail by 25%,
     so compare like with like. One map, one camera, sun and sky only; local lights and
     other maps remain. See [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#rebake-against-retail-coliseum-3-december-2026).
+    Spot-lit models in the menu stage show no difference beyond the scene's own animation
+    (0.003-0.019 error against 0.010-0.049 between captures of one build).
 - [ ] **ALL-05 Editor-to-game workflow** `[missing]`: one editor action per
   target profile that compiles, bakes, packages and stages the map, with clear
   errors and a reproducible manifest. Today this is a chain of scripts under
@@ -1000,7 +1002,10 @@ Goals:
     units/s; crouch-walk and sprint-stop controls never slide). Stock maps with no MRVN
     content crash the same runtime's server on same-map and different-map `changelevel`
     ("a level transition skipped the SDK reset"), so the level-change failure is the
-    runtime's. Blocked on a runtime with working transitions; prop LODs remain open.
+    runtime's. Blocked on a runtime with working transitions.
+  - 3 December 2026: prop LODs switch in the client. Large props were drawn black: a probe
+    inside the prop baked black and lit it. Fixed in remap (probes inside closed props are
+    dropped; props take the probe nearest their centre), with a regression check.
 - [ ] **FS-08 Lighting, collision and gameplay parity** `[missing]`: repeat the
   Apex section 4 items that apply to the S30 client.
 

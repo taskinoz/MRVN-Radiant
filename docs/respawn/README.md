@@ -20,6 +20,10 @@ says what was tested in game and what wasn't. The tools are indexed in
   gates and how to inspect a BSP.
 - [RESPAWN_SOURCES.md](RESPAWN_SOURCES.md): who and what the research and tools
   draw on.
+- [RESPAWN_PITFALLS.md](RESPAWN_PITFALLS.md): errors that recur across sessions,
+  with the message each prints and the fix; asset layout for remap and repacking.
+  The short form, with tool paths and the tool chain per game, is in
+  [AGENTS.md](../../AGENTS.md).
 
 ## Compiler and formats
 

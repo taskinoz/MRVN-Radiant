@@ -1,0 +1,107 @@
+# Recurring errors
+
+This list comes from a survey of the project's agent transcripts on 3 December 2026: 12 Claude
+Code sessions with 745 failed tool calls, and 6 Codex sessions. Most failures were not
+compiler bugs. They came from shell quoting, paths, asset layout and the Python environment,
+and the same few came back in every session. Each entry gives the message to search for and
+the fix. [AGENTS.md](../../AGENTS.md) has the short form, the tool paths and the tool chain
+per game.
+
+## Shell and quoting
+
+| Count | Message | Cause | Fix |
+| --- | --- | --- | --- |
+| 28 | hook denies the command (backslash) | The Bash tool on Git Bash turns `\\` into `\`, even inside `<<'EOF'` | Write the script to the scratchpad with the Write tool and run `python FILE` |
+| 24 | `unexpected EOF while looking for matching` | Command over about 7,500 characters; each `'` counts as 5 | Same: write a file |
+| 20 | `SyntaxError: unterminated string literal` | A collapsed `\\` left Python a lone `\` | Same |
+| 9 | MSVC `error C2001: newline in constant` | A Python patch script turned `\n` inside C++ strings into real newlines | Edit C++ with the Edit tool, never a shell-quoted script |
+| many | `AssertionError` from a patch script: old string not found | CRLF in the file, or collapsed backslashes in the pattern | Normalise `\r\n` before matching; prefer the Edit tool |
+
+Run `uname -s; printf '%s' '\\' | wc -c` once per session. `1` means the rewriting
+described in AGENTS.md is in effect. After a failure, change the method instead of adding
+escapes. Chain dependent steps with `&&`, so a failed edit never leads to a test of old code.
+
+`sleep` is blocked in the Bash tool. Wait on a game or a long build with a background task or
+a monitor.
+
+## Paths
+
+| Count | Message | Cause | Fix |
+| --- | --- | --- | --- |
+| 40 | `FileNotFoundError` naming `/c/...` | Windows Python was given a Git Bash path inside a script or heredoc | Use `C:/...` in code; Git Bash converts paths only in arguments |
+| several | `[WinError 2] The system cannot find the file specified` | `subprocess` got `.local/respawn/tf2vpk.exe` after the working directory changed | Resolve tools from the repository root: `Path(__file__).resolve().parents[N]` |
+| several | `No such file or directory: AGENTS.md` | The shell was still in a sub-folder | Use absolute paths, or `cd` to the root in the same command |
+| several | `rg` glob matches nothing | A Windows path inside the glob | Use the Grep tool, or forward slashes and a path argument |
+
+## Asset layout for remap
+
+remap's file system mounts two places: `<fs_basepath>/assets/`, and `./assets/assets/`
+relative to the working directory. Everything it reads (models for collision, lighting and
+the game lump, shaders for compile flags, textures for bounce albedo) must sit under one of
+them:
+
+```
+project/                     <- -fs_basepath project
+  assets/
+    models/props/foo/bar.mdl
+    shaders/mymap.shader
+    textures/mymap/floor.png
+  maps/mymap.map
+```
+
+Mistakes seen:
+
+- Models in `project/models/` instead of `project/assets/models/`. remap reports them as
+  missing and leaves them out of the bake, so the build is quietly wrong.
+- Neither `repo/assets/` nor `install/Release/assets/` exists. Pass `-fs_basepath` to a
+  folder that has `assets/`.
+- A retail map's own VPK is not mounted. Stacks' 68 prop models live in its VPK; Coliseum's
+  are in `mp_common`. Extract them with `tf2vpk` into `assets/models/` first.
+- VPK paths are lower case and maps mix cases (`IMC_base`). Match names without case when
+  extracting, then write the path the map uses.
+- A shader with no image bounces as albedo 0.5. A recovered scene has no images, so its bake
+  is an approximation of retail.
+
+The game side is a different layout per engine; see "Where files go" in AGENTS.md. In short:
+Northstar loads `mod/maps/<map>.bsp` loose and paks from `paks/` with `rpak.json`; R1Delta
+loads an addon folder listed in `r1/addonlist.txt`; Flowstate loads only files under its own
+mod id.
+
+## Python environment
+
+| Message | Fix |
+| --- | --- |
+| `ModuleNotFoundError: No module named 'zstandard'`; `RPak is still compressed; decompress a copy first` | Decompress with RSX, then read the copy |
+| numpy 2 import error from scipy | Do not use scipy; numpy alone covers what the tools need |
+| `Unimplemented DXGI format` from PIL | Convert BC6H/BC7 with `texconv` first |
+| capstone fails to import | A scratch script was called `dis.py`. Never name a script after a stdlib module |
+| `ModuleNotFoundError: compiler_regression` (or `inspect_bsp`, `physics_triangles`) | `sys.path.insert(0, str(REPO / 'tools/respawn'))` |
+| `NameError: __file__` | The script was run with `exec`; run it as a file |
+| `JSONDecodeError: Unexpected UTF-8 BOM` | The file came from PowerShell: open it with `encoding='utf-8-sig'` |
+
+## Builds
+
+- Bare `cmake` fails with `could not create CMAKE_GENERATOR 'Visual Studio 17 2022'`. Use
+  the cmake inside Visual Studio, with `MSYS_NO_PATHCONV=1` under Git Bash:
+  `.../2022/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe --build .local/respawn/remap-build --config Release --target remap`.
+- A running game holds its paks open: `PermissionError` when a build rewrites them.
+
+## Harnesses and games
+
+- The Flowstate and R5 consoles take one command per call
+  (`Expected one bounded console command`). Send them one at a time.
+- `flowstate_harness.py` defaults to `C:/Games/Flowstate`. Pass `--game` and `--runtime`
+  (`F:/Games/Apex Detours/Flowstate` and `.../.ares-flowstate` here).
+- R1Delta sometimes exits before its control server starts, and loads time out. Retry with
+  `--attempts`, and read the game log before changing the map.
+- The R1 harness rejects a BOM in `r1/addonlist.txt`.
+- Northstar's process is `NorthstarLauncher.exe`. It needs a signed-in EA app; without one
+  it drops with "Lost connection to Origin" after the map loads.
+- A loose BSP under a retail map name crashed the NVIDIA driver. To compare with retail,
+  rename both builds.
+- Before a Flowstate test, move the installed mod aside and back up `mods/mods.vdf`. Restore
+  both after the test. The same goes for R1Delta's `addonlist.txt`.
+- Squirrel: `string + bool` is a runtime error, locals need types, and camera values must
+  be floats (`0.0`, not `0`).
+- A build script that deletes its output folder deletes the last run's evidence. Keep
+  evidence outside it.

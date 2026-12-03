@@ -111,6 +111,67 @@ which refuses a mod that ships files outside its own id.
 | Package | `build_northstar_test_mod.py` and the port builders (TF2), `build_tf1_package.py`, `stage_r5_map.py` (R5R), `build_flowstate_map.py` |
 | Check in game | ARES `harnesses/adapters/*` (R1Delta, TFO, Northstar, Flowstate), `r5_harness.py`. Use their isolated runtimes; leave the user's installs alone |
 
+### Tool chain per game
+
+| Step | TF1 (R1Delta) / TFO | TF2 (Northstar) | Apex S3 (R5Reloaded) | R5Flowstate |
+| --- | --- | --- | --- | --- |
+| Compile | `remap -game titanfallonline` | `remap -game titanfall2` | `remap -game apexlegends` | `remap -game apexlegends`; `build_flowstate_map.py` makes the client BSP |
+| Read retail | `tf2vpk` on `vpk/*_dir.vpk` | `tf2vpk`; `rpak.py` / RSX for paks | RSX (`rpak_apex.py`) | RSX on the Season 30 client |
+| Materials | VMT + VTF, `build_tf1_package.py --base-vpk --asset-source` | RePak from templates, `texconv` to DDS | RePak, Season 3 templates | `flowstate_materials.py` |
+| Models | retail MDL v52 from `mp_common` or shipped loose | `r2studiomdl`; `tf1_models.py` ports TF1 props | `r5studiomdl` | `flowstate_props.py` |
+| Navigation | `build_tf1_navigation.py` (AIN) | `build_navmesh.py` | `build_navmesh.py` | `build_navmesh.py` |
+| Package | `build_tf1_package.py` | `build_northstar_test_mod.py`, `pack_vpk.py` | `stage_r5_map.py` | `build_flowstate_map.py` |
+| Check in game | `r1_harness.py`, `tfo_harness.py` | `northstar_harness.py` | `r5_harness.py`, `r5_harnessctl.py` | `flowstate_harness.py` |
+
+### Paths on the maintainer's machine
+
+Check that a path exists before using it; another machine will differ.
+
+| What | Path |
+| --- | --- |
+| TF2 + Northstar | `C:/Games/Titanfall2` (mods in `R2Northstar/mods`, retail VPKs in `vpk/`); process `NorthstarLauncher.exe` |
+| TF1 + R1Delta | `D:/Games/Titanfall` (`r1/`, `r1/addons/`, `r1/addonlist.txt`) |
+| Titanfall Online | `D:/Games/Titanfall Online` |
+| Apex | `F:/Games/Apex Detours/`: `R5Reloaded`, `Flowstate`, `.ares-flowstate` (isolated Flowstate runtime), `Apex s0`-`s3` |
+| ARES harnesses | sibling checkout `../ARES/harnesses/adapters/` |
+| remap build | `cmake --build .local/respawn/remap-build --config Release --target remap`, using Visual Studio's own `cmake.exe` (`.../2022/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/`); output `install/Release/remap.exe` |
+| tf2vpk | `.local/respawn/tf2vpk.exe` |
+| RePak | `.local/respawn/tools/repak/bin/Release/repak.exe` |
+| RSX | `.local/respawn/tools/rsx-2.4.0/rsx.exe`; patched CLI `.local/respawn/rsx/app/rsx.exe` |
+| texconv | `.local/respawn/tools/texconv.exe` |
+| Source2Viewer-CLI | `.local/respawn/tools/vrf-20.1/` |
+| r2studiomdl | `.local/respawn/lagoon-tf2-20261118/model-compiler/extracted/r2studiomdl.exe` |
+| r5studiomdl | `%USERPROFILE%/Desktop/r5-model-compiler/build/r5studiomdl.exe` |
+| dxc | `C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/dxc.exe` |
+
+### Mistakes that keep happening
+
+The full list, with the error text each one prints, is
+[RESPAWN_PITFALLS.md](docs/respawn/RESPAWN_PITFALLS.md).
+
+- **remap finds assets only under `<fs_basepath>/assets/`** (and `./assets/assets/` from
+  the working directory): `assets/models/`, `assets/shaders/`, `assets/textures/`. A project
+  needs `project/assets/models/...`, not `project/models/...`. remap does not read a map's
+  own VPK: extract its models first, matching names without case (VPK paths are lower case,
+  maps say `IMC_base`).
+- **Windows Python does not understand `/c/...` paths.** Pass `C:/...`. Build `subprocess`
+  paths from the repository root (`Path(__file__)`), never relative to the working directory.
+- **Scripts need `tools/respawn` on `sys.path`** to import `compiler_regression`,
+  `inspect_bsp` and the rest. Never name a scratch script after a stdlib module (`dis.py`
+  broke capstone).
+- **Python packages:** no `zstandard` (decompress a pak with RSX before `rpak.py`); scipy is
+  broken by numpy 2; PIL cannot read BC6H/BC7 DDS (use `texconv`). Read JSON written by
+  PowerShell as `utf-8-sig`; `r1/addonlist.txt` must have no BOM.
+- **Harness consoles take one command**: no `;` chains for Flowstate/R5. Pass `--game` and
+  `--runtime`; the defaults are not this machine's paths.
+- **Squirrel:** no `string + bool`; camera values must be floats.
+- **A game that is running locks its paks**: `PermissionError` on rebuild. Close it first.
+- **Compare renamed builds with renamed builds.** A loose map under a retail name crashed
+  the NVIDIA driver.
+- **Move the user's state aside and back:** the installed Flowstate mod and `mods.vdf`, the
+  R1Delta `addonlist.txt`. Restore them when done.
+- **Scripts that delete their output folder** lose earlier evidence; keep evidence elsewhere.
+
 ### What every map needs
 
 1. **A sealed shell.** Enclose the playable space in sky brushes. Nothing outside is drawn

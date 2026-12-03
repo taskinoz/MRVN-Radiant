@@ -845,8 +845,17 @@ shadows and trigger touch also work.
 
 ### Entities, modes and gameplay
 
-- [ ] **APEX-24 Trigger classes** `[unproven]`: only `trigger_multiple` is
+- [ ] **APEX-24 Trigger classes** `[partial]`: only `trigger_multiple` is
   tested.
+  - 3 December 2026, on Flowstate's Season 3 server with a connected client: one brush of
+    each class retail S0-S3 maps use, with retail keyvalues. `trigger_multiple`, `_hurt`
+    (health 100 to 40 within about 5 s at damage 10), `_slip` and `_out_of_bounds` (countdown,
+    dead by 16 s) report touching inside and not outside. `trigger_soundscape` is not on the
+    server, as with retail's Firing Range (0 on its server, 26 in its `_snd.ent`).
+    `trigger_no_zipline` and `_no_grapple` exist but never report touching (no touch
+    filters, as in retail); their effect needs a zipline or grapple test. remap sorts all
+    seven into the same `.ent` files as retail. Evidence: `.local/respawn/flowstate-map/
+    triggers/checks.json` (`build_trigger_test.py`, `trigger_checks.py`).
 - [ ] **APEX-25 Modes and playlists** `[unproven]`: survival (ring/deathfield,
   loot, drop path) plus every playlist beyond the tested Flowstate-script setup,
   with full mode discovery recorded.
@@ -1024,6 +1033,7 @@ otherwise.
 | --- | --- | --- |
 | HV-03 | Open each gamepack in MRVN-Radiant and check the generated `retail_entities.ent` loads | ALL-06 |
 | HV-04 | A RenderDoc/PIX draw-count capture of the Apex cell fixture, or a convar that locks visibility | APEX-06, making multi-cell the default |
+| EA sign-in | The EA app is running but Northstar no longer authenticates ("Lost connection to Origin" after the map loads, 3 December 2026). Sign in to the EA app again | TF2 captures: lighting parity on `mp_lf_stacks` (ALL-04, TF2-13), everything else run in Northstar |
 
 Agents: add new rows here when work waits on the user, and remove them when
 answered.

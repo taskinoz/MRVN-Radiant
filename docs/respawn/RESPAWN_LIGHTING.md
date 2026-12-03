@@ -468,6 +468,35 @@ meshes). Without that, a grenade's decal projection read the next mesh's indices
 and crashed at `engine.dll+0xae8d3`, the address apex-to-titanfall-2 also
 recorded. `validate_records.py` now enforces the rule.
 
+## Rebake against retail (Coliseum, 3 December 2026)
+
+remap recompiled retail `mp_coliseum` from its recovered scene (`decompile_bsp.py
+compile`: same 10,992 render triangles, collision and props) and rebaked the light. Both
+it and the byte-identical retail BSP loaded in Northstar 1.31.10 as new levels with the
+same mod layout (Coliseum's paks aliased, its VPK models copied loose; local only), and
+were captured from the same overhead camera with exposure fixed at 1
+(`compare_lighting.py`, sRGB mean absolute error, 0.02 limit):
+
+| Region of the frame | Rebake vs retail BSP | Same BSP twice |
+| --- | --- | --- |
+| Top band | 0.0055 (luminance 0.2195 vs 0.2187) | 0.0020 |
+| Bottom band | 0.0089 (0.1452 vs 0.1392) | 0.0015 |
+| Left band | 0.0064 (0.1636 vs 0.1591) | 0.0018 |
+| Centre, over a spawn point | 0.0210 | 0.0014 |
+
+Sun- and sky-lit floor is within 0.4-4.3% of retail luminance. The centre differs in a
+round patch around the spawn point under the camera, most likely the player standing
+there; it is excluded rather than explained.
+
+**Load the reference the same way.** The retail BSP loaded under a new name is 25% darker
+than retail Coliseum loaded as `mp_coliseum` (luminance 0.173 vs 0.233 in the centre;
+0.0475-0.0737 error), presumably per-level settings keyed to the name. Loading a loose
+`mp_coliseum` from a mod crashed the NVIDIA driver while the client mounted Coliseum's own
+VPK (`nvwgf2umx.dll`, materialsystem texture creation), so the comparison uses new names
+for both. Evidence: `.local/respawn/four-gates-20261201/rebake-summary.json`,
+`*-measurement.json`, `rebake-compare.png`; scripts `build_colrecomp_mod.py`,
+`capture_mod.py` and `measure_recompiled.py` in `.local/respawn/flowstate-map/`.
+
 ## Remaining work
 
 Updated 6 November 2026; the earlier list predated work since done (bounce

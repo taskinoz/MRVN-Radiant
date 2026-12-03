@@ -78,6 +78,12 @@ because a retail-complete map needs AI and titan navigation.
     reaching client-ready after 150 seconds; authored-bake parity remains open.
     Evidence: `.local/respawn/four-gates-20261201/retail-repeat-measurement.json`
     and `lighting-capture-report.json`.
+  - 3 December 2026: first authored-bake measurement. remap's rebake of retail Coliseum
+    (identical geometry) against the byte-identical retail BSP, both loaded under new
+    names: 0.0055-0.0089 sRGB error on sunlit floor away from the spawn (repeat noise
+    0.002), luminance within 4.3%. Loading under a new name alone darkens retail by 25%,
+    so compare like with like. One map, one camera, sun and sky only; local lights and
+    other maps remain. See [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#rebake-against-retail-coliseum-3-december-2026).
 - [ ] **ALL-05 Editor-to-game workflow** `[missing]`: one editor action per
   target profile that compiles, bakes, packages and stages the map, with clear
   errors and a reproducible manifest. Today this is a chain of scripts under

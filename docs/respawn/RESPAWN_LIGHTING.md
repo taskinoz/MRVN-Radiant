@@ -504,6 +504,55 @@ for both. Evidence: `.local/respawn/four-gates-20261201/rebake-summary.json`,
 `*-measurement.json`, `rebake-compare.png`; scripts `build_colrecomp_mod.py`,
 `capture_mod.py` and `measure_recompiled.py` in `.local/respawn/flowstate-map/`.
 
+## Rebake against retail (Stacks, 3 December 2026)
+
+The same method on `mp_lf_stacks` (`recompile_retail.py`, `parity_capture.py`,
+`measure_parity.py`; seven cameras, five looking down). Stacks is open to the sky and
+crowded with props, so the sun dominates. Mean sRGB error per camera against the
+byte-identical BSP, both under new names (repeat captures of either build: 0.001-0.006):
+
+| Build | Error | Seen |
+| --- | --- | --- |
+| First rebake | 0.11-0.20 | no sun shadows, props unevenly lit |
+| + gameplay environment | 0.14-0.27 | shadows appear; everything darker |
+| + tool brushes nodraw | 0.22-0.33 | shadows match; far too bright |
+| + placeholder albedo 0.5 (default bounce 3) | 0.19-0.34 | 1.5-4x retail luminance |
+| `_bouncescale 0.2`, before the albedo fix | 0.05-0.11 | close; brighter specular |
+
+**Gameplay environment.** remap took environment 0 as the playable map's: its ambient
+filled the world, its sun was the realtime one and it owned the shadow meshes and CSM
+tree. Nineteen of 23 retail TF2 MP maps number the menu stage *0 and play *1; only
+Angel City, Black Water Canal and the two Coliseums put play at *0. In all 23, exactly
+one environment has no `light_environment_volume`. remap now picks that one
+(`GameplayEnvironment()`), and the regression case `tf2-env-menu-first` fails on the old
+build. World-light order already matched retail.
+
+**Tool brushes.** The decompiler wrote `toolsclip`, `toolsnodraw` and the other
+collision-only materials as plain lit shaders, so their 301 brushes, including the
+player-clip ceilings over the play space, shadowed the bake. The sun mask was 0 on 97%
+of texels (retail: mean 194 of 255). They are now `$compileflag nodraw`. Recovered
+render meshes still occlude as triangle prisms, and render and collision comparisons
+are unchanged.
+
+**Placeholder albedo.** Bounce albedo is the texture's average colour. A shader
+without an image averaged the white placeholder (0.9 after clamping), which is every
+material in a recovered scene. It now keeps the neutral 0.5, as the Apex baker does.
+
+**Bounce strength, open.** Decoded linear SKY A means: retail 0.35, remap 0.19 with
+no bounce, 1.59 at the default `_bouncescale 3`. Retail Coliseum is 0.003 against
+remap's 0.085. That points to a default near 0.3-0.4 for 0.5 albedo, but the original
+calibration used another reading of Coliseum's SKY A, so the decode needs checking
+first (TF2-13).
+
+**Models are needed for the bake.** Stacks' 68 prop models live in its own VPK, which
+remap does not read; Coliseum's come from `mp_common`. `extract_map_models.py` copies
+them into the project's `assets/models/` for this local test. Most of the difference
+above was not from props.
+
+Evidence: `.local/respawn/parity/mp_lf_stacks/` (`capture-*`, `measure-*` per build,
+`variants/`), scripts in `.local/respawn/flowstate-map/` (`bake_variants.py` reports
+SKY A per worldspawn setting).
+
 ## Remaining work
 
 Updated 6 November 2026; the earlier list predated work since done (bounce

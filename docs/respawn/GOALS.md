@@ -86,6 +86,14 @@ because a retail-complete map needs AI and titan navigation.
     other maps remain. See [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#rebake-against-retail-coliseum-3-december-2026).
     Spot-lit models in the menu stage show no difference beyond the scene's own animation
     (0.003-0.019 error against 0.010-0.049 between captures of one build).
+  - 3 December 2026, second map: `mp_lf_stacks`, seven cameras, the rebake against
+    the byte-identical BSP (both renamed). The first rebake was off by 0.11-0.20 (repeat
+    noise 0.001-0.006): no sun shadows at all. Three remap bugs, now fixed: the
+    gameplay sun was assumed to be environment 0 (19 of 23 retail maps use *1); the
+    decompiler's tool brushes occluded the sun; untextured shaders bounced with
+    albedo 0.9. Shadows now match retail, but the default bounce still leaves the
+    image 1.5-4x too bright (0.19-0.34); `_bouncescale 0.2` gives 0.05-0.11. See
+    [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#rebake-against-retail-stacks-3-december-2026).
 - [ ] **ALL-05 Editor-to-game workflow** `[missing]`: one editor action per
   target profile that compiles, bakes, packages and stages the map, with clear
   errors and a reproducible manifest. Today this is a chain of scripts under
@@ -445,8 +453,14 @@ also work.
 
 - [ ] **TF2-12 RTL and SKY channel meaning** `[research]`: the planes respond in
   game, but there is no shader-level decode or retail exposure match.
-- [ ] **TF2-13 Brightness parity** `[unproven]`: retail fill spans about 20×;
+- [ ] **TF2-13 Brightness parity** `[partial]`: retail fill spans about 20×;
   see ALL-10.
+  - 3 December 2026: the bounce in SKY A is too strong against retail. Decoded linear
+    SKY A means: Stacks retail 0.35, remap 1.59 at the default `_bouncescale 3`, 0.19
+    with no bounce. Coliseum retail 0.003, remap 0.085. The earlier calibration
+    ("Coliseum mean ~0.02") disagrees with this decode, so check the decode, then
+    retune the default on maps with real albedo (recovered scenes have no images and
+    use 0.5).
 - [ ] **TF2-14 Switchable lights** `[research]`: entity I/O toggles or style
   strings, if any engine path exists. Feeds ALL-09.
 - [x] **TF2-15 CMA value** `[unproven]`: the placeholder is 5.0 near menu anchors
@@ -1046,7 +1060,6 @@ otherwise.
 | --- | --- | --- |
 | HV-03 | Open each gamepack in MRVN-Radiant and check the generated `retail_entities.ent` loads | ALL-06 |
 | HV-04 | A RenderDoc/PIX draw-count capture of the Apex cell fixture, or a convar that locks visibility | APEX-06, making multi-cell the default |
-| EA sign-in | The EA app is running but Northstar no longer authenticates ("Lost connection to Origin" after the map loads, 3 December 2026). Sign in to the EA app again | TF2 captures: lighting parity on `mp_lf_stacks` (ALL-04, TF2-13), everything else run in Northstar |
 
 Agents: add new rows here when work waits on the user, and remove them when
 answered.

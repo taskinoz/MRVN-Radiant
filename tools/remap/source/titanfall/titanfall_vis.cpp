@@ -601,9 +601,14 @@ void Titanfall::EmitMeshes(const entity_t &e) {
                 chart.constant = 1.0;
             // Bounce albedo: the texture's average colour, linearised and kept to a
             // plausible diffuse range (q3map2 averages 0-255 pixels, or a 0-1 colour).
+            // A shader without an image averages the white placeholder's pixels; it
+            // keeps the neutral 0.5, as in the Apex baker (recovered retail scenes have
+            // no images). An explicit shader colour (0-1) still counts.
             const Color4f &average = mesh.shaderInfo->averageColor;
             const float range = std::max({average[0], average[1], average[2]}) > 1.0f ? 255.0f : 1.0f;
-            if (average[0] + average[1] + average[2] > 0.0f) {
+            const bool placeholder = range > 1.0f && (!mesh.shaderInfo->shaderImage ||
+                                     strEqual(mesh.shaderInfo->shaderImage->name.c_str(), DEFAULT_IMAGE));
+            if (!placeholder && average[0] + average[1] + average[2] > 0.0f) {
                 auto linear = [&](float c) { return std::clamp(std::pow(c / range, 2.2), 0.02, 0.9); };
                 chart.albedo = {linear(average[0]), linear(average[1]), linear(average[2])};
             }

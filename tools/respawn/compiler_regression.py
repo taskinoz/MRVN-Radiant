@@ -561,6 +561,25 @@ TF2_ENV_VOLUME_FIXTURE = (
 )
 
 
+# Retail's usual numbering (19 of 23 TF2 MP maps): the menu stage is *0 and the
+# playable map *1. The environment no volume claims must own the sun's shadows.
+TF2_ENV_MENU_FIRST_FIXTURE = (
+    '{\n"classname" "worldspawn"\n"_bouncescale" "0"\n'
+    + box((-256, -256, -16), (256, 256, 0), "bump") + "\n"
+    + box((4744, -256, -16), (5256, 256, 0), "bump") + "\n"
+    + box((-512, -512, 768), (5504, 512, 800), "sky_shell") + "\n}\n"
+    + entity(classname="light_environment", lightEnvironmentIndex="*0", origin="5000 0 512",
+             pitch="-50", angles="50 120 0", _light="100 180 255 600", _ambient="40 100 255 120")
+    + entity(classname="light_environment_volume", lightEnvironmentIndex="*0", origin="5000 0 0",
+             **{f"*trigger_brush_0_plane_{i}": f"{n} 1024" for i, n in enumerate(
+                 ("-1 0 0", "1 0 0", "0 -1 0", "0 1 0", "0 0 -1", "0 0 1"))})
+    + entity(classname="info_target_clientside", script_name="menu_scene_ref",
+             origin="5000 0 0", angles="0 -90 0")
+    + entity(classname="light_environment", lightEnvironmentIndex="*1", origin="0 0 512",
+             pitch="-60", angles="60 30 0", _light="255 180 100 600", _ambient="220 90 40 120")
+)
+
+
 
 # Three floor islands with a block each. Cubemap "near" sits by the left and
 # middle islands, "far" by the right one. An envmap_volume targeting "far"
@@ -1066,6 +1085,32 @@ def tf2_env_volume_checks(bsp):
     return {"world_lights": found, "shadow_environments": envs,
             "stage_probe_links": list(stage[20:24]),
             "gameplay_probe_links": list(gameplay[20:24])}
+
+
+def tf2_env_menu_first_checks(bsp):
+    """With the menu stage at *0, environment 1 owns the shadow meshes,
+    and its sun is the realtime one (it holds RTL slots; the stage sun holds none)."""
+    def lump(index):
+        with bsp.open("rb") as stream:
+            stream.seek(16 + index * 16)
+            offset, length, _, _ = struct.unpack("<4I", stream.read(16))
+            stream.seek(offset)
+            return stream.read(length)
+    envs = list(struct.iter_unpack("<6i3f", lump(0x05)))
+    if len(envs) != 2:
+        raise RuntimeError(f"menu-first shadow environments: {envs}")
+    stage, play = envs
+    if stage[2] != stage[5] or play[2] != 0 or play[5] <= 0:
+        raise RuntimeError(f"menu-first: environment 1 must own the shadow meshes: {envs}")
+    import analyze_rtl
+    rtl_map = analyze_rtl.Map(bsp)
+    suns = {("play" if abs(light["origin"][0]) < 1 else "stage"): rtl_map.hardware[i]
+            for i, light in enumerate(rtl_map.lights) if light["type"] == 3}
+    slots = analyze_rtl.gather(rtl_map)["slots"]
+    counts = {name: int((slots == hw).any(axis=1).sum()) for name, hw in suns.items()}
+    if len(suns) != 2 or counts["play"] == 0 or counts["stage"] != 0:
+        raise RuntimeError(f"menu-first: sun RTL slots {counts}")
+    return {"shadow_environments": envs, "sun_slots": counts}
 
 
 def physics_checks(bsp, inventory, brushes, model_index=0, z_bounds=None, brush_clients=True):
@@ -2183,6 +2228,17 @@ def main():
                     raise RuntimeError(f"environment-volume fixture: {env_report['issues']}")
                 tf2_env_volume_checks(env_bsp)
                 reports.append({"game": game, "fixture": "tf2-env-volume", "issues": []})
+                first_path = folder / "tf2-env-menu-first.map"
+                first_path.write_text(TF2_ENV_MENU_FIRST_FIXTURE, encoding="utf-8")
+                with (folder / "tf2-env-menu-first.log").open("wb") as log:
+                    subprocess.run(command[:-1] + [str(first_path)], stdout=log,
+                                   stderr=subprocess.STDOUT, check=True)
+                first_bsp = first_path.with_suffix(".bsp")
+                first_report = validate(first_bsp)
+                if first_report["issues"]:
+                    raise RuntimeError(f"menu-first environment fixture: {first_report['issues']}")
+                tf2_env_menu_first_checks(first_bsp)
+                reports.append({"game": game, "fixture": "tf2-env-menu-first", "issues": []})
                 envmap_path = folder / "tf2-envmap-volume.map"
                 envmap_path.write_text(TF2_ENVMAP_VOLUME_FIXTURE, encoding="utf-8")
                 with (folder / "tf2-envmap-volume.log").open("wb") as log:

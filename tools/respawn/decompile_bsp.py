@@ -302,12 +302,16 @@ def decompile(path, root):
         map_entities.append(entity_text(pairs))
     # Collision-only tool materials still need shader definitions. Rendering is
     # supplied by RSM1, so these shader references retain their original names.
+    # They are nodraw: drawn, they would also be shadow casters in the bake, and
+    # player-clip ceilings then hide the sun from most of a map (mp_lf_stacks).
+    collision_only = {name for name in names if name not in shaders and 'sky' not in name}
     for name in names: shaders.setdefault(name,(0x200,4 if 'sky' in name else 0))
     shader_text = ''
     for name,(kind,flags) in sorted(shaders.items()):
         body = '$shadertype '+{0:'LitFlatGeneric',0x200:'LitBumpGeneric',0x400:'UnlitGeneric',0x600:'UnlitTSGeneric'}[kind]
         if flags&4: body += '\n $compileflag sky\n $surfaceflag sky'
         if flags&16: body += '\n $compileflag trans'
+        if name in collision_only: body += '\n $compileflag nodraw'
         if 'clip' in name:
             body += '\n $contentflag playerclip' if 'human' in name or 'player' in name else ''
         shader_text += 'textures/'+name+'\n{\n '+body+'\n}\n'

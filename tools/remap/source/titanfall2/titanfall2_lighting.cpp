@@ -28,6 +28,7 @@
 */
 
 #include "../respawn/stage_timer.h"
+#include <set>
 #include "../remap.h"
 #include "../bspfile_abstract.h"
 #include <chrono>
@@ -196,6 +197,34 @@ int EnvironmentIndex(const entity_t &e, int fallback) {
     if (value && value[0] == '*')
         return atoi(value + 1);
     return fallback;
+}
+
+// The environment that lights the playable map: the first light_environment no
+// light_environment_volume claims. Every retail TF2 MP map has exactly one; 19 of
+// 23 put the menu stage at *0 and play at *1 (Angel City, Black Water Canal and
+// both Coliseums the other way round). Without volumes, environment 0.
+int gameplayEnvironment = -1;
+int GameplayEnvironment() {
+    if (gameplayEnvironment >= 0)
+        return gameplayEnvironment;
+    std::set<int> claimed;
+    for (const entity_t &e : entities)
+        if (e.classname_is("light_environment_volume"))
+            claimed.insert(EnvironmentIndex(e, -1));
+    int counter = 0;
+    gameplayEnvironment = 0;
+    for (const entity_t &e : entities) {
+        if (!e.classname_is("light_environment"))
+            continue;
+        const int environment = EnvironmentIndex(e, counter++);
+        if (!claimed.count(environment)) {
+            gameplayEnvironment = environment;
+            break;
+        }
+    }
+    if (gameplayEnvironment != 0)
+        Sys_Printf("%9d gameplay light environment\n", gameplayEnvironment);
+    return gameplayEnvironment;
 }
 
 // Convex light_environment_volume brushes: "*trigger_brush_B_plane_P" "nx ny nz d",
@@ -381,10 +410,10 @@ static bool IsSkyMesh(std::size_t index) {
 
 /*
     EmitShadowEnvironments()
-    One shadow environment per light environment. Environment 0 owns opaque and
-    alpha-tested world shadow meshes for its sun's cascaded shadows, plus a
-    light-space tree of static props; other environments (the menu stage) own
-    none, so their dynamic shadows stay out of gameplay.
+    One shadow environment per light environment. The gameplay environment
+    (GameplayEnvironment()) owns opaque and alpha-tested world shadow meshes for its
+    sun's cascaded shadows, plus a light-space tree of static props; other
+    environments (the menu stage) own none, so their dynamic shadows stay out of gameplay.
 */
 static void EmitShadowEnvironments() {
     std::map<int, Vector3> suns;  // environment -> sun direction
@@ -394,7 +423,7 @@ static void EmitShadowEnvironments() {
     if (suns.empty())
         return;
     if (g_game->bspVersion == 29 && !Titanfall::Bsp::levelInfo.empty()) {
-        const auto gameplaySun = suns.find(0);
+        const auto gameplaySun = suns.find(GameplayEnvironment());
         if (gameplaySun != suns.end())
             Titanfall::Bsp::levelInfo.front().unk2 = gameplaySun->second;
     }
@@ -498,7 +527,7 @@ static void EmitShadowEnvironments() {
         expected++;
         const int32_t firstNode = static_cast<int32_t>(Titanfall2::Bsp::csmAABBNodes.size());
         const int32_t firstRef = static_cast<int32_t>(Titanfall2::Bsp::csmObjReferences.size());
-        const bool gameplay = environment == 0;
+        const bool gameplay = environment == GameplayEnvironment();
         if (!gameplay || !EmitCsmTree(normal)) {
             Titanfall::CellAABBNode_t &root = Titanfall2::Bsp::csmAABBNodes.emplace_back();
             root = {};
@@ -531,7 +560,7 @@ void Titanfall2::CollectLight(const entity_t &e) {
         if (e.classname_is("light_environment")) {
             const V3 origin = OriginForEntity(e);
             const int environment = EnvironmentIndex(e, environments++);
-            const bool gameplay = environment == 0;
+            const bool gameplay = environment == GameplayEnvironment();
             PendingLight ambient;
             ambient.environment = environment;
             ambient.light.type = LightType::Ambient;
@@ -551,8 +580,8 @@ void Titanfall2::CollectLight(const entity_t &e) {
             sun.light.direction = DirectionForEntity(e, -90);
             if (!ColourForKey(e, "_light", sun.light.intensity))
                 sun.light.intensity = {1, 1, 1};
-            // Surfaces bake against environment 0; other environments (e.g. the
-            // menu stage) light only their light_environment_volume's probes.
+            // Surfaces bake against the gameplay environment; others (the menu
+            // stage) light only their light_environment_volume's probes.
             sun.light.realtime = gameplay;
             sun.record = BaseRecord(sun.light, 3);
             sun.record.normal = Vector3(sun.light.direction.x, sun.light.direction.y, sun.light.direction.z);

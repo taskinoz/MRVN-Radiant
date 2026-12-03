@@ -408,3 +408,44 @@ and the slide covers 885 units against 449 for sprint-and-stop. The server repor
 `flowstate-map/slide2-20261203/live-samples.json` (`make_slide_check.py`).
 
 FS-07 stays open for the level-change part, which needs a working runtime first.
+
+### December 3: ziplines
+
+**Retail form.** A line is a `zipline` whose `link_to_guid_0` names the `link_guid`
+of its end. Season 3 desertlands writes the end as `zipline_end`, the Firing Range
+as a second `zipline`; both work. The start carries `ZiplineVersion 3` and
+`_zipline_rest_point_0..N` from the editor's rope simulation: point 0 is the start,
+the last is the end. Across about 250 retail lines (S2 canyonlands, S3 desertlands,
+Firing Range) the count is `clamp(floor(length / 250) + 1, 3, 16)` for single
+spans. Lines with `ZiplineLengthScale 1` that are not vertical sag about 3.8-5% of
+their length. Vertical lines and those with a smaller scale are nearly straight.
+
+**In game.** The fixture adds five lines to the model yard, each running from
+y -1500 (z 300) to y 300 (z 150), with retail keyvalues and a `zipline_end`:
+
+| x | Rest points | Ride |
+| --- | --- | --- |
+| -1950 | none, inside a `trigger_no_zipline` brush | 3.0 s, end to end |
+| -1800 | none | 3.0 s; also 2.25 s when mounted at y -1000 |
+| -1650 | two (start and end) | 2.85 s, straight and taut |
+| -1500 | eight, sagging 3.8% (retail count rule) | 2.95 s |
+| -1350 | eight, the desertlands curve, rotated and moved | 3.1 s |
+
+The server finds five `zipline` entities, each linked to its end. A player placed
+below a line, facing along it, mounts with `Zipline_TryUse()`. The rider hangs
+about 75-95 units below the cable, sways up to 50 units sideways on a hanging
+rope (none on the straight one), and drops off at the end. All five cables draw on
+the client. The straight line is taut; the others hang.
+
+remap needs no change: it sorts `zipline` and `zipline_end` into `_script.ent` and
+keeps every key, rest points included. It does not generate rest points, because the
+engine hangs a rope that has none.
+
+A lane through a solid stops the rider: the first lanes ran through the yard's
+green pillar and dropped the rider at the pillar's face (y -1216 = -1200 - 16 hull)
+whatever the rest points were. `trigger_no_zipline` does not stop riding; Flowstate's
+scripts only cull it or list it among placement triggers.
+
+Evidence: `flowstate-map/zipline-evidence/` (`checks.json` with ride tracks,
+`lanes.json`, the compiled `_script.ent`) and `run-zip2/` screenshots; scripts
+`build_zipline_test.py` (`MRVN_ZIP_LANES` picks lane types) and `zipline_checks.py`.

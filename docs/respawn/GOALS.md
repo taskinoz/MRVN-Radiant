@@ -853,15 +853,28 @@ shadows and trigger touch also work.
     dead by 16 s) report touching inside and not outside. `trigger_soundscape` is not on the
     server, as with retail's Firing Range (0 on its server, 26 in its `_snd.ent`).
     `trigger_no_zipline` and `_no_grapple` exist but never report touching (no touch
-    filters, as in retail); their effect needs a zipline or grapple test. remap sorts all
+    filters, as in retail). A player still rides a zipline inside `trigger_no_zipline`
+    (APEX-27); Flowstate's scripts only cull it or list it for placement checks, so it
+    probably blocks placing ziplines, which is untested. remap sorts all
     seven into the same `.ent` files as retail. Evidence: `.local/respawn/flowstate-map/
     triggers/checks.json` (`build_trigger_test.py`, `trigger_checks.py`).
 - [ ] **APEX-25 Modes and playlists** `[unproven]`: survival (ring/deathfield,
   loot, drop path) plus every playlist beyond the tested Flowstate-script setup,
   with full mode discovery recorded.
 - [ ] **APEX-26 Multiplayer first-person session** `[missing]`.
-- [ ] **APEX-27 Retail gameplay entities** `[research]`: ziplines, doors,
+- [ ] **APEX-27 Retail gameplay entities** `[partial]`: ziplines, doors,
   minimap, loading screen and level RPak contents.
+  - Ziplines, 3 December 2026, on Flowstate (Season 3 server, Season 30 client): five
+    authored `zipline` entities, each linked by `link_to_guid_0` to a `zipline_end`
+    with retail keyvalues, compiled by remap into `_script.ent`. All five cables draw.
+    A player mounted from the server (`Zipline_TryUse`) rides each 1,800-unit line end
+    to end in about 3 s, also when mounted halfway. Rest points are optional: no
+    points (the engine hangs the rope itself), two points (a taut straight line, as
+    Flowstate's `CreateZipline` makes), a 3.8% sag, and a real desertlands curve all
+    ride. remap therefore passes `_zipline_rest_point_N` through and does not
+    generate them. Details and the retail point-count rule:
+    [RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md#december-3-ziplines). Not yet covered: R5Reloaded, vertical
+    lines, and a player using the use key from the client.
 
 ### Navigation and AI
 

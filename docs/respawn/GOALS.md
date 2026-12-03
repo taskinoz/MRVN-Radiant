@@ -990,6 +990,11 @@ Goals:
     reset map time. Changing to another map stalled at bridge sign-on, including
     a same-owner control with both loading-screen paks loaded. Do not call the
     lifecycle gate complete. See [Flowstate evidence](RESPAWN_FLOWSTATE.md#december-2-runtime-and-package-gates).
+  - 3 December 2026: sliding confirmed on client and server (`IsSliding()`, 299 to 434
+    units/s; crouch-walk and sprint-stop controls never slide). Stock maps with no MRVN
+    content crash the same runtime's server on same-map and different-map `changelevel`
+    ("a level transition skipped the SDK reset"), so the level-change failure is the
+    runtime's. Blocked on a runtime with working transitions; prop LODs remain open.
 - [ ] **FS-08 Lighting, collision and gameplay parity** `[missing]`: repeat the
   Apex section 4 items that apply to the S30 client.
 

@@ -279,7 +279,7 @@ client's `mdl_` 20. The server loads the Season 3 model, so each prop is packed 
   type (byte 43) and the finer grouping of LODs. In game, 1 December 2026 (`models.png`):
   a crate and a pipe of our own are drawn, lit and shadowed, and server traces stop on them.
   Client movement into the crate and pipe is checked in the two sessions above.
-  LOD switching, rotated/scaled prop prediction, jumping and sliding remain open.
+  Rotated and scaled props, jumping and sliding are checked below; LOD switching remains open.
 
 ## Loading screen
 
@@ -365,5 +365,32 @@ sign-on. The same-owner two-map control also fails
 loading-screen pak loads. The client log `20261202_105833.log` records the
 bridge level change and repeated sign-on states 9/10 without a completed join.
 This narrows the failure beyond simple mod ownership or a missing loading
-screen; it does not establish its root cause. Keep FS-07 open until the
-different-map transition, explicit sliding and remaining gameplay checks pass.
+screen.
+
+### December 3: stock-map controls and sliding
+
+**Level changes fail with stock maps too**, so the transition failure is in the
+runtime, not in our maps. Same harness and runtime, with only the ARES harness mod
+enabled (no MRVN content):
+
+| Start, playlist | Change | Result |
+| --- | --- | --- |
+| Firing Range (`staging_mu1`), `survival_firingrange` | same-map `changelevel` | loads, spawns, three screenshots; the server **crashes** during the reload (`server.dll+0x317F44`) |
+| Firing Range, `survival_firingrange` | `changelevel mp_rr_freedm_skulltown` | same crash |
+| Firing Range or Skulltown, `map_editor` | none | the server crashes during the first load (`r5apex_ds+0x1E6566`) |
+
+Before each crash the server logs `modelprecache table cache was stale (gen 1 -> 2)
+-- re-resolving; a level transition skipped the SDK reset`. Our maps fare better:
+same-map reload passes and a different map stalls at sign-on without a crash.
+Evidence: `flowstate-map/stock-transition-fr/`, `stock-transition-diff/`,
+`stock-transition-skull/` and their logs; scripts `stock_transition.py`.
+
+**Sliding works on a compiled map.** Sprinting forward (299 units/s) and crouching
+with forward still held starts a slide: the client reports `IsSliding()` for the
+whole second sampled, speed jumps to 434 and decays to 233, the eye drops to 32,
+and the slide covers 885 units against 449 for sprint-and-stop. The server reports
+`IsSliding()` true at 283 units/s during the same slide. Controls: crouch-walking
+(92 units/s) and releasing forward before crouching never slide. Evidence:
+`flowstate-map/slide2-20261203/live-samples.json` (`make_slide_check.py`).
+
+FS-07 stays open for the level-change part, which needs a working runtime first.

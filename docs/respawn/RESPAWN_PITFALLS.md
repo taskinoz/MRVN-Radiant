@@ -88,12 +88,29 @@ mod id.
 
 ## Harnesses and games
 
-- The Flowstate and R5 consoles take one command per call
-  (`Expected one bounded console command`). Send them one at a time.
-- `flowstate_harness.py` defaults to `C:/Games/Flowstate`. Pass `--game` and `--runtime`
+The ARES harnesses (`../ARES/harnesses/adapters/`) are the ones to run. MRVN-Radiant's
+`tools/respawn/r1_harness.py`, `tfo_harness.py`, `r5_harness.py` and `r5_harnessctl.py`
+are older forks that drifted, and agents kept fixing the wrong copy. ARES commit `ab503c6`
+(3 December 2026) ported their drop options, so nothing is lost by using ARES. It also
+fixed the following:
+
+| Was | Now |
+| --- | --- |
+| `Expected one bounded console command` (Flowstate, R5) for `a; b` | Split on `;` outside quotes and sent as separate commands |
+| `report.json` missing after bad checks, a missing install or a staging error | Always written, with `loaded: false` and the error |
+| Intro videos at every launch (`-novid` is ignored by R1Delta and Apex) | `startupvids.txt` emptied, original kept as `startupvids.txt.ares-original`; `--keep-startup-videos` opts out; `harness_common.py restore-videos <media>` restores it |
+| Northstar waited out `--timeout` after "Lost connection to Origin" | Stops at once and says to sign in to the EA app |
+| Flowstate "server never loaded the map", with nothing else | The report adds the last server console lines and the server's exit code |
+| A checks file with a BOM failed to parse | Read as `utf-8-sig` |
+
+Still to watch:
+
+- Flowstate has no default `--game`. Pass `--game` and `--runtime`
   (`F:/Games/Apex Detours/Flowstate` and `.../.ares-flowstate` here).
-- R1Delta sometimes exits before its control server starts, and loads time out. Retry with
-  `--attempts`, and read the game log before changing the map.
+- R1Delta sometimes exits before its control server starts ("exited with code 0"). On
+  3 December 2026 it did so on every launch: see the "Blocked on you" table in GOALS.md.
+  Retry with `--attempts`, and check that R1Delta starts from its own launcher before
+  changing the map.
 - The R1 harness rejects a BOM in `r1/addonlist.txt`.
 - Northstar's process is `NorthstarLauncher.exe`. It needs a signed-in EA app; without one
   it drops with "Lost connection to Origin" after the map loads.

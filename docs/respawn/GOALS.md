@@ -1060,6 +1060,7 @@ otherwise.
 | --- | --- | --- |
 | HV-03 | Open each gamepack in MRVN-Radiant and check the generated `retail_entities.ent` loads | ALL-06 |
 | HV-04 | A RenderDoc/PIX draw-count capture of the Apex cell fixture, or a convar that locks visibility | APEX-06, making multi-cell the default |
+| R1Delta launch | R1Delta 3.0.5 exits with code 0 about 12 s after launch, before its control server or any map, on every try since 3 December 2026. Retail `mp_fracture` too, with or without startup videos, `-multiple`, `-usemcp` or the `MRVN.QuakeE1M1` addon. It worked on 30 November. Start R1Delta from its own launcher and say whether it reaches the menu | Every R1Delta check (TF1 goals) |
 
 Agents: add new rows here when work waits on the user, and remove them when
 answered.

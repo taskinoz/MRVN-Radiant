@@ -162,8 +162,14 @@ The full list, with the error text each one prints, is
 - **Python packages:** no `zstandard` (decompress a pak with RSX before `rpak.py`); scipy is
   broken by numpy 2; PIL cannot read BC6H/BC7 DDS (use `texconv`). Read JSON written by
   PowerShell as `utf-8-sig`; `r1/addonlist.txt` must have no BOM.
-- **Harness consoles take one command**: no `;` chains for Flowstate/R5. Pass `--game` and
-  `--runtime`; the defaults are not this machine's paths.
+- **Use the ARES harnesses** (`../ARES/harnesses/adapters/`). The copies in
+  `tools/respawn/` (`r1_harness.py`, `tfo_harness.py`, `r5_harness.py`, `r5_harnessctl.py`)
+  are older forks; ARES has everything they had. Pass `--game` (and `--runtime` for
+  Flowstate) every time. The harnesses empty `startupvids.txt` to skip the intro videos
+  (`--keep-startup-videos` opts out), split `;` chains into single console commands, and
+  write `report.json` even when a run fails before it starts.
+- **Northstar needs a signed-in EA app.** Without one the client leaves the map with
+  "Lost connection to Origin".
 - **Squirrel:** no `string + bool`; camera values must be floats.
 - **A game that is running locks its paks**: `PermissionError` on rebuild. Close it first.
 - **Compare renamed builds with renamed builds.** A loose map under a retail name crashed

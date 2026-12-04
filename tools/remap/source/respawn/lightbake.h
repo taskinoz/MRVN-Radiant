@@ -430,9 +430,12 @@ struct Options {
     double minimumSkyVisibility = 0.0; // optional diffuse floor; direct sun shadows are unchanged
     double luxelSize = 16.0;       // world units per texel, for sub-texel shadow samples
     int bounceSamples = 16;        // cosine-weighted gather rays per texel for one diffuse bounce (0: off)
-    // Multiplier on gathered indirect light. 3 brings Quake E1M1 (dark textures,
-    // sparse lights) into retail Coliseum's SKY A range (mean ~0.02, p95 ~0.07).
-    double bounceScale = 3.0;
+    // Multiplier on gathered indirect light. The gather already returns indirect
+    // irradiance in the units of the static lights, so 1 is the physical value
+    // (as in the Apex baker). The old default of 3 matched Coliseum's median of
+    // nonzero texels; 87% of its atlas is zero and its charted mean is 0.003.
+    // Against retail Stacks in game, 3 was 1.8-3.9x too bright (TF2-13).
+    double bounceScale = 1.0;
     double bounceCell = 32.0;      // radiance grid cell size
     double bounceDistance = 2048;  // gather ray length
     double rayOffset = 0.5;        // start rays off the surface along its normal

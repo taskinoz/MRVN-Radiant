@@ -382,8 +382,9 @@ SKY A now includes one diffuse bounce:
 
 Albedo is the shader's average texture colour, linearised and clamped to
 0.02–0.9. Probes gather the same grid over the full sphere. The bounce scale
-defaults to 3, which brings E1M1's SKY A (median 0.0032 → 0.0215, p90 0.0069 → 0.057) into
-retail Coliseum's range. Worldspawn `_bouncescale` overrides it, and 0 turns
+defaulted to 3, which brought E1M1's SKY A (median 0.0032 → 0.0215, p90 0.0069 → 0.057) into
+retail Coliseum's range; that target was a misreading, and the default is now 1
+(see the Stacks rebake below). Worldspawn `_bouncescale` overrides it, and 0 turns
 bounce off. Harness captures show darker walls lifted: in the `start-back` view,
 near-black pixels dropped from 43% to 36%.
 
@@ -538,18 +539,43 @@ are unchanged.
 without an image averaged the white placeholder (0.9 after clamping), which is every
 material in a recovered scene. It now keeps the neutral 0.5, as the Apex baker does.
 
-**Bounce strength, open.** Decoded linear SKY A means: retail 0.35, remap 0.19 with
-no bounce, 1.59 at the default `_bouncescale 3`. Retail Coliseum is 0.003 against
-remap's 0.085. That points to a default near 0.3-0.4 for 0.5 albedo, but the original
-calibration used another reading of Coliseum's SKY A, so the decode needs checking
-first (TF2-13).
+**Bounce strength (5 December).** The SKY A decode is the same everywhere: RGBM,
+rgb/255 × (1/64 + a/64), with each page storing plane A then plane B. The earlier
+Coliseum figure (0.014) and the 26 November table were medians of *nonzero* texels:
+
+| Retail map | Zero texels | Nonzero median | Charted mean |
+| --- | --- | --- | --- |
+| Coliseum | 87% | 0.014 | 0.003 |
+| Fracture | 31% | 0.038 | 0.059 |
+| Angel City | 15% | 0.049 | 0.073 |
+| Colony | 21% | 0.169 | 0.311 |
+| Stacks | 21% | 0.205 | 0.338 |
+
+(Linear luminance. The older note gave Angel City 0.082; this extract reads 0.049.)
+The bounce default of 3 was tuned against that Coliseum figure. The gather returns
+irradiance in the units of the static lights already in SKY A, so the default is now 1,
+as in the Apex baker. Stacks in game, frame luminance against retail per camera:
+
+| `_bouncescale` | SKY A mean | Error | Luminance vs retail |
+| --- | --- | --- | --- |
+| 3 (old default) | 1.56 | 0.19-0.35 | 1.75-3.87x |
+| 1 (new default) | 0.64 | 0.09-0.23 | 1.40-2.50x |
+| 0.5 | 0.41 | 0.06-0.14 | 1.19-1.72x |
+| 0 | 0.18 | 0.021-0.055 | 0.97-1.14x |
+
+Bounce off matches retail best, although its SKY A is about half of retail's. So some
+other term remap writes is brighter than retail's (the SKY B ambient or the sun), and
+bounce cannot be tuned further until that is found. The rest of the difference is
+brighter specular on floors and crates (cubemaps). Recovered scenes use albedo 0.5;
+darker real textures would bounce less.
 
 **Models are needed for the bake.** Stacks' 68 prop models live in its own VPK, which
 remap does not read; Coliseum's come from `mp_common`. `extract_map_models.py` copies
 them into the project's `assets/models/` for this local test. Most of the difference
 above was not from props.
 
-Evidence: `.local/respawn/parity/mp_lf_stacks/` (`capture-*`, `measure-*` per build,
+Evidence: `.local/respawn/parity/mp_lf_stacks/` (`capture-*`, `measure-*` per build;
+`-b0`, `-b0.5`, `-b1` and `-albedo-b3` are the bounce series,
 `variants/`), scripts in `.local/respawn/flowstate-map/` (`bake_variants.py` reports
 SKY A per worldspawn setting).
 

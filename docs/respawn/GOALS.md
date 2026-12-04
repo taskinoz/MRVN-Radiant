@@ -457,10 +457,17 @@ also work.
   see ALL-10.
   - 3 December 2026: the bounce in SKY A is too strong against retail. Decoded linear
     SKY A means: Stacks retail 0.35, remap 1.59 at the default `_bouncescale 3`, 0.19
-    with no bounce. Coliseum retail 0.003, remap 0.085. The earlier calibration
-    ("Coliseum mean ~0.02") disagrees with this decode, so check the decode, then
-    retune the default on maps with real albedo (recovered scenes have no images and
-    use 0.5).
+    with no bounce. Coliseum retail 0.003, remap 0.085.
+  - 5 December 2026: the decode is right; every tool uses the same RGBM formula and
+    plane layout. The old "Coliseum 0.014" was the median of *nonzero* texels, and
+    87% of Coliseum's atlas is zero (charted mean 0.003). The gather already returns
+    irradiance in static-light units, so the default is now 1, as in the Apex baker.
+    In game on Stacks, luminance against retail per camera: bounce 3 1.75-3.87x,
+    1 1.40-2.50x, 0.5 1.19-1.72x, 0 0.97-1.14x (error 0.021-0.055, the best match).
+    So remap's other terms are already as bright as retail's SKY A plus everything
+    else, although remap's SKY A is lower (0.19 against 0.35). Open: which engine
+    term remap overstates (SKY B ambient or the sun) before bounce can be tuned
+    further. The rest of the difference is brighter specular (cubemaps).
 - [ ] **TF2-14 Switchable lights** `[research]`: entity I/O toggles or style
   strings, if any engine path exists. Feeds ALL-09.
 - [x] **TF2-15 CMA value** `[unproven]`: the placeholder is 5.0 near menu anchors

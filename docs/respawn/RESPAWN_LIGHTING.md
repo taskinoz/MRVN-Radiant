@@ -579,6 +579,102 @@ Evidence: `.local/respawn/parity/mp_lf_stacks/` (`capture-*`, `measure-*` per bu
 `variants/`), scripts in `.local/respawn/flowstate-map/` (`bake_variants.py` reports
 SKY A per worldspawn setting).
 
+## All 36 retail TF2 maps (5 December 2026)
+
+Coliseum and Stacks are small, so every retail TF2 map was surveyed: 23 MP and 13 SP
+(`.local/respawn/lighting-survey/`: `extract_all.py`, `survey.py`, `envrule.py`,
+`summarize.py`; `summary.csv` has every column). SKY A is sampled on up to 120,000
+charted texels per page; luminance is linear.
+
+| Map | Pages | Sun / ambient (gameplay) | SKY A mean | Up / side / down | SKY B length | Texels with a sun slot |
+| --- | --- | --- | --- | --- | --- | --- |
+| mp_angel_city | 5 | 3.61 / 0.83 | 0.164 | 0.14 / 0.18 / 0.18 | 0.52 | 26% |
+| mp_black_water_canal | 7 | 6.24 / 0.74 | 0.149 | 0.16 / 0.13 / 0.25 | 0.63 | 34% |
+| mp_coliseum | 2 | 2.61 / 0.73 | 0.003 | 0.00 / 0.00 / 0.00 | 0.92 | 41% |
+| mp_colony02 | 3 | 6.38 / 0.72 | 0.288 | 0.21 / 0.36 / 0.37 | 0.56 | 34% |
+| mp_complex3 | 4 | 4.34 / 1.20 | 0.205 | 0.21 / 0.21 / 0.18 | 0.44 | 17% |
+| mp_crashsite3 | 5 | 6.96 / 1.06 | 0.104 | 0.13 / 0.10 / 0.09 | 0.46 | 9% |
+| mp_drydock | 6 | 4.76 / 0.82 | 0.131 | 0.14 / 0.13 / 0.10 | 0.55 | 24% |
+| mp_eden | 5 | 5.50 / 0.94 | 0.247 | 0.30 / 0.27 / 0.12 | 0.64 | 25% |
+| mp_forwardbase_kodai | 7 | 6.95 / 1.18 | 0.239 | 0.23 / 0.24 / 0.24 | 0.65 | 27% |
+| mp_glitch | 3 | 2.76 / 0.80 | 0.302 | 0.28 / 0.32 / 0.28 | 0.65 | 31% |
+| mp_grave | 4 | 7.35 / 0.68 | 0.124 | 0.10 / 0.14 / 0.17 | 0.62 | 32% |
+| mp_homestead | 5 | 6.66 / 0.84 | 0.187 | 0.17 / 0.18 / 0.29 | 0.72 | 33% |
+| mp_lf_deck | 3 | 5.68 / 1.16 | 0.196 | 0.18 / 0.19 / 0.24 | 0.39 | 21% |
+| mp_lf_meadow | 3 | 4.06 / 1.28 | 0.109 | 0.10 / 0.13 / 0.09 | 0.55 | 20% |
+| mp_lf_stacks | 2 | 4.06 / 1.56 | 0.337 | 0.41 / 0.29 / 0.33 | 0.57 | 26% |
+| mp_lf_township | 3 | 5.50 / 1.16 | 0.138 | 0.13 / 0.14 / 0.16 | 0.45 | 15% |
+| mp_lf_traffic | 2 | 5.50 / 0.87 | 0.294 | 0.31 / 0.28 / 0.27 | 0.60 | 22% |
+| mp_lf_uma | 4 | 4.83 / 1.45 | 0.207 | 0.18 / 0.21 / 0.25 | 0.38 | 13% |
+| mp_relic02 | 7 | 3.93 / 0.58 | 0.200 | 0.22 / 0.18 / 0.24 | 0.46 | 20% |
+| mp_rise | 6 | 3.85 / 0.95 | 0.261 | 0.34 / 0.22 / 0.35 | 0.28 | 13% |
+| mp_thaw | 2 | 4.92 / 1.51 | 0.285 | 0.24 / 0.30 / 0.32 | 0.47 | 24% |
+| mp_wargames | 3 | 0.08 / 0.04 | 0.417 | 0.48 / 0.40 / 0.29 | 0.53 | 33% |
+| sp_beacon | 9 | 5.21 / 1.46 | 0.209 | 0.25 / 0.19 / 0.22 | 0.50 | 16% |
+| sp_beacon_spoke0 | 12 | 8.38 / 0.34 | 0.105 | 0.13 / 0.11 / 0.07 | 0.19 | 5% |
+| sp_boomtown | 11 | 4.98 / 0.00 | 0.236 | 0.39 / 0.19 / 0.27 | 0.20 | 13% |
+| sp_boomtown_end | 11 | 4.92 / 0.33 | 0.117 | 0.23 / 0.08 / 0.09 | 0.23 | 6% |
+| sp_boomtown_start | 6 | 3.98 / 1.64 | 0.188 | 0.39 / 0.12 / 0.13 | 0.24 | 3% |
+| sp_crashsite | 6 | 7.24 / 0.44 | 0.099 | 0.12 / 0.10 / 0.06 | 0.55 | 14% |
+| sp_hub_timeshift | 9 | 1.06 / 0.15 | 0.204 | 0.26 / 0.18 / 0.19 | 0.46 | 28% |
+| sp_s2s | 9 | 5.43 / 0.81 | 0.196 | 0.25 / 0.17 / 0.18 | 0.58 | 24% |
+| sp_sewers1 | 8 | 3.26 / 0.73 | 0.186 | 0.23 / 0.18 / 0.12 | 0.29 | 12% |
+| sp_skyway_v1 | 9 | 4.69 / 1.17 | 0.132 | 0.17 / 0.12 / 0.10 | 0.34 | 8% |
+| sp_tday | 9 | 3.17 / 0.73 | 0.231 | 0.32 / 0.20 / 0.16 | 0.51 | 19% |
+| sp_timeshift_spoke02 | 10 | 1.06 / 0.15 | 0.216 | 0.29 / 0.20 / 0.17 | 0.29 | 14% |
+| sp_training | 5 | 3.68 / 0.80 | 0.153 | 0.10 / 0.21 / 0.12 | 0.69 | 39% |
+
+`mp_coliseum_column` matches Coliseum. Wargames' gameplay environment is nearly
+black (sun 0.08, ambient 0.04); its 1,085 static lights light it.
+
+What the survey shows:
+
+- **SKY A is 0.10-0.42 on every map but Coliseum.** MP median 0.20, SP 0.19.
+  Coliseum (0.003, 70% zero, one static light) is the only dark map; it was a poor
+  calibration target.
+- **SKY A does not follow the sky ambient.** Wargames has the weakest ambient and the
+  brightest SKY A; Coliseum the reverse. Down-facing texels get about as much as
+  up-facing ones on MP maps (median ratio 1.05), and texels in sun and in shade get
+  similar values. SKY A is baked indirect light plus static lights; the ambient
+  reaches surfaces through SKY B. remap also puts `_ambientscale` (0.04) of the
+  ambient into SKY A, which retail does not appear to do.
+- **SP maps are more enclosed:** SKY B length median 0.34 against 0.55 on MP, and up
+  to 12 lightmap pages.
+- **remap's colour conversion is exact.** Every `_light` and `_ambient` on all 36 maps
+  gives the retail world-light intensity with `(c/255)^2.2 × brightness/255`.
+- **Exactly one environment per map has no volume** on all 36 maps, and it owns most
+  sun texels; the gameplay-environment rule holds for SP too.
+- **Volume-claimed environments light their region (TF2-32).** Lightmap texels inside
+  a `light_environment_volume` reference that environment's sun: 27 texels on every
+  MP menu stage, but 408k and 50k on `sp_hub_timeshift`, 126k on `sp_crashsite`,
+  91k on `sp_boomtown_end` and 240k on `sp_timeshift_spoke02`. remap gives only the
+  gameplay environment a realtime sun.
+- **Retail puts a sun slot on few texels:** 3-41% (MP median 25%). remap's Stacks
+  rebake has 63%.
+
+**Plane edits in game (retail Stacks).** One plane at a time was changed in the retail
+BSP and captured against the unchanged map (`plane_edit.py`, `lump_swap.py`). Retail
+BSPs embed the lighting lumps and also ship `.bsp_lump` sidecars (the embedded RTL has
+9 bytes per texel, the sidecar 8; SKY is identical). The client reads the embedded
+copy; editing only the sidecar changed nothing.
+
+| Change | Frame luminance vs retail | Error |
+| --- | --- | --- |
+| SKY A × 0 | 0.76-0.96 | 0.013-0.055 |
+| SKY A × 2 | 1.09-1.47 | 0.026-0.094 |
+| SKY B length → 1 | 1.07-1.36 | 0.020-0.072 |
+| Sun RTL mask → 255 or → 0 | 1.00 | ≤ 0.010 (noise) |
+| remap's cubemaps (2 instead of 6) | 1.00 | ≤ 0.008 |
+| remap's light probes | 0.59-0.93 | 0.032-0.089 |
+| remap rebake (bounce 0), SKY A × 0 | 0.80-1.11 | 0.021-0.060 |
+
+The sun's lightmap mask has no visible effect in these views: the cascaded shadow
+maps shadow the sun. remap's probes are darker than retail's, and remap's surfaces
+without SKY A are 5-15% brighter than retail's in four of seven views, so the two
+errors partly cancel; the bright term is on the surfaces (SKY B or the materials).
+Retail's probes in remap's BSP crashed the client. The decompiler now writes retail's
+cubemap origins (CUBEMAPS lump) as `env_cubemap`, so later rebakes have all six.
+
 ## Remaining work
 
 Updated 6 November 2026; the earlier list predated work since done (bounce

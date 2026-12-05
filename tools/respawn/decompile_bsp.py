@@ -300,6 +300,11 @@ def decompile(path, root):
         if p['lighting_origin'] is not None:
             pairs += [['_remap_prop_lighting_origin',' '.join(map(str,p['lighting_origin']))]]
         map_entities.append(entity_text(pairs))
+    # Retail compiles env_cubemap away; CUBEMAPS (lump 0x2A) keeps each origin as
+    # three int32 plus a zero word. Without them remap places its own few
+    # (mp_lf_stacks: 2 instead of 6), which changes specular everywhere.
+    for x, y, z, _ in struct.iter_unpack('<3iI', payload(path,inv,0x2A)):
+        map_entities.append(entity_text([['classname','env_cubemap'],['origin',f'{x} {y} {z}']]))
     # Collision-only tool materials still need shader definitions. Rendering is
     # supplied by RSM1, so these shader references retain their original names.
     # They are nodraw: drawn, they would also be shadow casters in the bake, and

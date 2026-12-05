@@ -468,6 +468,19 @@ also work.
     else, although remap's SKY A is lower (0.19 against 0.35). Open: which engine
     term remap overstates (SKY B ambient or the sun) before bounce can be tuned
     further. The rest of the difference is brighter specular (cubemaps).
+  - 5 December 2026, all 36 retail maps (23 MP, 13 SP) and plane edits in game; see
+    [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#all-36-retail-tf2-maps-5-december-2026).
+    Retail SKY A means are 0.10-0.42 (MP median 0.20, SP 0.19); Coliseum (0.003) is
+    the only dark map. SKY A does not follow the sky ambient, so it holds baked
+    indirect and static light only. On retail Stacks, SKY A off gives 0.76-0.96x
+    frame luminance, SKY B at full length 1.07-1.36x, and the sun's RTL mask (0 or 255
+    everywhere) nothing. With SKY A off in both builds, remap's surfaces are still
+    5-15% brighter, while remap's probes make props darker (0.59-0.93x).
+- [ ] **TF2-32 Suns of volume-claimed environments** `[gap]`: retail lights the
+  lightmap inside each `light_environment_volume` with that environment's sun. On SP
+  maps these are large regions (`sp_hub_timeshift`: 408k and 50k texels;
+  `sp_crashsite`: 126k), and the MP menu stage gets 27. remap gives only the gameplay
+  environment a realtime sun, so other regions get the wrong sun and ambient.
 - [ ] **TF2-14 Switchable lights** `[research]`: entity I/O toggles or style
   strings, if any engine path exists. Feeds ALL-09.
 - [x] **TF2-15 CMA value** `[unproven]`: the placeholder is 5.0 near menu anchors

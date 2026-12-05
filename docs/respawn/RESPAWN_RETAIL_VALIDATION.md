@@ -52,6 +52,43 @@ selected cross-lump rules.
 | World indices stay under 0x300000 | **24** | 0x300000 limits the indices drawn in one frame. 13 retail worlds are larger in total (`sp_beacon_spoke0` 1.41×, `mp_eden` 1.17×). **remap's warning and AGENTS.md corrected** |
 | Entity partition table (14 MP maps) | **no** | Missed 25 classes used by retail, including `script_ref` (34 maps), `script_mover_lightweight` (20) and every SP `npc_*`; several fell into the BSP lump. **Regenerated from all 36 maps plus the lobby: 244 entries, none changed** |
 
+## Titanfall 2 in game (5 December 2026)
+
+Each test edits one thing in a retail map, using
+`.local/respawn/lighting-survey/claim_edit.py`, which edits the embedded lump and its
+`.bsp_lump` sidecar.
+
+- **Setup:** the edited map loads under a new name in Northstar. It is captured from seven
+  fixed views at locked exposure (`parity_capture.py`) and compared with the unedited map
+  (`measure_parity.py`).
+- **Reading the numbers:** an unedited copy captured in its own session sets the noise:
+  mean sRGB error 0.0014–0.0086 and luminance ratio 0.996–1.009. That noise is mostly
+  moving cloud shadows.
+
+| Test (map) | Luminance ratio | Mean sRGB error | Verdict |
+| --- | --- | --- | --- |
+| Unedited copy (Stacks) | 0.996–1.009 | 0.0014–0.0086 | noise floor |
+| RTL C all 0, as remap writes it (Stacks, 316,600 texels changed) | 0.999–1.017 | 0.0024–0.0088 | no effect |
+| RTL C all 4 (Stacks) | 0.997–1.012 | 0.0017–0.0083 | no effect |
+| Mesh cubemaps by remap's rule (Stacks, 401 of 1,763 meshes) | 0.997–1.018 | 0.0025–0.0087 | no effect |
+| Every mesh on cubemap 0 (Stacks) | 1.000–1.015 | 0.0035–0.0084 | no effect |
+| Every mesh with no cubemap, 0xFF (Stacks) | 0.998–1.009 | 0.0015–0.0085 | no effect |
+| PHYSICS_COLLIDE empty, as remap writes it (Wargames, three `fog_volume` models) | 0.990–1.003 | 0.0002–0.0197 | no effect (repeat noise up to 0.0257) |
+| remap Stacks rebuild, light order now retail, against the old order | same ratios as the old build (1.40–2.51, ±0.01) | same | order is neutral |
+
+What follows:
+
+- **RTL C** does nothing visible. Leaving it 0 is safe, so TF2-33 is closed.
+- **The mesh cubemap byte** has no visible effect in Stacks' views. Even removing every
+  mesh's cubemap changed nothing beyond noise, and so did swapping remap's cubemaps in
+  (above). Stacks' world materials barely reflect, so mismatches in the 61% rule
+  cost nothing visible there. A map with glossy floors still needs checking before TF2-34
+  can close.
+- **`fog_volume` physics:** Wargames' fog looks the same without its physics data. Whether
+  the engine uses that data for anything else, such as the intro pods' own fog, is
+  untested.
+- **The light order** changes nothing visible. It now matches retail anyway.
+
 ## Titanfall 1 format (17 TFO maps, 6 TF1 samples)
 
 All seven hold on all 23 maps:
@@ -64,15 +101,44 @@ All seven hold on all 23 maps:
 - PHYSICS_COLLIDE starts with the world model.
 - There is one `light_environment`.
 
+### In game: patched Titanfall Online (5 December 2026)
+
+R1Delta now loads Titanfall 2 maps, and its players use this project, so it no longer
+checks TF1 claims independently. TF1 tests use Titanfall Online with the Sentry patch
+(`tfo_sentry_patch.py run -- tfo_harness.py`). Unpatched, TFO overflows its stack in the
+NVIDIA driver before the menu.
+
+- **Setup:** retail `mp_angel_city` from TFO's `assets_dump`, with one change made by
+  `.local/respawn/lighting-survey/tf1_edit.py`, loads under its own name. Six views are
+  taken from spawns and one from above. TFO can't lock exposure, and the player lands a
+  few pixels differently each launch.
+- **Reading the numbers:** a second unedited launch sets the noise: luminance ratio
+  0.842-1.003 and mean error up to 0.028.
+
+| Change | Luminance ratio (views 1-6) | Looks |
+| --- | --- | --- |
+| Unedited, second launch | 1.000 1.000 0.842 1.003 0.999 1.000 | same |
+| SKY B alpha all 0 (sunlit) | 1.001 1.005 0.970 1.008 0.999 1.003 | same |
+| SKY B alpha all 255 (blocked) | 0.997 1.007 0.991 1.005 0.999 0.991 | same |
+| SKY A zeroed | 0.959 0.890 0.904 0.824 0.978 0.990 | darker shade |
+| TEXTURE_DATA reflectivity 0 | 1.001 1.005 1.004 1.006 0.999 1.000 | same |
+
+What follows:
+
+- **SKY A** is read: removing it darkens shaded areas by up to 18%.
+- **SKY B alpha:** the sun-occlusion alpha that retail stores, and remap now writes, has
+  no visible effect in these views. Cascaded shadow maps draw the sun's shadows.
+- **Reflectivity** has no visible effect at run time; it matters only to a compiler's
+  bounce pass.
+
 The TF1 partition table gained eight classes from TFO (`func_breakable`,
 `trigger_multiple`, `prop_control_panel` and others); none changed.
 
 ## Open
 
 - **TF2-32:** suns of volume-claimed environments.
-- **Mesh cubemap rule:** about 39% of retail meshes don't follow it. Source picks the
-  nearest cubemap visible from the surface; that is the next thing to test.
-- **RTL C:** remap writes 0 where retail stores the light count. Test in game whether it
-  matters.
-- **Menu-stage shadow mesh,** and physics for `fog_volume` brush models: untested in game.
+- **Mesh cubemap rule:** about 39% of retail meshes don't follow it, but on Stacks the
+  choice has no visible effect. Before working out the real rule (Source picks the
+  nearest cubemap visible from the surface), check a map with glossy floors.
+- **Menu-stage shadow mesh:** untested in game.
 - **The other TF1 maps:** need a reader for R1Delta's repacked VPKs.

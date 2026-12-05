@@ -11,8 +11,8 @@ the runtime accepts the map and nothing renders, collides or plays wrongly.
 
 | Release | Target | Runtime pin |
 | --- | --- | --- |
-| 1.0 | Titanfall 1 | R1Delta `app-3.0.5` (acceptance benchmark) |
-| 1.0 | Titanfall Online | TFORevive Core `135` (secondary; local Sentry patch kept for testing) |
+| 1.0 | Titanfall 1 | R1Delta `app-3.0.5` (informative only since 5 December 2026: it now loads TF2 maps and its players use this project, so it can't check TF1 claims) |
+| 1.0 | Titanfall Online | TFORevive Core `135` with the local Sentry patch (`tfo_sentry_patch.py run --`): the TF1-format benchmark |
 | 1.0 | Titanfall 2 | Northstar (`R2OneHashReplay` / `R2MapHarness` profiles; pin by `Northstar.dll` hash) |
 | 1.0 | Apex Legends Season 3 | R5Reloaded SDK 2.3, `R5pc_r5launch_N1094_CL456479` |
 | 1.1 | Apex Legends via R5Flowstate | `R5pc_r5-301_J28_CL11570498_FSv30_1`, game version `v3.0.1.28`, SDK `R5FlowstateSDK005` |
@@ -481,18 +481,22 @@ also work.
   maps these are large regions (`sp_hub_timeshift`: 408k and 50k texels;
   `sp_crashsite`: 126k), and the MP menu stage gets 27. remap gives only the gameplay
   environment a realtime sun, so other regions get the wrong sun and ambient.
-- [ ] **TF2-33 RTL light count** `[gap]`: the ninth byte of each embedded RTL texel
+- [x] **TF2-33 RTL light count** `[gap]`: the ninth byte of each embedded RTL texel
   counts the realtime lights that reach it. It is nonzero on 9-52% of texels on all 36
   retail maps; remap writes 0. Test in game whether the client reads it
   ([RESPAWN_RETAIL_VALIDATION.md](RESPAWN_RETAIL_VALIDATION.md)).
+  - Closed 5 December 2026 in Northstar: retail Stacks with every RTL C byte set to 0, or
+    to 4, looks the same as the unedited map (frame luminance 0.997-1.017x, error within
+    the noise between sessions). Writing 0 is fine.
 - [ ] **TF2-34 Mesh cubemap rule** `[research]`: the rule remap uses (the
   highest-priority `envmap_volume`, else the nearest cubemap) matches 60.8% of 237,248
   retail meshes: 74.9% inside volumes, 52.2% outside. On seven maps it matched 80%.
   Next test: the nearest cubemap visible from the mesh.
 - [ ] **TF2-35 Menu stage and fog physics** `[gap]`: in retail, the menu stage's
   shadow environment owns one shadow mesh and one CSM node, and `fog_volume` brush models
-  have PHYSICS_COLLIDE data (100 models on 13 maps). remap writes neither. Neither has
-  been tested in game.
+  have PHYSICS_COLLIDE data (100 models on 13 maps). remap writes neither.
+  - 5 December 2026, Northstar: retail Wargames with its physics data emptied shows the
+    same fog from six spawns and above (within noise). The menu shadow mesh is untested.
 - [ ] **TF2-14 Switchable lights** `[research]`: entity I/O toggles or style
   strings, if any engine path exists. Feeds ALL-09.
 - [x] **TF2-15 CMA value** `[unproven]`: the placeholder is 5.0 near menu anchors
@@ -1092,7 +1096,7 @@ otherwise.
 | --- | --- | --- |
 | HV-03 | Open each gamepack in MRVN-Radiant and check the generated `retail_entities.ent` loads | ALL-06 |
 | HV-04 | A RenderDoc/PIX draw-count capture of the Apex cell fixture, or a convar that locks visibility | APEX-06, making multi-cell the default |
-| R1Delta launch | R1Delta 3.0.5 exits with code 0 about 12 s after launch, before its control server or any map, on every try since 3 December 2026. Retail `mp_fracture` too, with or without startup videos, `-multiple`, `-usemcp` or the `MRVN.QuakeE1M1` addon. It worked on 30 November. Start R1Delta from its own launcher and say whether it reaches the menu. The install's VPKs were rewritten on 4 December 2026, and tf2vpk can no longer read them ("non-eof chunk terminator must equal the block index"). A repair or reinstall may explain both | Every R1Delta check (TF1 goals); checking retail claims on all TF1 maps |
+| R1Delta launch | R1Delta 3.0.5 exits with code 0 about 12 s after launch, before its control server or any map, on every try since 3 December 2026. Retail `mp_fracture` too, with or without startup videos, `-multiple`, `-usemcp` or the `MRVN.QuakeE1M1` addon. It worked on 30 November. Start R1Delta from its own launcher and say whether it reaches the menu. The install's VPKs were rewritten on 4 December 2026, and tf2vpk can no longer read them ("non-eof chunk terminator must equal the block index"). A repair or reinstall may explain both | Informative R1Delta runs only (TFO is the TF1 benchmark since 5 December 2026); reading the other retail TF1 maps |
 
 Agents: add new rows here when work waits on the user, and remove them when
 answered.

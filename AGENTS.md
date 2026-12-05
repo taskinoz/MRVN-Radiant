@@ -46,7 +46,7 @@ read them from the user's own install at build time.
 
 | | Titanfall 1 | Titanfall Online | Titanfall 2 | Apex Season 3 | R5Flowstate |
 | --- | --- | --- | --- | --- | --- |
-| Runtime | R1Delta (benchmark) | TFORevive (secondary) | Northstar | R5Reloaded | Season 30 client + Season 3 server |
+| Runtime | R1Delta (informative only) | TFORevive with the Sentry patch (TF1-format benchmark) | Northstar | R5Reloaded | Season 30 client + Season 3 server |
 | remap | `-game titanfallonline` | `-game titanfallonline` | `-game titanfall2` | `-game apexlegends` | same BSP as Season 3 |
 | BSP | rBSP 29 | rBSP 29 | rBSP 37 | rBSP 47 | server 47, client 52 |
 | World materials | VMT + VTF | VMT + VTF | RPak v7 (`matl`, `txtr`) | RPak v8 | RPak v8, Season 30 asset versions |

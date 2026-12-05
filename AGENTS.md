@@ -212,9 +212,10 @@ The full list, with the error text each one prints, is
    (`$contentflag playerclip` with `nodraw`) at the roof and edges. A `trigger_hurt` brush
    alone did not hurt in TF2.
 10. **Navmesh or AIN** for anything that walks. A hull that fits no spawn is left out.
-11. **Visibility.** `_viewportals "1"` for anything bigger than one room. Keep TF2 worlds
-    under 3,145,728 padded indices (`audit_tf2_budget.py`) and Apex S3 at 32 lightmap pages
-    (`_remap_luxelsize`).
+11. **Visibility.** `_viewportals "1"` for anything bigger than one room. TF2 draws at most
+    3,145,728 world indices per frame; a world above that in total (`audit_tf2_budget.py`)
+    needs portals so no view sees it all (13 of 36 retail maps are larger, up to 1.41x).
+    Keep Apex S3 at 32 lightmap pages (`_remap_luxelsize`).
 12. **Text and images.** A display name (TF2: `_english.txt` tokens; Flowstate:
     `resource/*_english.txt`), a loading screen pak `<map>_loadscreen.rpak` (1920x1080 BC1;
     Flowstate: `--loadscreen`) and a minimap. The minimap has no tool yet.

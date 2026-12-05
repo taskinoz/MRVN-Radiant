@@ -39,6 +39,7 @@ says what was tested in game and what wasn't. The tools are indexed in
 | [RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md) | Packaging an R5Flowstate map, its client BSP (52), and using RSX |
 | [RESPAWN_TF1_PHASE2.md](RESPAWN_TF1_PHASE2.md) | Phase 2 parity checklist, remaining tasks and reproducible TFO baseline |
 | [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md) | Lightmaps, sun, probes and the baker |
+| [RESPAWN_RETAIL_VALIDATION.md](RESPAWN_RETAIL_VALIDATION.md) | Every encoded retail claim re-checked on all 36 TF2 maps and 23 TF1-format maps |
 | [RESPAWN_BUILD_PERFORMANCE.md](RESPAWN_BUILD_PERFORMANCE.md) | Compiler speed, memory, worker budgets and before/after output checks |
 | [RESPAWN_TRICOLL_PORTALS.md](RESPAWN_TRICOLL_PORTALS.md) | Triangle collision and view portals |
 | [RESPAWN_GAME_LUMP.md](RESPAWN_GAME_LUMP.md) | Game lumps and static prop placement |

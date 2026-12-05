@@ -983,7 +983,9 @@ def tf2_light_class_checks(bsp):
         stream.seek(offset)
         level = struct.unpack("<4I3f", stream.read(length))
     found = [(light[13], light[22]) for light in lights]
-    expected = [(5, 0), (3, 24), (2, 28), (2, 56), (1, 4), (1, 28)]
+    # Retail order (all 36 TF2 maps): ambients, suns, realtime spots, realtime
+    # points, baked spots, baked points.
+    expected = [(5, 0), (3, 24), (2, 28), (2, 56), (1, 28), (1, 4)]
     if found != expected:
         raise RuntimeError(f"light-class world lights: {found}, expected {expected}")
     suns = [light for light in lights if light[13] == 3]

@@ -379,9 +379,12 @@ void CompileR2BSPFile() {
    Warns when the world model may exceed the retail engine's index capacity
 */
 void Titanfall2::CheckWorldIndexBudget(std::size_t firstMesh) {
-    // The retail engine compares world indices against 0x300000. Odd triangle
-    // counts are padded to pairs; this per-mesh estimate is inherited research,
-    // see docs/respawn/RESPAWN_GRAVEMIND.md and tools/respawn/audit_tf2_budget.py.
+    // The retail engine compares the world indices it submits in one frame
+    // against 0x300000. Odd triangle counts are padded to pairs; this per-mesh
+    // estimate is inherited research, see docs/respawn/RESPAWN_GRAVEMIND.md and
+    // tools/respawn/audit_tf2_budget.py. It counts every mesh as visible: 13 of
+    // 36 retail maps exceed it in total (sp_beacon_spoke0 1.41x, mp_eden 1.17x)
+    // and rely on visibility, so it only matters for a map without portals.
     constexpr std::uint64_t capacity = 0x300000;
     std::uint64_t padded = 0;
     for (std::size_t i = firstMesh; i < Titanfall::Bsp::meshes.size(); i++) {
@@ -392,8 +395,8 @@ void Titanfall2::CheckWorldIndexBudget(std::size_t firstMesh) {
     Sys_Printf("%9llu estimated padded world indices (%.2f%% of retail capacity)\n",
                (unsigned long long)padded, 100.0 * padded / capacity);
     if (padded > capacity)
-        Sys_FPrintf(SYS_WRN, "WARNING: World model exceeds the retail Titanfall 2 index capacity of %llu\n",
-                    (unsigned long long)capacity);
+        Sys_FPrintf(SYS_WRN, "WARNING: World model has more indices than Titanfall 2 draws in one frame (%llu); "
+                    "it needs visibility (_viewportals) so no view submits them all\n", (unsigned long long)capacity);
 }
 
 

@@ -658,7 +658,9 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     Sys_Printf("--- EmitLighting ---\n");
     const auto started = std::chrono::steady_clock::now();
 
-    // Retail TF2 order: ambient, suns, spots, points. Hardware indices skip ambients.
+    // Retail TF2 order (all 36 retail maps, 5 December 2026): ambients, suns,
+    // realtime spots, realtime points, then baked spots and baked points.
+    // Hardware indices skip ambients.
     // Retail TF1 puts every realtime light before the baked ones (unshadowed
     // spots, shadowed spots, points), because its lightmap stores realtime light
     // slots as one-byte hardware indices (Angel City: 200 realtime of 676).
@@ -668,7 +670,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
             const LightType t = p.light.type;
             if (t == LightType::Ambient) return 0;
             if (t == LightType::Sun) return 1;
-            if (!tf1) return t == LightType::Spot ? 2 : 3;
+            if (!tf1) return (p.light.realtime ? 2 : 4) + (t == LightType::Spot ? 0 : 1);
             if (!p.light.realtime) return t == LightType::Spot ? 5 : 6;
             // Flag-14 spots ("realtime_shadows" 1/2) precede flag-30 spots.
             if (t == LightType::Spot) return (p.record.flags & FlagNoRealtimeShadows) ? 3 : 2;

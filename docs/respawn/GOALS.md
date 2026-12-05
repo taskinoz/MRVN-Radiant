@@ -481,6 +481,18 @@ also work.
   maps these are large regions (`sp_hub_timeshift`: 408k and 50k texels;
   `sp_crashsite`: 126k), and the MP menu stage gets 27. remap gives only the gameplay
   environment a realtime sun, so other regions get the wrong sun and ambient.
+- [ ] **TF2-33 RTL light count** `[gap]`: the ninth byte of each embedded RTL texel
+  counts the realtime lights that reach it. It is nonzero on 9-52% of texels on all 36
+  retail maps; remap writes 0. Test in game whether the client reads it
+  ([RESPAWN_RETAIL_VALIDATION.md](RESPAWN_RETAIL_VALIDATION.md)).
+- [ ] **TF2-34 Mesh cubemap rule** `[research]`: the rule remap uses (the
+  highest-priority `envmap_volume`, else the nearest cubemap) matches 60.8% of 237,248
+  retail meshes: 74.9% inside volumes, 52.2% outside. On seven maps it matched 80%.
+  Next test: the nearest cubemap visible from the mesh.
+- [ ] **TF2-35 Menu stage and fog physics** `[gap]`: in retail, the menu stage's
+  shadow environment owns one shadow mesh and one CSM node, and `fog_volume` brush models
+  have PHYSICS_COLLIDE data (100 models on 13 maps). remap writes neither. Neither has
+  been tested in game.
 - [ ] **TF2-14 Switchable lights** `[research]`: entity I/O toggles or style
   strings, if any engine path exists. Feeds ALL-09.
 - [x] **TF2-15 CMA value** `[unproven]`: the placeholder is 5.0 near menu anchors
@@ -1080,7 +1092,7 @@ otherwise.
 | --- | --- | --- |
 | HV-03 | Open each gamepack in MRVN-Radiant and check the generated `retail_entities.ent` loads | ALL-06 |
 | HV-04 | A RenderDoc/PIX draw-count capture of the Apex cell fixture, or a convar that locks visibility | APEX-06, making multi-cell the default |
-| R1Delta launch | R1Delta 3.0.5 exits with code 0 about 12 s after launch, before its control server or any map, on every try since 3 December 2026. Retail `mp_fracture` too, with or without startup videos, `-multiple`, `-usemcp` or the `MRVN.QuakeE1M1` addon. It worked on 30 November. Start R1Delta from its own launcher and say whether it reaches the menu | Every R1Delta check (TF1 goals) |
+| R1Delta launch | R1Delta 3.0.5 exits with code 0 about 12 s after launch, before its control server or any map, on every try since 3 December 2026. Retail `mp_fracture` too, with or without startup videos, `-multiple`, `-usemcp` or the `MRVN.QuakeE1M1` addon. It worked on 30 November. Start R1Delta from its own launcher and say whether it reaches the menu. The install's VPKs were rewritten on 4 December 2026, and tf2vpk can no longer read them ("non-eof chunk terminator must equal the block index"). A repair or reinstall may explain both | Every R1Delta check (TF1 goals); checking retail claims on all TF1 maps |
 
 Agents: add new rows here when work waits on the user, and remove them when
 answered.

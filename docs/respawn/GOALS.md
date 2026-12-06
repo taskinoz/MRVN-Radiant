@@ -1120,9 +1120,13 @@ answered.
   `%LOCALAPPDATA%/R1Delta/current` started again and loaded retail `mp_box` through the
   ARES harness (`--r1delta .../R1Delta/current`). Its VPKs are in R1Delta's own format; the
   patched tf2vpk reads them (`tools/respawn/tf2vpk/`).
-  - **Still open:** a harness `views` step makes R1Delta quit on retail maps too. The
-    control server refuses connections afterwards and the game window is gone. Runs
-    with only traces finish.
+  - **Views fixed (6 December 2026):** the harness had sent `screenshot <name>`, which
+    crashes R1Delta 5.0.10. It now sends the bare numbered `screenshot` in an isolated
+    `-r1delta_userdir`, with `PrintWindow` and then a checked screen grab as fallbacks.
+    Six runs in a row (retail `mp_box` with 4 views, a freshly compiled room with 2 views
+    loaded as an addon) finished with 18 engine captures, no crash, and `addonlist.txt`
+    unchanged. A run with engine screenshots off captured both views with `PrintWindow`
+    while other windows covered the game.
 
 - [x] **HV-01 Apex cubemap reflections**: `apex-envballs-chrome-zoom.png`
   shows the `weapon_cubemap` chrome ball in each test room.

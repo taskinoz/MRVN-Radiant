@@ -112,9 +112,23 @@ Still to watch:
   R1Delta starts from its own launcher before changing the map.
 - **R1Delta's app folder is now `%LOCALAPPDATA%/R1Delta/current`, not `app-*`.** Pass
   `--r1delta .../R1Delta/current` to the R1 harness.
-- **A `views` step makes R1Delta quit** (6 December 2026, retail `mp_box` too). The
-  harness then reports `URLError ... actively refused` and a desktop screenshot
-  (`window-fallback`). Leave `views` out until this is fixed; traces work.
+- **`screenshot <name>` crashes R1Delta 5.0.10** (unhandled C++ exception 0xe06d7363;
+  the control server then refuses connections). `jpeg <name>` and `cl_screenshotname`
+  write nothing. Only the bare `screenshot` (or `jpeg`) works: it writes the next
+  numbered `<map>NNNN.tga` to `<userdir>/Respawn/R1Delta/Screenshots`, where the user
+  directory is Saved Games unless `-r1delta_userdir DIR` is given. The ARES R1 harness
+  uses the bare command in an isolated user directory (`OUTPUT/r1delta_userdir`). It falls
+  back to `PrintWindow` with `PW_RENDERFULLCONTENT`, then to a screen grab that it refuses
+  while another window covers the game. `capture_methods` in `report.json` names the
+  method used for each view.
+- **R1Delta crash reports open in Notepad** (`current/crashes/r1delta_crash_*.log`). A
+  desktop screen grab saved them as game frames before the harness checked that nothing
+  covered the game. The harness now copies the report's `SUMMARY` line into `errors`.
+- **An old `mp_tf1_e1m1` build (21 November 2026) crashes R1Delta 5.0.10** with heap
+  corruption (0xC0000374, no crash report) right after loading. A freshly compiled TF1
+  map loads, so rebuild old addons before blaming the harness.
+- The ARES R1 harness used to rewrite `r1/addonlist.txt` with CRLF line endings; it now
+  keeps the file's own line endings.
 - The R1 harness rejects a BOM in `r1/addonlist.txt`.
 - Northstar's process is `NorthstarLauncher.exe`. It needs a signed-in EA app; without one
   it drops with "Lost connection to Origin" after the map loads.

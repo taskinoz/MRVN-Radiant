@@ -629,18 +629,59 @@
  ],
  "Titanfall1": [
   [
+   "mp_airbase",
+   "mp_airbase",
    "mp_angel_city",
+   "mp_angel_city",
+   "mp_backwater",
+   "mp_boneyard",
+   "mp_boneyard",
+   "mp_box",
+   "mp_box",
    "mp_colony",
+   "mp_corporate",
    "mp_fracture",
+   "mp_fracture",
+   "mp_harmony_mines",
+   "mp_haven",
+   "mp_haven",
    "mp_lagoon",
-   "mp_relic"
+   "mp_lobby",
+   "mp_lobby_02",
+   "mp_mia",
+   "mp_mia",
+   "mp_nest2",
+   "mp_nest2",
+   "mp_nexus",
+   "mp_nexus",
+   "mp_npe",
+   "mp_npe",
+   "mp_o2",
+   "mp_outpost_207",
+   "mp_outpost_207",
+   "mp_overlook",
+   "mp_relic",
+   "mp_relic",
+   "mp_rise",
+   "mp_runoff",
+   "mp_runoff",
+   "mp_sandtrap",
+   "mp_sandtrap",
+   "mp_smugglers_cove",
+   "mp_smugglers_cove",
+   "mp_swampland",
+   "mp_swampland",
+   "mp_switchback",
+   "mp_training_ground",
+   "mp_wargames",
+   "mp_zone_18"
   ],
   {
    "ambient_generic": {
     "coll": false,
     "partition": "snd",
     "partition_counts": {
-     "snd": 508
+     "snd": 4068
     },
     "partition_unanimous": true
    },
@@ -648,7 +689,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 194
+     "script": 1211
     },
     "partition_unanimous": true
    },
@@ -656,7 +697,7 @@
     "coll": false,
     "partition": "fx",
     "partition_counts": {
-     "fx": 4
+     "fx": 12
     },
     "partition_unanimous": true
    },
@@ -664,7 +705,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 5
+     "bsp": 43
     },
     "partition_unanimous": true
    },
@@ -672,7 +713,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 3
+     "bsp": 14
     },
     "partition_unanimous": true
    },
@@ -680,7 +721,7 @@
     "coll": false,
     "partition": "env",
     "partition_counts": {
-     "env": 5
+     "env": 45
     },
     "partition_unanimous": true
    },
@@ -688,7 +729,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 32
+     "bsp": 194
     },
     "partition_unanimous": true
    },
@@ -696,7 +737,15 @@
     "coll": false,
     "partition": "fx",
     "partition_counts": {
-     "fx": 5
+     "fx": 99
+    },
+    "partition_unanimous": true
+   },
+   "env_tonemap_controller": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 1
     },
     "partition_unanimous": true
    },
@@ -704,7 +753,15 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 2
+     "bsp": 11
+    },
+    "partition_unanimous": true
+   },
+   "func_breakable": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 65
     },
     "partition_unanimous": true
    },
@@ -712,7 +769,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 12
+     "bsp": 383
     },
     "partition_unanimous": true
    },
@@ -720,7 +777,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 3
+     "bsp": 115
     },
     "partition_unanimous": true
    },
@@ -728,7 +785,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 372
+     "bsp": 2112
     },
     "partition_unanimous": true
    },
@@ -736,7 +793,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 93
+     "spawn": 707
     },
     "partition_unanimous": true
    },
@@ -744,7 +801,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 19
+     "script": 115
     },
     "partition_unanimous": true
    },
@@ -752,7 +809,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 400
+     "script": 2807
     },
     "partition_unanimous": true
    },
@@ -760,7 +817,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 5
+     "bsp": 45
     },
     "partition_unanimous": true
    },
@@ -768,7 +825,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 58
+     "bsp": 167
     },
     "partition_unanimous": true
    },
@@ -776,7 +833,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 11012
+     "script": 83032
     },
     "partition_unanimous": true
    },
@@ -784,7 +841,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 355
+     "script": 3278
     },
     "partition_unanimous": true
    },
@@ -792,7 +849,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 22
+     "script": 56
     },
     "partition_unanimous": true
    },
@@ -800,7 +857,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 29
+     "script": 66
     },
     "partition_unanimous": true
    },
@@ -808,7 +865,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 675
+     "script": 4443
     },
     "partition_unanimous": true
    },
@@ -816,7 +873,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 46
+     "script": 434
     },
     "partition_unanimous": true
    },
@@ -824,7 +881,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 83
+     "script": 311
     },
     "partition_unanimous": true
    },
@@ -832,7 +889,7 @@
     "coll": false,
     "partition": "fx",
     "partition_counts": {
-     "fx": 23
+     "fx": 144
     },
     "partition_unanimous": true
    },
@@ -840,7 +897,7 @@
     "coll": false,
     "partition": "fx",
     "partition_counts": {
-     "fx": 1335
+     "fx": 16992
     },
     "partition_unanimous": true
    },
@@ -848,7 +905,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 1
+     "bsp": 34
     },
     "partition_unanimous": true
    },
@@ -856,7 +913,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 7
+     "bsp": 23
     },
     "partition_unanimous": true
    },
@@ -864,7 +921,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 205
+     "spawn": 1309
     },
     "partition_unanimous": true
    },
@@ -872,7 +929,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 53
+     "spawn": 411
     },
     "partition_unanimous": true
    },
@@ -880,7 +937,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 21
+     "spawn": 30
     },
     "partition_unanimous": true
    },
@@ -888,7 +945,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 33
+     "spawn": 288
     },
     "partition_unanimous": true
    },
@@ -896,7 +953,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 10
+     "bsp": 82
     },
     "partition_unanimous": true
    },
@@ -904,7 +961,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 393
+     "spawn": 3461
     },
     "partition_unanimous": true
    },
@@ -912,7 +969,15 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 159
+     "spawn": 1265
+    },
+    "partition_unanimous": true
+   },
+   "info_spawnpoint_marvin": {
+    "coll": false,
+    "partition": "spawn",
+    "partition_counts": {
+     "spawn": 88
     },
     "partition_unanimous": true
    },
@@ -920,7 +985,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 222
+     "spawn": 1548
     },
     "partition_unanimous": true
    },
@@ -928,7 +993,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 100
+     "spawn": 645
     },
     "partition_unanimous": true
    },
@@ -936,7 +1001,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 237
+     "script": 1165
     },
     "partition_unanimous": true
    },
@@ -944,7 +1009,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 24
+     "script": 310
     },
     "partition_unanimous": true
    },
@@ -952,7 +1017,7 @@
     "coll": false,
     "partition": "fx",
     "partition_counts": {
-     "fx": 41
+     "fx": 204
     },
     "partition_unanimous": true
    },
@@ -960,7 +1025,15 @@
     "coll": false,
     "partition": "fx",
     "partition_counts": {
-     "fx": 218
+     "fx": 1478
+    },
+    "partition_unanimous": true
+   },
+   "info_teleport_destination": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 50
     },
     "partition_unanimous": true
    },
@@ -968,7 +1041,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 43
+     "bsp": 121
     },
     "partition_unanimous": true
    },
@@ -976,7 +1049,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 1001
+     "bsp": 16585
     },
     "partition_unanimous": true
    },
@@ -984,7 +1057,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 5
+     "bsp": 46
     },
     "partition_unanimous": true
    },
@@ -992,7 +1065,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 1694
+     "bsp": 13438
     },
     "partition_unanimous": true
    },
@@ -1000,7 +1073,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 79
+     "bsp": 457
     },
     "partition_unanimous": true
    },
@@ -1008,131 +1081,11 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 3
+     "bsp": 39
     },
     "partition_unanimous": true
    },
-   "path_track": {
-    "coll": false,
-    "partition": "script",
-    "partition_counts": {
-     "script": 109
-    },
-    "partition_unanimous": true
-   },
-   "phys_ragdollmagnet": {
-    "coll": false,
-    "partition": "bsp",
-    "partition_counts": {
-     "bsp": 2
-    },
-    "partition_unanimous": true
-   },
-   "prop_dynamic": {
-    "coll": false,
-    "partition": "script",
-    "partition_counts": {
-     "script": 163
-    },
-    "partition_unanimous": true
-   },
-   "prop_exfil_panel": {
-    "coll": false,
-    "partition": "bsp",
-    "partition_counts": {
-     "bsp": 2
-    },
-    "partition_unanimous": true
-   },
-   "prop_physics": {
-    "coll": false,
-    "partition": "bsp",
-    "partition_counts": {
-     "bsp": 615
-    },
-    "partition_unanimous": true
-   },
-   "prop_refuel_pump": {
-    "coll": false,
-    "partition": "script",
-    "partition_counts": {
-     "script": 7
-    },
-    "partition_unanimous": true
-   },
-   "script_ref": {
-    "coll": false,
-    "partition": "script",
-    "partition_counts": {
-     "script": 3
-    },
-    "partition_unanimous": true
-   },
-   "sky_camera": {
-    "coll": false,
-    "partition": "env",
-    "partition_counts": {
-     "env": 10
-    },
-    "partition_unanimous": true
-   },
-   "traverse": {
-    "coll": false,
-    "partition": "script",
-    "partition_counts": {
-     "script": 707
-    },
-    "partition_unanimous": true
-   },
-   "trigger_capture_point": {
-    "coll": false,
-    "partition": "bsp",
-    "partition_counts": {
-     "bsp": 20
-    },
-    "partition_unanimous": true
-   },
-   "trigger_hurt": {
-    "coll": false,
-    "partition": "bsp",
-    "partition_counts": {
-     "bsp": 13
-    },
-    "partition_unanimous": true
-   },
-   "trigger_indoor_area": {
-    "coll": false,
-    "partition": "bsp",
-    "partition_counts": {
-     "bsp": 99
-    },
-    "partition_unanimous": true
-   },
-   "trigger_once": {
-    "coll": false,
-    "partition": "bsp",
-    "partition_counts": {
-     "bsp": 1
-    },
-    "partition_unanimous": true
-   },
-   "trigger_out_of_bounds": {
-    "coll": false,
-    "partition": "bsp",
-    "partition_counts": {
-     "bsp": 48
-    },
-    "partition_unanimous": true
-   },
-   "trigger_soundscape": {
-    "coll": false,
-    "partition": "bsp",
-    "partition_counts": {
-     "bsp": 68
-    },
-    "partition_unanimous": true
-   },
-   "water_lod_control": {
+   "npc_turret_mega_bb": {
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
@@ -1140,11 +1093,171 @@
     },
     "partition_unanimous": true
    },
+   "path_track": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 218
+    },
+    "partition_unanimous": true
+   },
+   "phys_ragdollmagnet": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 4
+    },
+    "partition_unanimous": true
+   },
+   "prop_bigbrother_panel": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 4
+    },
+    "partition_unanimous": true
+   },
+   "prop_control_panel": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 30
+    },
+    "partition_unanimous": true
+   },
+   "prop_dynamic": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 2013
+    },
+    "partition_unanimous": true
+   },
+   "prop_exfil_panel": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 18
+    },
+    "partition_unanimous": true
+   },
+   "prop_physics": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 2931
+    },
+    "partition_unanimous": true
+   },
+   "prop_refuel_pump": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 14
+    },
+    "partition_unanimous": true
+   },
+   "script_marvin_job": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 280
+    },
+    "partition_unanimous": true
+   },
+   "script_ref": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 12
+    },
+    "partition_unanimous": true
+   },
+   "sky_camera": {
+    "coll": false,
+    "partition": "env",
+    "partition_counts": {
+     "env": 91
+    },
+    "partition_unanimous": true
+   },
+   "traverse": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 4050
+    },
+    "partition_unanimous": true
+   },
+   "trigger_capture_point": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 119
+    },
+    "partition_unanimous": true
+   },
+   "trigger_hurt": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 97
+    },
+    "partition_unanimous": true
+   },
+   "trigger_indoor_area": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 523
+    },
+    "partition_unanimous": true
+   },
+   "trigger_multiple": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 217
+    },
+    "partition_unanimous": true
+   },
+   "trigger_once": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 11
+    },
+    "partition_unanimous": true
+   },
+   "trigger_out_of_bounds": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 378
+    },
+    "partition_unanimous": true
+   },
+   "trigger_soundscape": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 549
+    },
+    "partition_unanimous": true
+   },
+   "water_lod_control": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 25
+    },
+    "partition_unanimous": true
+   },
    "worldspawn": {
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 5
+     "bsp": 46
     },
     "partition_unanimous": true
    }
@@ -1158,21 +1271,44 @@
    "mp_coliseum_column",
    "mp_colony02",
    "mp_complex3",
+   "mp_crashsite3",
    "mp_drydock",
+   "mp_eden",
+   "mp_forwardbase_kodai",
    "mp_glitch",
+   "mp_grave",
    "mp_homestead",
+   "mp_lf_deck",
    "mp_lf_meadow",
    "mp_lf_stacks",
+   "mp_lf_township",
+   "mp_lf_traffic",
+   "mp_lf_uma",
    "mp_lobby",
    "mp_relic02",
-   "mp_wargames"
+   "mp_rise",
+   "mp_thaw",
+   "mp_wargames",
+   "sp_beacon",
+   "sp_beacon_spoke0",
+   "sp_boomtown",
+   "sp_boomtown_end",
+   "sp_boomtown_start",
+   "sp_crashsite",
+   "sp_hub_timeshift",
+   "sp_s2s",
+   "sp_sewers1",
+   "sp_skyway_v1",
+   "sp_tday",
+   "sp_timeshift_spoke02",
+   "sp_training"
   ],
   {
    "ambient_generic": {
     "coll": false,
     "partition": "snd",
     "partition_counts": {
-     "snd": 1290
+     "snd": 6446
     },
     "partition_unanimous": true
    },
@@ -1180,7 +1316,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 134
+     "script": 207
     },
     "partition_unanimous": true
    },
@@ -1192,11 +1328,19 @@
     },
     "partition_unanimous": true
    },
+   "checkpoint_disabled_volume": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 31
+    },
+    "partition_unanimous": true
+   },
    "color_correction": {
     "coll": false,
     "partition": "env",
     "partition_counts": {
-     "env": 13
+     "env": 32
     },
     "partition_unanimous": true
    },
@@ -1204,7 +1348,7 @@
     "coll": false,
     "partition": "env",
     "partition_counts": {
-     "env": 15
+     "env": 117
     },
     "partition_unanimous": true
    },
@@ -1212,7 +1356,15 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 24
+     "bsp": 32
+    },
+    "partition_unanimous": true
+   },
+   "env_wind": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 1
     },
     "partition_unanimous": true
    },
@@ -1220,7 +1372,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 101
+     "bsp": 233
     },
     "partition_unanimous": true
    },
@@ -1228,7 +1380,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 3
+     "bsp": 100
     },
     "partition_unanimous": true
    },
@@ -1236,7 +1388,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 4
+     "script": 302
     },
     "partition_unanimous": true
    },
@@ -1244,7 +1396,15 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 12
+     "script": 32
+    },
+    "partition_unanimous": true
+   },
+   "func_brush_lightweight": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 411
     },
     "partition_unanimous": true
    },
@@ -1252,7 +1412,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 22
+     "script": 170
     },
     "partition_unanimous": true
    },
@@ -1260,7 +1420,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 6
+     "bsp": 88
     },
     "partition_unanimous": true
    },
@@ -1268,7 +1428,23 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 570
+     "bsp": 1250
+    },
+    "partition_unanimous": true
+   },
+   "info_airdrop_event": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 20
+    },
+    "partition_unanimous": true
+   },
+   "info_atcoop_weapon_chest": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 21
     },
     "partition_unanimous": true
    },
@@ -1276,7 +1452,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 18
+     "script": 30
     },
     "partition_unanimous": true
    },
@@ -1284,7 +1460,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 33
+     "script": 54
     },
     "partition_unanimous": true
    },
@@ -1292,7 +1468,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 6
+     "script": 8
     },
     "partition_unanimous": true
    },
@@ -1300,7 +1476,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 5
+     "script": 9
     },
     "partition_unanimous": true
    },
@@ -1308,7 +1484,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 8
+     "script": 12
     },
     "partition_unanimous": true
    },
@@ -1316,7 +1492,15 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 5
+     "script": 14
+    },
+    "partition_unanimous": true
+   },
+   "info_dropship_deploy_position": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 124
     },
     "partition_unanimous": true
    },
@@ -1324,7 +1508,15 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 276
+     "script": 380
+    },
+    "partition_unanimous": true
+   },
+   "info_fd_battery_port": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
     },
     "partition_unanimous": true
    },
@@ -1332,7 +1524,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 8
+     "script": 13
     },
     "partition_unanimous": true
    },
@@ -1340,7 +1532,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 81
+     "script": 149
     },
     "partition_unanimous": true
    },
@@ -1348,7 +1540,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 1030
+     "script": 1369
     },
     "partition_unanimous": true
    },
@@ -1356,7 +1548,15 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 34
+     "script": 45
+    },
+    "partition_unanimous": true
+   },
+   "info_fd_turret_site": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
     },
     "partition_unanimous": true
    },
@@ -1364,7 +1564,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 162
+     "spawn": 264
     },
     "partition_unanimous": true
    },
@@ -1372,7 +1572,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 19
+     "script": 64
     },
     "partition_unanimous": true
    },
@@ -1380,7 +1580,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 18
+     "script": 33
     },
     "partition_unanimous": true
    },
@@ -1388,7 +1588,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 247
+     "script": 726
     },
     "partition_unanimous": true
    },
@@ -1404,7 +1604,15 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 8
+     "script": 18
+    },
+    "partition_unanimous": true
+   },
+   "info_fw_titan_barricade": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 5
     },
     "partition_unanimous": true
    },
@@ -1412,7 +1620,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 42
+     "script": 87
     },
     "partition_unanimous": true
    },
@@ -1420,7 +1628,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 86
+     "script": 156
     },
     "partition_unanimous": true
    },
@@ -1428,7 +1636,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 380
+     "script": 694
     },
     "partition_unanimous": true
    },
@@ -1436,7 +1644,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 14
+     "bsp": 28
     },
     "partition_unanimous": true
    },
@@ -1444,7 +1652,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 105
+     "bsp": 729
     },
     "partition_unanimous": true
    },
@@ -1452,7 +1660,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 13
+     "script": 22
     },
     "partition_unanimous": true
    },
@@ -1460,7 +1668,15 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 2
+     "script": 146
+    },
+    "partition_unanimous": true
+   },
+   "info_move_target": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1326
     },
     "partition_unanimous": true
    },
@@ -1468,7 +1684,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 12
+     "script": 242
     },
     "partition_unanimous": true
    },
@@ -1476,7 +1692,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 849
+     "script": 3841
     },
     "partition_unanimous": true
    },
@@ -1484,7 +1700,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 702
+     "script": 1813
     },
     "partition_unanimous": true
    },
@@ -1492,7 +1708,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 1749
+     "script": 3913
     },
     "partition_unanimous": true
    },
@@ -1500,7 +1716,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 1810
+     "script": 3994
     },
     "partition_unanimous": true
    },
@@ -1508,7 +1724,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 1335
+     "script": 3090
     },
     "partition_unanimous": true
    },
@@ -1516,7 +1732,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 97
+     "script": 234
     },
     "partition_unanimous": true
    },
@@ -1524,7 +1740,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 15
+     "script": 18
     },
     "partition_unanimous": true
    },
@@ -1532,7 +1748,7 @@
     "coll": false,
     "partition": "fx",
     "partition_counts": {
-     "fx": 4
+     "fx": 938
     },
     "partition_unanimous": true
    },
@@ -1540,7 +1756,15 @@
     "coll": false,
     "partition": "fx",
     "partition_counts": {
-     "fx": 2008
+     "fx": 11707
+    },
+    "partition_unanimous": true
+   },
+   "info_pet_titan_start": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 7
     },
     "partition_unanimous": true
    },
@@ -1548,7 +1772,39 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 11
+     "script": 32
+    },
+    "partition_unanimous": true
+   },
+   "info_potential_threat_target": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 67
+    },
+    "partition_unanimous": true
+   },
+   "info_pve_guard_spawn": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 20
+    },
+    "partition_unanimous": true
+   },
+   "info_pve_patrol_spawn": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 3
+    },
+    "partition_unanimous": true
+   },
+   "info_spawnpoint_checkpoint": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 105
     },
     "partition_unanimous": true
    },
@@ -1556,7 +1812,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 643
+     "spawn": 1187
     },
     "partition_unanimous": true
    },
@@ -1564,7 +1820,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 61
+     "spawn": 117
     },
     "partition_unanimous": true
    },
@@ -1580,7 +1836,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 93
+     "spawn": 156
     },
     "partition_unanimous": true
    },
@@ -1588,7 +1844,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 22
+     "bsp": 42
     },
     "partition_unanimous": true
    },
@@ -1596,7 +1852,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 1453
+     "spawn": 3046
     },
     "partition_unanimous": true
    },
@@ -1604,7 +1860,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 349
+     "spawn": 690
     },
     "partition_unanimous": true
    },
@@ -1620,7 +1876,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 21
+     "spawn": 30
     },
     "partition_unanimous": true
    },
@@ -1628,7 +1884,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 652
+     "spawn": 1157
     },
     "partition_unanimous": true
    },
@@ -1636,7 +1892,7 @@
     "coll": false,
     "partition": "spawn",
     "partition_counts": {
-     "spawn": 178
+     "spawn": 295
     },
     "partition_unanimous": true
    },
@@ -1644,7 +1900,15 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 5
+     "script": 10
+    },
+    "partition_unanimous": true
+   },
+   "info_startpoint": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 83
     },
     "partition_unanimous": true
    },
@@ -1652,7 +1916,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 388
+     "script": 2056
     },
     "partition_unanimous": true
    },
@@ -1660,7 +1924,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 40
+     "script": 91
     },
     "partition_unanimous": true
    },
@@ -1668,7 +1932,7 @@
     "coll": false,
     "partition": "fx",
     "partition_counts": {
-     "fx": 20
+     "fx": 54
     },
     "partition_unanimous": true
    },
@@ -1676,7 +1940,15 @@
     "coll": false,
     "partition": "fx",
     "partition_counts": {
-     "fx": 74
+     "fx": 138
+    },
+    "partition_unanimous": true
+   },
+   "info_teleport_destination": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 1
     },
     "partition_unanimous": true
    },
@@ -1684,7 +1956,7 @@
     "coll": false,
     "partition": "env",
     "partition_counts": {
-     "env": 4149
+     "env": 17108
     },
     "partition_unanimous": true
    },
@@ -1692,7 +1964,7 @@
     "coll": false,
     "partition": "env",
     "partition_counts": {
-     "env": 28
+     "env": 78
     },
     "partition_unanimous": true
    },
@@ -1700,7 +1972,15 @@
     "coll": false,
     "partition": "env",
     "partition_counts": {
-     "env": 14
+     "env": 43
+    },
+    "partition_unanimous": true
+   },
+   "light_probe_volume": {
+    "coll": false,
+    "partition": "env",
+    "partition_counts": {
+     "env": 33
     },
     "partition_unanimous": true
    },
@@ -1708,7 +1988,7 @@
     "coll": false,
     "partition": "env",
     "partition_counts": {
-     "env": 2841
+     "env": 9520
     },
     "partition_unanimous": true
    },
@@ -1716,7 +1996,711 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
+     "script": 104
+    },
+    "partition_unanimous": true
+   },
+   "mp_titanweapon_leadwall": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 2
+    },
+    "partition_unanimous": true
+   },
+   "mp_titanweapon_meteor": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 3
+    },
+    "partition_unanimous": true
+   },
+   "mp_titanweapon_particle_accelerator": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 2
+    },
+    "partition_unanimous": true
+   },
+   "mp_titanweapon_rocketeer_rocketstream": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 2
+    },
+    "partition_unanimous": true
+   },
+   "mp_titanweapon_sniper": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
+    },
+    "partition_unanimous": true
+   },
+   "mp_titanweapon_sticky_40mm": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_alternator_smg": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 110
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_arc_launcher": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 5
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_autopistol": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 15
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_car": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 12
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_defender": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 4
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_dmr": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 55
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_doubletake": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 37
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_epg": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 17
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_esaw": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 18
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_frag_drone": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 5
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_frag_grenade": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 88
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_g2": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 16
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_grenade_electric_smoke": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 56
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_grenade_emp": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
      "script": 24
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_grenade_gravity": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 15
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_hemlok": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 3
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_hemlok_smg": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 21
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_lmg": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 117
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_lstar": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 8
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_mastiff": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 23
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_mgl": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 20
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_pulse_lmg": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_r97": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 27
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_rocket_launcher": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 3
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_rspn101": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 105
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_satchel": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 55
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_semipistol": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_shotgun": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 47
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_shotgun_pistol": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 28
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_smr": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 2
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_sniper": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 4
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_softball": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 3
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_thermite_grenade": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 129
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_vinson": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 52
+    },
+    "partition_unanimous": true
+   },
+   "mp_weapon_wingman": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 15
+    },
+    "partition_unanimous": true
+   },
+   "npc_bullseye": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 16
+    },
+    "partition_unanimous": true
+   },
+   "npc_drone": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 62
+    },
+    "partition_unanimous": true
+   },
+   "npc_dropship": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 14
+    },
+    "partition_unanimous": true
+   },
+   "npc_dropship_soldiers": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 29
+    },
+    "partition_unanimous": true
+   },
+   "npc_frag_drone": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 30
+    },
+    "partition_unanimous": true
+   },
+   "npc_marvin": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 134
+    },
+    "partition_unanimous": true
+   },
+   "npc_marvin_drone": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 84
+    },
+    "partition_unanimous": true
+   },
+   "npc_pilot_elite": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 6
+    },
+    "partition_unanimous": true
+   },
+   "npc_prowler": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 125
+    },
+    "partition_unanimous": true
+   },
+   "npc_shield_captain_imc": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 22
+    },
+    "partition_unanimous": true
+   },
+   "npc_soldier": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 253
+    },
+    "partition_unanimous": true
+   },
+   "npc_soldier_hero_sarah": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
+    },
+    "partition_unanimous": true
+   },
+   "npc_soldier_imc_antititan": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 27
+    },
+    "partition_unanimous": true
+   },
+   "npc_soldier_imc_lmg": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 16
+    },
+    "partition_unanimous": true
+   },
+   "npc_soldier_imc_rifle": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 218
+    },
+    "partition_unanimous": true
+   },
+   "npc_soldier_imc_shotgun": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 125
+    },
+    "partition_unanimous": true
+   },
+   "npc_soldier_imc_sidearm": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 20
+    },
+    "partition_unanimous": true
+   },
+   "npc_soldier_imc_smg": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 182
+    },
+    "partition_unanimous": true
+   },
+   "npc_soldier_imc_sniper": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 23
+    },
+    "partition_unanimous": true
+   },
+   "npc_soldier_militia": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 53
+    },
+    "partition_unanimous": true
+   },
+   "npc_specialist_imc": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 7
+    },
+    "partition_unanimous": true
+   },
+   "npc_spectre": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 77
+    },
+    "partition_unanimous": true
+   },
+   "npc_spectre_antititan": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 15
+    },
+    "partition_unanimous": true
+   },
+   "npc_spectre_lmg": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
+    },
+    "partition_unanimous": true
+   },
+   "npc_spectre_rack_wall": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 114
+    },
+    "partition_unanimous": true
+   },
+   "npc_spectre_rifle": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 63
+    },
+    "partition_unanimous": true
+   },
+   "npc_spectre_shotgun": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 6
+    },
+    "partition_unanimous": true
+   },
+   "npc_spectre_smg": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 10
+    },
+    "partition_unanimous": true
+   },
+   "npc_spectre_sniper": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 3
+    },
+    "partition_unanimous": true
+   },
+   "npc_stalker": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 153
+    },
+    "partition_unanimous": true
+   },
+   "npc_stalker_crawling": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 4
+    },
+    "partition_unanimous": true
+   },
+   "npc_stalker_crawling_mossy": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 16
+    },
+    "partition_unanimous": true
+   },
+   "npc_stalker_zombie": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 3
+    },
+    "partition_unanimous": true
+   },
+   "npc_stalker_zombie_mossy": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 56
+    },
+    "partition_unanimous": true
+   },
+   "npc_super_spectre": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 114
+    },
+    "partition_unanimous": true
+   },
+   "npc_titan_atlas_stickybomb": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 11
+    },
+    "partition_unanimous": true
+   },
+   "npc_titan_atlas_tracker": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 55
+    },
+    "partition_unanimous": true
+   },
+   "npc_titan_hero_sarah": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
+    },
+    "partition_unanimous": true
+   },
+   "npc_titan_ogre_meteor": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 30
+    },
+    "partition_unanimous": true
+   },
+   "npc_titan_ogre_minigun": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 24
+    },
+    "partition_unanimous": true
+   },
+   "npc_titan_stryder_leadwall": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 28
+    },
+    "partition_unanimous": true
+   },
+   "npc_titan_stryder_rocketeer": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 35
+    },
+    "partition_unanimous": true
+   },
+   "npc_titan_stryder_sniper": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 14
+    },
+    "partition_unanimous": true
+   },
+   "npc_titan_vanguard": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 33
+    },
+    "partition_unanimous": true
+   },
+   "npc_turret_mega": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 8
+    },
+    "partition_unanimous": true
+   },
+   "npc_turret_sentry": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 37
+    },
+    "partition_unanimous": true
+   },
+   "npc_turret_sentry_plasma": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 7
     },
     "partition_unanimous": true
    },
@@ -1728,11 +2712,27 @@
     },
     "partition_unanimous": true
    },
+   "prop_control_panel": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 2
+    },
+    "partition_unanimous": true
+   },
    "prop_dynamic": {
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 150
+     "script": 1715
+    },
+    "partition_unanimous": true
+   },
+   "prop_dynamic_clientside": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 3
     },
     "partition_unanimous": true
    },
@@ -1740,7 +2740,15 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 10
+     "script": 1297
+    },
+    "partition_unanimous": true
+   },
+   "prop_exfil_panel": {
+    "coll": false,
+    "partition": "bsp",
+    "partition_counts": {
+     "bsp": 2
     },
     "partition_unanimous": true
    },
@@ -1748,59 +2756,35 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 280
+     "script": 946
     },
     "partition_unanimous": true
    },
-   "script_marvin_job": {
+   "script_battery_generator": {
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 6
+     "script": 81
     },
     "partition_unanimous": true
    },
-   "script_power_up_other": {
+   "script_bird_alert": {
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 49
+     "script": 43
     },
     "partition_unanimous": true
    },
-   "script_rotator": {
+   "script_collectible": {
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 41
+     "script": 46
     },
     "partition_unanimous": true
    },
-   "sky_camera": {
-    "coll": false,
-    "partition": "env",
-    "partition_counts": {
-     "env": 23
-    },
-    "partition_unanimous": true
-   },
-   "traverse": {
-    "coll": false,
-    "partition": "script",
-    "partition_counts": {
-     "script": 519
-    },
-    "partition_unanimous": true
-   },
-   "trigger_capture_point": {
-    "coll": false,
-    "partition": "script",
-    "partition_counts": {
-     "script": 34
-    },
-    "partition_unanimous": true
-   },
-   "trigger_fw_territory": {
+   "script_combatpath_enemy_reinforce": {
     "coll": false,
     "partition": "script",
     "partition_counts": {
@@ -1808,11 +2792,355 @@
     },
     "partition_unanimous": true
    },
+   "script_combatpath_friendlygoal": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 26
+    },
+    "partition_unanimous": true
+   },
+   "script_combatpath_spawnposition_imc": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
+    },
+    "partition_unanimous": true
+   },
+   "script_combatpath_spawnposition_mil": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 3
+    },
+    "partition_unanimous": true
+   },
+   "script_crane": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 6
+    },
+    "partition_unanimous": true
+   },
+   "script_crane_cargo": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 6
+    },
+    "partition_unanimous": true
+   },
+   "script_door": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 65
+    },
+    "partition_unanimous": true
+   },
+   "script_drone_platform_despawn": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 9
+    },
+    "partition_unanimous": true
+   },
+   "script_drone_platform_large": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 6
+    },
+    "partition_unanimous": true
+   },
+   "script_drone_platform_spawn": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 6
+    },
+    "partition_unanimous": true
+   },
+   "script_frontier_zone": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
+    },
+    "partition_unanimous": true
+   },
+   "script_marvin_drone_job": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 178
+    },
+    "partition_unanimous": true
+   },
+   "script_marvin_job": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 162
+    },
+    "partition_unanimous": true
+   },
+   "script_mover": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 180
+    },
+    "partition_unanimous": true
+   },
+   "script_mover_lightweight": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 736
+    },
+    "partition_unanimous": true
+   },
+   "script_mover_path": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 841
+    },
+    "partition_unanimous": true
+   },
+   "script_pickup_ammo": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 7
+    },
+    "partition_unanimous": true
+   },
+   "script_pickup_health": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 11
+    },
+    "partition_unanimous": true
+   },
+   "script_pickup_health_large": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 7
+    },
+    "partition_unanimous": true
+   },
+   "script_pickup_weapon": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 78
+    },
+    "partition_unanimous": true
+   },
+   "script_power_up_other": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 94
+    },
+    "partition_unanimous": true
+   },
+   "script_ref": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 357
+    },
+    "partition_unanimous": true
+   },
+   "script_rotator": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 176
+    },
+    "partition_unanimous": true
+   },
+   "script_soundeffect": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 56
+    },
+    "partition_unanimous": true
+   },
+   "script_switch": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 26
+    },
+    "partition_unanimous": true
+   },
+   "script_titan_battery": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 23
+    },
+    "partition_unanimous": true
+   },
+   "sky_camera": {
+    "coll": false,
+    "partition": "env",
+    "partition_counts": {
+     "env": 64
+    },
+    "partition_unanimous": true
+   },
+   "stream_hint_point": {
+    "coll": false,
+    "partition": "env",
+    "partition_counts": {
+     "env": 25
+    },
+    "partition_unanimous": true
+   },
+   "toy_arc_switch": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 126
+    },
+    "partition_unanimous": true
+   },
+   "traverse": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 887
+    },
+    "partition_unanimous": true
+   },
+   "trigger_capture_point": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 65
+    },
+    "partition_unanimous": true
+   },
+   "trigger_checkpoint": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 139
+    },
+    "partition_unanimous": true
+   },
+   "trigger_checkpoint_forced": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 7
+    },
+    "partition_unanimous": true
+   },
+   "trigger_checkpoint_safe": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
+    },
+    "partition_unanimous": true
+   },
+   "trigger_checkpoint_silent": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 15
+    },
+    "partition_unanimous": true
+   },
+   "trigger_checkpoint_to_safe_spots": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 4
+    },
+    "partition_unanimous": true
+   },
+   "trigger_deadly_fog": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 2
+    },
+    "partition_unanimous": true
+   },
+   "trigger_death_fall": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 73
+    },
+    "partition_unanimous": true
+   },
+   "trigger_flag_clear": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 24
+    },
+    "partition_unanimous": true
+   },
+   "trigger_flag_set": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 560
+    },
+    "partition_unanimous": true
+   },
+   "trigger_flag_touching": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 166
+    },
+    "partition_unanimous": true
+   },
+   "trigger_friendly": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 57
+    },
+    "partition_unanimous": true
+   },
+   "trigger_friendly_follow": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 13
+    },
+    "partition_unanimous": true
+   },
+   "trigger_fw_territory": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 18
+    },
+    "partition_unanimous": true
+   },
    "trigger_hurt": {
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 32
+     "script": 207
     },
     "partition_unanimous": true
    },
@@ -1820,7 +3148,15 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 97
+     "bsp": 162
+    },
+    "partition_unanimous": true
+   },
+   "trigger_level_transition": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 4
     },
     "partition_unanimous": true
    },
@@ -1828,7 +3164,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 40
+     "script": 88
     },
     "partition_unanimous": true
    },
@@ -1836,7 +3172,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 54
+     "script": 589
     },
     "partition_unanimous": true
    },
@@ -1852,7 +3188,7 @@
     "coll": false,
     "partition": "script",
     "partition_counts": {
-     "script": 2
+     "script": 26
     },
     "partition_unanimous": true
    },
@@ -1860,7 +3196,23 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 191
+     "bsp": 565
+    },
+    "partition_unanimous": true
+   },
+   "trigger_quickdeath": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 426
+    },
+    "partition_unanimous": true
+   },
+   "trigger_quickdeath_checkpoint": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 151
     },
     "partition_unanimous": true
    },
@@ -1868,7 +3220,23 @@
     "coll": false,
     "partition": "snd",
     "partition_counts": {
-     "snd": 238
+     "snd": 782
+    },
+    "partition_unanimous": true
+   },
+   "trigger_spawn": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 238
+    },
+    "partition_unanimous": true
+   },
+   "trigger_teleporter": {
+    "coll": false,
+    "partition": "script",
+    "partition_counts": {
+     "script": 1
     },
     "partition_unanimous": true
    },
@@ -1876,7 +3244,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 4
+     "bsp": 7
     },
     "partition_unanimous": true
    },
@@ -1884,7 +3252,7 @@
     "coll": false,
     "partition": "bsp",
     "partition_counts": {
-     "bsp": 14
+     "bsp": 37
     },
     "partition_unanimous": true
    }

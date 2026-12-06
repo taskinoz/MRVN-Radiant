@@ -1,0 +1,556 @@
+diff --git a/cmd/cmd.go b/cmd/cmd.go
+index ab383fb..55f8ce3 100644
+--- a/cmd/cmd.go
++++ b/cmd/cmd.go
+@@ -9,6 +9,7 @@ import (
+ 	_ "github.com/pg9182/tf2vpk/cmd/init"
+ 	_ "github.com/pg9182/tf2vpk/cmd/list"
+ 	_ "github.com/pg9182/tf2vpk/cmd/lzham"
++	_ "github.com/pg9182/tf2vpk/cmd/pack"
+ 	_ "github.com/pg9182/tf2vpk/cmd/rm"
+ 	_ "github.com/pg9182/tf2vpk/cmd/tarzip"
+ 	_ "github.com/pg9182/tf2vpk/cmd/unpack"
+diff --git a/cmd/list/main.go b/cmd/list/main.go
+index 207137e..9c8f333 100644
+--- a/cmd/list/main.go
++++ b/cmd/list/main.go
+@@ -128,7 +128,7 @@ func main() {
+ 		}
+ 	}
+ 	if Flags.Test {
+-		fmt.Fprintf(os.Stderr, "%d/%d files valid", testErrCount, len(r.Root.File))
++		fmt.Fprintf(os.Stderr, "%d/%d files valid\n", len(r.Root.File)-testErrCount, len(r.Root.File))
+ 		if testErrCount != 0 {
+ 			os.Exit(1)
+ 		}
+diff --git a/cmd/pack/main.go b/cmd/pack/main.go
+new file mode 100644
+index 0000000..facaa7d
+--- /dev/null
++++ b/cmd/pack/main.go
+@@ -0,0 +1,200 @@
++// Package pack writes a new VPK from a folder, optionally in R1Delta's layout.
++package pack
++
++import (
++	"errors"
++	"fmt"
++	"io/fs"
++	"os"
++	"path"
++	"path/filepath"
++	"strings"
++
++	"github.com/pg9182/tf2vpk"
++	"github.com/pg9182/tf2vpk/cmd/root"
++	"github.com/pg9182/tf2vpk/vpkutil"
++	"github.com/spf13/cobra"
++)
++
++var Flags struct {
++	Source  string
++	Output  string
++	Name    string
++	Prefix  string
++	R1Delta bool
++	Zstd    bool
++	Force   bool
++	Verbose bool
++}
++
++var Command = &cobra.Command{
++	GroupID: root.GroupVPKRepack.ID,
++	Use:     "pack src_dir out_dir name",
++	Short:   "Packs a directory into a new VPK (english<name>_dir.vpk and <name>_000.vpk)",
++	Long: `Packs a directory into a new VPK
++
++name is the archive name without the index, such as client_mp_foo.bsp.pak000.
++Flags come from .vpkflags in src_dir if it exists (see init), otherwise every
++file gets load flags 0x101 and no texture flags. Files matching .vpkignore are
++left out.
++
++--r1delta writes R1Delta's revpk layout: 0 between a file's chunks and one more
++NUL after the tree. --zstd compresses chunks with zstd behind R1Delta's marker;
++only R1Delta reads those. Data always goes to the VPK's own _000 archive, never
++to R1Delta's shared delta_common archive.
++`,
++	Args: cobra.ExactArgs(3),
++	Run: func(cmd *cobra.Command, args []string) {
++		Flags.Source, Flags.Output, Flags.Name = args[0], args[1], args[2]
++		main()
++	},
++}
++
++func init() {
++	Command.Flags().StringVar(&Flags.Prefix, "prefix", "english", "directory VPK prefix")
++	Command.Flags().BoolVar(&Flags.R1Delta, "r1delta", false, "write R1Delta's revpk layout")
++	Command.Flags().BoolVar(&Flags.Zstd, "zstd", false, "compress chunks with R1Delta's zstd marker (R1Delta only)")
++	Command.Flags().BoolVarP(&Flags.Force, "force", "f", false, "overwrite existing output")
++	Command.Flags().BoolVarP(&Flags.Verbose, "verbose", "v", false, "list files as they are packed")
++	root.Command.AddCommand(Command)
++}
++
++func main() {
++	if err := pack(); err != nil {
++		fmt.Fprintf(os.Stderr, "error: %v\n", err)
++		os.Exit(1)
++	}
++}
++
++func pack() error {
++	if Flags.Zstd && !Flags.R1Delta {
++		fmt.Fprintf(os.Stderr, "warning: --zstd chunks load only in R1Delta\n")
++	}
++	if strings.ContainsAny(Flags.Name, `/\:`) || !strings.HasSuffix(Flags.Name, ".pak000") {
++		return fmt.Errorf("name must look like client_mp_foo.bsp.pak000")
++	}
++
++	var flags vpkutil.VPKFlags
++	if err := flags.ParseFile(filepath.Join(Flags.Source, vpkutil.VPKFlagsFilename)); errors.Is(err, fs.ErrNotExist) {
++		if err := flags.Add("/", 0x101, 0); err != nil {
++			return err
++		}
++	} else if err != nil {
++		return fmt.Errorf("read vpkflags: %w", err)
++	}
++	var ignore vpkutil.VPKIgnore
++	if err := ignore.ParseFile(filepath.Join(Flags.Source, vpkutil.VPKIgnoreFilename)); errors.Is(err, fs.ErrNotExist) {
++		ignore.AddDefault()
++	} else if err != nil {
++		return fmt.Errorf("read vpkignore: %w", err)
++	}
++
++	ref := tf2vpk.ValvePakRef{Path: Flags.Output, Prefix: Flags.Prefix, Name: Flags.Name}
++	dirPath, blockPath := ref.Resolve(tf2vpk.ValvePakIndexDir), ref.Resolve(0)
++	if err := os.MkdirAll(Flags.Output, 0777); err != nil {
++		return err
++	}
++	mode := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
++	if !Flags.Force {
++		mode |= os.O_EXCL
++	}
++	block, err := os.OpenFile(blockPath, mode, 0666)
++	if err != nil {
++		return fmt.Errorf("create block: %w", err)
++	}
++	defer block.Close()
++
++	dir := tf2vpk.ValvePakDir{
++		Magic:        tf2vpk.ValvePakMagic,
++		MajorVersion: tf2vpk.ValvePakVersionMajor,
++		MinorVersion: tf2vpk.ValvePakVersionMinor,
++	}
++	if Flags.R1Delta {
++		dir.TreePadding = 1
++	}
++	var offset uint64
++	err = filepath.WalkDir(Flags.Source, func(p string, d fs.DirEntry, err error) error {
++		if err != nil {
++			return err
++		}
++		rel, err := filepath.Rel(Flags.Source, p)
++		if err != nil {
++			return err
++		}
++		rel = filepath.ToSlash(rel)
++		if rel == "." {
++			return nil
++		}
++		if ignore.Match(rel) {
++			if d.IsDir() {
++				return fs.SkipDir
++			}
++			return nil
++		}
++		if d.IsDir() || path.Ext(rel) == "" {
++			return nil
++		}
++		data, err := os.ReadFile(p)
++		if err != nil {
++			return err
++		}
++		load, texture := flags.Match(rel)
++		crc := tf2vpk.NewCRC()
++		crc.Write(data)
++		f := tf2vpk.ValvePakFile{Path: strings.ToLower(rel), CRC32: crc.Sum32(), Index: 0, R1DeltaSeparator: Flags.R1Delta}
++		for start := 0; start < len(data) || start == 0; start += int(tf2vpk.ValvePakMaxChunkUncompressedSize) {
++			end := min(start+int(tf2vpk.ValvePakMaxChunkUncompressedSize), len(data))
++			raw := data[start:end]
++			stored := raw
++			if Flags.Zstd && len(raw) > 0 {
++				if z := tf2vpk.CompressR1DeltaZstd(raw); z != nil {
++					stored = z
++				}
++			}
++			if _, err := block.Write(stored); err != nil {
++				return err
++			}
++			f.Chunk = append(f.Chunk, tf2vpk.ValvePakChunk{
++				LoadFlags: load, TextureFlags: texture, Offset: offset,
++				CompressedSize: uint64(len(stored)), UncompressedSize: uint64(len(raw)),
++			})
++			offset += uint64(len(stored))
++			if len(data) == 0 {
++				break
++			}
++		}
++		if len(data) == 0 && !Flags.R1Delta {
++			return fmt.Errorf("%s: empty files need --r1delta (retail VPKs never hold one)", rel)
++		}
++		if Flags.Verbose {
++			fmt.Fprintf(os.Stderr, "%s\n", f.Path)
++		}
++		dir.File = append(dir.File, f)
++		return nil
++	})
++	if err != nil {
++		return err
++	}
++	if len(dir.File) == 0 {
++		return fmt.Errorf("no files to pack in %s", Flags.Source)
++	}
++	if err := dir.SortFiles(); err != nil {
++		return err
++	}
++	if err := block.Close(); err != nil {
++		return err
++	}
++	out, err := os.OpenFile(dirPath, mode, 0666)
++	if err != nil {
++		return fmt.Errorf("create dir: %w", err)
++	}
++	if err := dir.Serialize(out); err != nil {
++		out.Close()
++		return fmt.Errorf("write dir: %w", err)
++	}
++	if err := out.Close(); err != nil {
++		return err
++	}
++	fmt.Fprintf(os.Stderr, "packed %d files into %s\n", len(dir.File), dirPath)
++	return nil
++}
+diff --git a/fs.go b/fs.go
+index 80ceedf..31e98cc 100644
+--- a/fs.go
++++ b/fs.go
+@@ -82,6 +82,13 @@ func (v ValvePakRef) Resolve(i ValvePakIndex) string {
+ 	if v.Name == "" {
+ 		panic("vpk name is required")
+ 	}
++	if i == ValvePakIndexR1Delta {
++		side := "client"
++		if strings.HasPrefix(v.Name, "server_") {
++			side = "server"
++		}
++		return filepath.Join(v.Path, side+"_mp_delta_common.bsp.pak000_000.vpk")
++	}
+ 	var fn string
+ 	if i == ValvePakIndexDir {
+ 		fn = v.Prefix
+diff --git a/go.mod b/go.mod
+index dee9aac..c311952 100644
+--- a/go.mod
++++ b/go.mod
+@@ -10,5 +10,6 @@ require (
+ 
+ require (
+ 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
++	github.com/klauspost/compress v1.17.11 // indirect
+ 	github.com/tetratelabs/wazero v1.8.2 // indirect
+ )
+diff --git a/go.sum b/go.sum
+index 0b0c8e0..09a4c12 100644
+--- a/go.sum
++++ b/go.sum
+@@ -1,6 +1,8 @@
+ github.com/cpuguy83/go-md2man/v2 v2.0.3/go.mod h1:tgQtvFlXSQOSOSIRvRPT7W67SCa46tRHOmNcaadrF8o=
+ github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=
+ github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
++github.com/klauspost/compress v1.17.11 h1:In6xLpyWOi1+C7tXUUWv2ot1QvBjxevKAaI6IXrJmUc=
++github.com/klauspost/compress v1.17.11/go.mod h1:pMDklpSncoRMuLFrf1W9Ss9KT+0rH90U12bZKk7uwG0=
+ github.com/pg9182/tf2lzham v0.0.8 h1:jlsqardylTJRMDAIUiqSCXVrZiiXSJXgG2zR9gm1CQc=
+ github.com/pg9182/tf2lzham v0.0.8/go.mod h1:jmffn2XEql5BvNnEChzXvzBV0p/4cfs+jW0ngPXTvoQ=
+ github.com/russross/blackfriday/v2 v2.1.0/go.mod h1:+Rmxgy9KzJVeS9/2gXHxylqXiyQDYRxCVz55jmeOWTM=
+diff --git a/r1delta_test.go b/r1delta_test.go
+new file mode 100644
+index 0000000..ec9ecba
+--- /dev/null
++++ b/r1delta_test.go
+@@ -0,0 +1,86 @@
++package tf2vpk
++
++import (
++	"bytes"
++	"encoding/binary"
++	"io"
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++// TestR1DeltaRoundTrip checks that every directory VPK in $TF2VPK_R1DELTA_DIR
++// (an R1Delta Titanfall vpk folder) parses and re-serializes byte for byte.
++func TestR1DeltaRoundTrip(t *testing.T) {
++	dir := os.Getenv("TF2VPK_R1DELTA_DIR")
++	if dir == "" {
++		t.Skip("TF2VPK_R1DELTA_DIR not set")
++	}
++	names, _ := filepath.Glob(filepath.Join(dir, "*_dir.vpk"))
++	if len(names) == 0 {
++		t.Fatalf("no directory VPKs in %s", dir)
++	}
++	for _, name := range names {
++		src, err := os.ReadFile(name)
++		if err != nil {
++			t.Fatal(err)
++		}
++		var d ValvePakDir
++		if err := d.Deserialize(bytes.NewReader(src)); err != nil {
++			t.Errorf("%s: %v", filepath.Base(name), err)
++			continue
++		}
++		var out bytes.Buffer
++		if err := d.Serialize(&out); err != nil {
++			t.Errorf("%s: serialize: %v", filepath.Base(name), err)
++			continue
++		}
++		if !bytes.Equal(out.Bytes(), src) {
++			t.Errorf("%s: round trip differs (%d bytes in, %d out)", filepath.Base(name), len(src), out.Len())
++		}
++	}
++	t.Logf("%d directory VPKs round-trip", len(names))
++}
++
++func TestR1DeltaZstdChunk(t *testing.T) {
++	src := bytes.Repeat([]byte("titanfall "), 10000)
++	z := CompressR1DeltaZstd(src)
++	if z == nil || binary.LittleEndian.Uint64(z) != R1DeltaZstdMarker {
++		t.Fatal("expected marker-prefixed zstd chunk")
++	}
++	c := ValvePakChunk{CompressedSize: uint64(len(z)), UncompressedSize: uint64(len(src))}
++	r, err := c.CreateReader(bytes.NewReader(z))
++	if err != nil {
++		t.Fatal(err)
++	}
++	got, err := io.ReadAll(r)
++	if err != nil || !bytes.Equal(got, src) {
++		t.Fatalf("decode mismatch: %v", err)
++	}
++	if CompressR1DeltaZstd([]byte{1, 2, 3}) != nil {
++		t.Fatal("incompressible chunk should be stored")
++	}
++}
++
++func TestR1DeltaSeparator(t *testing.T) {
++	f := ValvePakFile{Path: "maps/x.bsp", Index: ValvePakIndexR1Delta, R1DeltaSeparator: true, Chunk: []ValvePakChunk{
++		{LoadFlags: 0x101, Offset: 0, CompressedSize: 4, UncompressedSize: 4},
++		{LoadFlags: 0x101, Offset: 4, CompressedSize: 4, UncompressedSize: 4},
++	}}
++	var b bytes.Buffer
++	if err := f.Serialize(&b); err != nil {
++		t.Fatal(err)
++	}
++	raw := b.Bytes()
++	if binary.LittleEndian.Uint16(raw[8+30:]) != 0 {
++		t.Fatal("expected 0 separator")
++	}
++	var g ValvePakFile
++	if err := g.Deserialize(bytes.NewReader(raw), f.Path); err != nil || !g.R1DeltaSeparator || g.Index != ValvePakIndexR1Delta {
++		t.Fatalf("round trip: %v %+v", err, g)
++	}
++	ref := ValvePakRef{Path: "vpk", Prefix: "english", Name: "server_mp_box.bsp.pak000"}
++	if p := ref.Resolve(ValvePakIndexR1Delta); filepath.Base(p) != "server_mp_delta_common.bsp.pak000_000.vpk" {
++		t.Fatal(p)
++	}
++}
+diff --git a/vpk.go b/vpk.go
+index a42eec1..ffdf97b 100644
+--- a/vpk.go
++++ b/vpk.go
+@@ -12,9 +12,27 @@ import (
+ 	"strings"
+ 	"sync"
+ 
++	"github.com/klauspost/compress/zstd"
+ 	"github.com/pg9182/tf2lzham"
+ )
+ 
++var (
++	zstdDecoder, _ = zstd.NewReader(nil, zstd.WithDecoderConcurrency(0))
++	zstdEncoder, _ = zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedDefault))
++)
++
++// CompressR1DeltaZstd compresses one chunk the way R1Delta's revpk does: the
++// R1DeltaZstdMarker, then a zstd frame. It returns nil if that is not smaller
++// than the input, in which case the chunk should be stored uncompressed.
++func CompressR1DeltaZstd(src []byte) []byte {
++	dst := binary.LittleEndian.AppendUint64(make([]byte, 0, len(src)), R1DeltaZstdMarker)
++	dst = zstdEncoder.EncodeAll(src, dst)
++	if len(dst) >= len(src) {
++		return nil
++	}
++	return dst
++}
++
+ // Titanfall 2 VPK constants.
+ const (
+ 	ValvePakMagic                    uint32 = 0x55AA1234
+@@ -49,6 +67,10 @@ type ValvePakDir struct {
+ 	treeSize     uint32 // will be dynamically calculated when writing
+ 	DataSize     uint32
+ 	File         []ValvePakFile
++
++	// TreePadding is the number of NULs after the tree's terminator: 0 in
++	// retail VPKs, 1 in R1Delta's.
++	TreePadding int
+ }
+ 
+ // Deserialize parses a ValvePakDir from r.
+@@ -114,6 +136,19 @@ func (d *ValvePakDir) Deserialize(r io.Reader) error {
+ 			}
+ 		}
+ 	}
++	// R1Delta's revpk writes one more NUL after the tree and counts it in the
++	// tree size (revpk-mutated packedstore.cpp, BuildDirectoryFile).
++	d.TreePadding = 0
++	for {
++		c, err := b.ReadByte()
++		if err != nil || c != 0 {
++			if err == nil {
++				_ = b.UnreadByte()
++			}
++			break
++		}
++		d.TreePadding++
++	}
+ 	if _, err := b.Peek(1); err != io.EOF {
+ 		return fmt.Errorf("read directory tree: expected tree size %d, but tree ended before that", d.treeSize)
+ 	}
+@@ -318,6 +353,11 @@ func (d ValvePakDir) writeTree(w io.Writer) error {
+ 	if _, err := w.Write([]byte{'\x00'}); err != nil {
+ 		return fmt.Errorf("end tree: %w", err)
+ 	}
++	if d.TreePadding > 0 {
++		if _, err := w.Write(make([]byte, d.TreePadding)); err != nil {
++			return fmt.Errorf("end tree padding: %w", err)
++		}
++	}
+ 	return nil
+ }
+ 
+@@ -327,8 +367,17 @@ type ValvePakIndex uint16
+ const (
+ 	ValvePakIndexDir ValvePakIndex = 0x7FFF // refers to data after the index in _dir.vpk
+ 	ValvePakIndexEOF ValvePakIndex = 0xFFFF // not actually one
++
++	// ValvePakIndexR1Delta refers to the archive R1Delta shares between all of
++	// its repacked VPKs: <client|server>_mp_delta_common.bsp.pak000_000.vpk in
++	// the same folder (r1delta engine/filesystem/r1o_vpk.cpp, kR1DDeltaPackIndex).
++	ValvePakIndexR1Delta ValvePakIndex = 0x1337
+ )
+ 
++// R1DeltaZstdMarker starts a chunk that R1Delta compressed with zstd instead of
++// LZHAM: the 8 marker bytes (little-endian), then one zstd frame.
++const R1DeltaZstdMarker uint64 = 0x5244315F5F4D4150
++
+ func (i ValvePakIndex) String() string {
+ 	switch i {
+ 	case ValvePakIndexDir:
+@@ -358,6 +407,11 @@ type ValvePakFile struct {
+ 	PreloadBytes uint16
+ 	Index        ValvePakIndex
+ 	Chunk        []ValvePakChunk
++
++	// R1DeltaSeparator is set when the u16 between this file's chunks is 0
++	// rather than the archive index, as R1Delta's revpk writes it. Retail
++	// VPKs repeat the archive index there. For index 0 both are the same.
++	R1DeltaSeparator bool
+ }
+ 
+ // LoadFlags gets the load flags for the file.
+@@ -503,6 +557,8 @@ func (f *ValvePakFile) Deserialize(r io.Reader, path string) error {
+ 		}
+ 		if n == ValvePakIndexEOF {
+ 			break
++		} else if n == 0 && f.Index != 0 {
++			f.R1DeltaSeparator = true
+ 		} else if n != f.Index {
+ 			return fmt.Errorf("non-eof chunk terminator must equal the block index") // assumption based on observation
+ 		}
+@@ -525,7 +581,7 @@ func (f ValvePakFile) Serialize(w io.Writer) error {
+ 	}
+ 	for i, e := range f.Chunk {
+ 		// assumptions based on observation
+-		if !debugDisableSanityChecks && f.Path != "" && e.TextureFlags != 0 && !strings.HasSuffix(f.Path, ".vtf") && !strings.HasPrefix(f.Path, "vvc/") && !strings.HasPrefix(f.Path, "vvd/") {
++		if !debugDisableSanityChecks && f.Path != "" && e.TextureFlags != 0 && !strings.HasSuffix(f.Path, ".vtf") && !strings.HasPrefix(f.Path, "vvc/") && !strings.HasPrefix(f.Path, "vvd/") && !strings.HasSuffix(f.Path, ".vvc") && !strings.HasSuffix(f.Path, ".vvd") {
+ 			return fmt.Errorf("write file chunk: expected non-vtf/non-vvc/non-vvd to not have texture flags (set env TF2VPKDEBUG=nosanitycheck to ignore this)")
+ 		}
+ 		if !debugDisableSanityChecks && e.LoadFlags != f.Chunk[0].LoadFlags {
+@@ -539,7 +595,11 @@ func (f ValvePakFile) Serialize(w io.Writer) error {
+ 		}
+ 
+ 		if i != 0 {
+-			if err := binary.Write(w, binary.LittleEndian, f.Index); err != nil {
++			sep := f.Index
++			if f.R1DeltaSeparator {
++				sep = 0
++			}
++			if err := binary.Write(w, binary.LittleEndian, sep); err != nil {
+ 				return fmt.Errorf("write file chunk terminator: %w", err)
+ 			}
+ 		}
+@@ -675,6 +735,18 @@ func (r *lzhamLazyReader) decompress() error {
+ 		r.e = fmt.Errorf("read chunk: %w", err)
+ 		return r.e
+ 	}
++	if len(src) >= 8 && binary.LittleEndian.Uint64(src) == R1DeltaZstdMarker {
++		dst, err := zstdDecoder.DecodeAll(src[8:], make([]byte, 0, int(r.dsz)))
++		if err != nil {
++			r.e = fmt.Errorf("decompress r1delta zstd chunk: %w", err)
++			return r.e
++		} else if len(dst) != int(r.dsz) {
++			r.e = fmt.Errorf("decompress r1delta zstd chunk: got %d bytes, expected %d", len(dst), r.dsz)
++			return r.e
++		}
++		r.b = dst
++		return nil
++	}
+ 	dst := make([]byte, int(r.dsz))
+ 	if n, _, _, err := tf2lzham.Decompress(dst, src); err != nil {
+ 		r.e = fmt.Errorf("decompress chunk: %w", err)
+@@ -705,13 +777,13 @@ func (c *ValvePakChunk) Deserialize(r io.Reader) error {
+ 	}
+ 	if err := binary.Read(r, binary.LittleEndian, &c.CompressedSize); err != nil {
+ 		return fmt.Errorf("read chunk compressed size: %w", err)
+-	} else if !debugDisableSanityChecks && c.CompressedSize == 0 {
+-		return fmt.Errorf("read chunk compressed size: must be non-zero")
+ 	}
+ 	if err := binary.Read(r, binary.LittleEndian, &c.UncompressedSize); err != nil {
+ 		return fmt.Errorf("read chunk uncompressed size: %w", err)
+-	} else if !debugDisableSanityChecks && c.UncompressedSize == 0 {
+-		return fmt.Errorf("read chunk uncompressed size: must be non-zero")
++	}
++	// R1Delta stores an empty file as one chunk with both sizes 0.
++	if !debugDisableSanityChecks && (c.CompressedSize == 0) != (c.UncompressedSize == 0) {
++		return fmt.Errorf("read chunk sizes: compressed %d and uncompressed %d must both be zero or non-zero", c.CompressedSize, c.UncompressedSize)
+ 	}
+ 	return nil
+ }
+@@ -727,14 +799,12 @@ func (c ValvePakChunk) Serialize(w io.Writer) error {
+ 	if err := binary.Write(w, binary.LittleEndian, c.Offset); err != nil {
+ 		return fmt.Errorf("write chunk archive offset: %w", err)
+ 	}
+-	if !debugDisableSanityChecks && c.CompressedSize == 0 {
+-		return fmt.Errorf("write chunk compressed size: must be non-zero")
++	if !debugDisableSanityChecks && (c.CompressedSize == 0) != (c.UncompressedSize == 0) {
++		return fmt.Errorf("write chunk sizes: compressed %d and uncompressed %d must both be zero or non-zero", c.CompressedSize, c.UncompressedSize)
+ 	} else if err := binary.Write(w, binary.LittleEndian, c.CompressedSize); err != nil {
+ 		return fmt.Errorf("write chunk compressed size: %w", err)
+ 	}
+-	if !debugDisableSanityChecks && c.UncompressedSize == 0 {
+-		return fmt.Errorf("write chunk uncompressed size: must be non-zero")
+-	} else if err := binary.Write(w, binary.LittleEndian, c.UncompressedSize); err != nil {
++	if err := binary.Write(w, binary.LittleEndian, c.UncompressedSize); err != nil {
+ 		return fmt.Errorf("write chunk uncompressed size: %w", err)
+ 	}
+ 	return nil

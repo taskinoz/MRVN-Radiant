@@ -129,6 +129,18 @@ Still to watch:
   `nvwgf2umx.dll` right after the game window appears (exit `0xC00000FD`), before any map
   loads. Run the harness inside `tfo_sentry_patch.py --game ... run -- python
   tfo_harness.py ...`; it patches `Bin/sentry.dll` for the run and restores it afterwards.
+- **R1Delta's VPKs need the patched tf2vpk.** Since 4 December 2026, R1Delta repacks the
+  Titanfall `vpk/` folder. Stock tf2vpk then stops with "non-eof chunk terminator must
+  equal the block index".
+  - Use `.local/respawn/tf2vpk-r1delta/tf2vpk.exe`, built from
+    `tools/respawn/tf2vpk/r1delta.patch`.
+  - The map BSPs are in `englishclient_mp_common.bsp.pak000_dir.vpk`, not in each map's
+    VPK.
+  - The data of every map is in the shared 12.5 GB
+    `client_mp_delta_common.bsp.pak000_000.vpk`.
+- **`entity_corpus.py --header` rewrites every game's table** from the cache beside the
+  header (`entity_partitions.json`). When regenerating one game, check that the other
+  games' tables in the diff are unchanged.
 - Before a Flowstate test, move the installed mod aside and back up `mods/mods.vdf`. Restore
   both after the test. The same goes for R1Delta's `addonlist.txt`.
 - Squirrel: `string + bool` is a runtime error, locals need types, and camera values must

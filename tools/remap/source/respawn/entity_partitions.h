@@ -95,7 +95,7 @@ inline constexpr RetailEntityClass kApexLegendsEntityClasses[] = {
     {"zipline_end", EntPartition::Script, false},
 };
 
-// Titanfall1: 72 classes from mp_airbase, mp_angel_city, mp_angel_city, mp_angel_city, mp_boneyard, mp_box, mp_colony, mp_fracture, mp_fracture, mp_haven, mp_lagoon, mp_lobby_02, mp_mia, mp_nest2, mp_nexus, mp_npe, mp_outpost_207, mp_relic, mp_relic, mp_runoff, mp_sandtrap, mp_smugglers_cove, mp_swampland.
+// Titanfall1: 73 classes from mp_airbase, mp_airbase, mp_angel_city, mp_angel_city, mp_backwater, mp_boneyard, mp_boneyard, mp_box, mp_box, mp_colony, mp_corporate, mp_fracture, mp_fracture, mp_harmony_mines, mp_haven, mp_haven, mp_lagoon, mp_lobby, mp_lobby_02, mp_mia, mp_mia, mp_nest2, mp_nest2, mp_nexus, mp_nexus, mp_npe, mp_npe, mp_o2, mp_outpost_207, mp_outpost_207, mp_overlook, mp_relic, mp_relic, mp_rise, mp_runoff, mp_runoff, mp_sandtrap, mp_sandtrap, mp_smugglers_cove, mp_smugglers_cove, mp_swampland, mp_swampland, mp_switchback, mp_training_ground, mp_wargames, mp_zone_18.
 inline constexpr RetailEntityClass kTitanfall1EntityClasses[] = {
     {"ambient_generic", EntPartition::Snd, false},
     {"assault_assaultpoint", EntPartition::Script, false},
@@ -105,6 +105,7 @@ inline constexpr RetailEntityClass kTitanfall1EntityClasses[] = {
     {"env_fog_controller", EntPartition::Env, false},
     {"env_soundscape_triggerable", EntPartition::Bsp, false},
     {"env_sprite_clientside", EntPartition::Fx, false},
+    {"env_tonemap_controller", EntPartition::Bsp, false},
     {"env_wind", EntPartition::Bsp, false},
     {"func_breakable", EntPartition::Bsp, false},
     {"func_breakable_surf", EntPartition::Bsp, false},

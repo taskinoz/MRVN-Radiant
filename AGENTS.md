@@ -100,7 +100,7 @@ which refuses a mod that ships files outside its own id.
 | Job | Tool |
 | --- | --- |
 | Compile | `install/Release/remap.exe`; regression: `tools/respawn/compiler_regression.py` |
-| TF1/TF2 VPKs | `tf2vpk` (list, get); write with `tools/respawn/pack_vpk.py` |
+| TF1/TF2 VPKs | `tf2vpk` (list, get); write with `tools/respawn/pack_vpk.py`. R1Delta's repacked TF1 VPKs (zstd, shared `delta_common` archive, BSPs in `mp_common`): tf2vpk with `tools/respawn/tf2vpk/r1delta.patch`, which also adds `pack --r1delta` |
 | TF2 RPaks (v7) | `rpak.py` and RSX read, RePak (r-ex, `adc52f7`) writes |
 | Apex RPaks (v8) | [RSX](https://github.com/r-ex/rsx) reads Season 3 and Flowstate. LegionPlus is the older fallback and crashed on Season 3 models. `rpak_apex.py` reads; RePak writes Season 3; `flowstate_materials.py` and `build_flowstate_map.py` write Season 30 |
 | RMDL collision, raw models | RSX with `tools/respawn/rsx/rsx-cli.patch` (`--exportformat mdl_=3`) |
@@ -135,7 +135,7 @@ Check that a path exists before using it; another machine will differ.
 | Apex | `F:/Games/Apex Detours/`: `R5Reloaded`, `Flowstate`, `.ares-flowstate` (isolated Flowstate runtime), `Apex s0`-`s3` |
 | ARES harnesses | sibling checkout `../ARES/harnesses/adapters/` |
 | remap build | `cmake --build .local/respawn/remap-build --config Release --target remap`, using Visual Studio's own `cmake.exe` (`.../2022/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/`); output `install/Release/remap.exe` |
-| tf2vpk | `.local/respawn/tf2vpk.exe` |
+| tf2vpk | `.local/respawn/tf2vpk.exe`; R1Delta build `.local/respawn/tf2vpk-r1delta/tf2vpk.exe` |
 | RePak | `.local/respawn/tools/repak/bin/Release/repak.exe` |
 | RSX | `.local/respawn/tools/rsx-2.4.0/rsx.exe`; patched CLI `.local/respawn/rsx/app/rsx.exe` |
 | texconv | `.local/respawn/tools/texconv.exe` |

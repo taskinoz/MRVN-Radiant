@@ -1111,7 +1111,7 @@ otherwise.
 | --- | --- | --- |
 | HV-03 | Open each gamepack in MRVN-Radiant and check the generated `retail_entities.ent` loads | ALL-06 |
 | HV-04 | A RenderDoc/PIX draw-count capture of the Apex cell fixture, or a convar that locks visibility | APEX-06, making multi-cell the default |
-| R1Delta launch | R1Delta 3.0.5 exits with code 0 about 12 s after launch, before its control server or any map, on every try since 3 December 2026. Retail `mp_fracture` too, with or without startup videos, `-multiple`, `-usemcp` or the `MRVN.QuakeE1M1` addon. It worked on 30 November. Start R1Delta from its own launcher and say whether it reaches the menu. The install's VPKs were rewritten on 4 December 2026, and tf2vpk can no longer read them ("non-eof chunk terminator must equal the block index"). A repair or reinstall may explain both | Informative R1Delta runs only (TFO is the TF1 benchmark since 5 December 2026); reading the other retail TF1 maps |
+| R1Delta launch | R1Delta 3.0.5 exits with code 0 about 12 s after launch, before its control server or any map, on every try since 3 December 2026. Retail `mp_fracture` too, with or without startup videos, `-multiple`, `-usemcp` or the `MRVN.QuakeE1M1` addon. It worked on 30 November. Start R1Delta from its own launcher and say whether it reaches the menu. The install's VPKs were rewritten on 4 December 2026 in R1Delta's own format; the patched tf2vpk reads them since 6 December 2026 (`tools/respawn/tf2vpk/`). A repair or reinstall may explain the launch failure | Informative R1Delta runs only (TFO is the TF1 benchmark since 5 December 2026) |
 
 Agents: add new rows here when work waits on the user, and remove them when
 answered.

@@ -69,10 +69,13 @@ void Titanfall::EmitEntity(const entity_t &e) {
     } else if (ENT_IS("beam_spotlight")
             || ENT_IS("env_sprite_clientside")
             || ENT_STARTS("info_target_fx")
-            || ENT_IS("info_particle_system")) {
+            || ENT_IS("info_particle_system")
+            || ENT_IS("info_particle_system_clientside")) {
         dest = ENT_FX;
         /* editorclass conversion */
-        EDITORCLASS("info_target", "info_target_fx")
+        // All 11,031 in the 29 retail TF1 maps are written this way.
+        EDITORCLASS("info_particle_system", "info_particle_system_clientside")
+        else EDITORCLASS("info_target", "info_target_fx")
         else EDITORCLASS("info_target_clientside", "info_target_fx_clientside")
     // script
     } else if (ENT_IS("assault_assaultpoint")

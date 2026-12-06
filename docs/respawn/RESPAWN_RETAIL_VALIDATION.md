@@ -5,10 +5,11 @@ re-checked against every retail map available:
 
 - **Titanfall 2:** all 36 maps, 23 multiplayer and 13 single player, from
   `C:/Games/Titanfall2/vpk`.
-- **Titanfall 1 format:** the 17 maps shipped loose with Titanfall Online and the six
-  TF1 samples in `.local/respawn/samples/tf-*`. The R1Delta install's VPKs were repacked
-  on 4 December 2026 and tf2vpk can no longer read them ("non-eof chunk terminator must
-  equal the block index"), so the other TF1 maps were not checked.
+- **Titanfall 1 format:** all 29 TF1 maps (28 multiplayer and `mp_lobby`) from the
+  R1Delta install, and the 17 maps shipped loose with Titanfall Online.
+  - R1Delta repacked the install's VPKs on 4 December 2026 in its own format.
+    tf2vpk reads them with [the R1Delta patch](../../tools/respawn/tf2vpk/README.md).
+  - The BSPs are byte-identical to the retail samples in `.local/respawn/samples/tf-*`.
 
 Scripts and per-map results: `.local/respawn/lighting-survey/` (`validate_all.py`,
 `assumptions.py`, `summarize_assumptions.py`, `recheck.py`, `tf1_checks.py`,
@@ -137,9 +138,10 @@ So a sun draws cascaded shadows only from its own shadow environment's meshes. T
 explains why retail gives every environment casters: `sp_hub_timeshift`'s three own 13,
 16 and 16 meshes, and each MP menu stage owns one.
 
-## Titanfall 1 format (17 TFO maps, 6 TF1 samples)
+## Titanfall 1 format (29 TF1 maps, 17 TFO maps)
 
-All seven hold on all 23 maps:
+All seven hold on all 46 maps (`tf1_checks.py`; the 29 TF1 maps were added on
+6 December 2026):
 
 - Point and spot flags are 6, 14 or 30.
 - Order: ambient, sun, realtime spots (flag 14, then 30), realtime points, baked spots, baked points.
@@ -182,9 +184,21 @@ What follows:
 The TF1 partition table gained eight classes from TFO (`func_breakable`,
 `trigger_multiple`, `prop_control_panel` and others); none changed.
 
+**Entity partitions on all 29 TF1 maps** (`partitions_check_tf1.py`, 6 December 2026):
+
+- **One class was missing:** `env_tonemap_controller`, which `mp_airbase` keeps in the BSP
+  lump. The table now has 73 classes from 46 maps.
+- **Editor classes:** retail writes all 11,031 `info_particle_system_clientside`
+  entities to `_fx.ent` as classname `info_particle_system` with an `editorclass` key.
+  remap's TF2 writer already did this; the TF1 writer kept the editor class as the
+  classname. **Fixed.** The `tf1-editorclass` regression fixture checks it, along with the
+  two `info_target_fx` classes, which were already right.
+- **`info_target_clientside` in `_fx.ent`:** the 963 found there are all
+  `info_target_fx_clientside` under their retail classname. The 189 in `_script.ent`
+  have no editor class. The table's Script entry is right for those.
+
 ## Open
 
 - **Mesh cubemap rule:** about 39% of retail meshes don't follow it. On Stacks the misses
   look the same; check a map with glossy floors and more distinct cubemaps.
 - **Stacks rebake comparison:** redo it with real cubemaps on both sides.
-- **The other TF1 maps:** need a reader for R1Delta's repacked VPKs.

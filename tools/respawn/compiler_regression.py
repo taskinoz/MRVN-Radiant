@@ -679,6 +679,31 @@ def tangent_checks(bsp, titanfall1=False):
         raise RuntimeError("no bump-lit triangles to check")
 
 
+def tf1_editorclass_fixture(folder, command, reports, game):
+    """TF1 editor classes go to _fx.ent under their retail classname, as in all
+    29 retail TF1 maps (R1Delta VPKs, 6 Dec 2026): info_particle_system_clientside
+    becomes info_particle_system with an editorclass key, and likewise for the
+    info_target_fx classes."""
+    path = folder / 'tf1-editorclass.map'
+    path.write_text('{\n"classname" "worldspawn"\n' + box((-256, -256, -16), (256, 256, 0), 'bump') + '\n}\n' +
+                    entity(classname='info_particle_system_clientside', origin='0 0 64', effect_name='env_fire_tiny') +
+                    entity(classname='info_target_fx_clientside', origin='64 0 64', effect_name='env_fire_tiny') +
+                    entity(classname='info_target_fx', origin='-64 0 64', effect_name='env_fire_tiny'),
+                    encoding='utf-8')
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    fx = path.with_name(path.stem + '_fx.ent')
+    text = fx.read_text(encoding='latin-1') if fx.is_file() else ''
+    if text.startswith('ENTITIES'):
+        text = text.split('\n', 1)[1]
+    found = sorted((e.get('classname'), e.get('editorclass')) for e in (dict(v) for v in parse_entities(text)))
+    expected = [('info_particle_system', 'info_particle_system_clientside'), ('info_target', 'info_target_fx'),
+                ('info_target_clientside', 'info_target_fx_clientside')]
+    if found != expected:
+        raise RuntimeError(f'TF1 editor classes in _fx.ent: {found}, expected {expected}')
+    reports.append({'game': game, 'fixture': 'tf1-editorclass', 'issues': []})
+
+
 def tf1_realtime_light_fixture(folder, command, reports, game):
     """v29 world-light flags/order and realtime-light texels follow retail TF1:
     flags 0/30/14/6, realtime lights before baked ones, and texels holding up to
@@ -2122,6 +2147,7 @@ def main():
         if game == 'titanfallonline':
             tf1_shadow_fixture(folder, command, reports, game)
             tf1_realtime_light_fixture(folder, command, reports, game)
+            tf1_editorclass_fixture(folder, command, reports, game)
         if game == "titanfall2":
             lightmap_split_fixture(folder, command, reports, game)
             submodel_path = folder / 'submodel-bounds.map'

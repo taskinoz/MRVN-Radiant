@@ -73,6 +73,16 @@ and build-specific compatibility remain unverified.
   copied tf2vpk implementation. Retail/beta R1 extraction used `nosanitycheck`
   for upstream texture-flag constraints; CRC checks remained enabled. All other
   samples used default checking.
+- **R1Delta VPK format** (6 December 2026): read from
+  [r1delta/r1delta](https://github.com/r1delta/r1delta) `engine/filesystem/r1o_vpk.cpp`
+  (commit `c48f000`, GPL-3.0) and
+  [r1delta/revpk-mutated](https://github.com/r1delta/revpk-mutated) `packedstore.cpp`
+  (commit `81c93dd`). The format facts are the shared pack index `0x1337`, the zstd
+  chunk marker, the `0x0000` chunk separator and the extra tree NUL; then they were
+  measured on the local install. No code from either was copied.
+  `tools/respawn/tf2vpk/r1delta.patch` is an original change to the MIT tf2vpk above;
+  its zstd codec is `github.com/klauspost/compress` (BSD-3-Clause), fetched by `go`
+  and not committed.
 - **bsp_tool**, Titanfall/Titanfall 2 schema research: used to cross-check observed
   lump versions for the original `respawn/lump_versions.h` mapping and writers.
   The header mapping records binary format facts; no upstream parser was copied.

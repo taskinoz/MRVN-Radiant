@@ -137,6 +137,7 @@ struct Light {
     bool realtime = true;   // rendered at runtime; otherwise baked into SKY A
     bool shadowMask = true; // realtime lights only: gets RTL slots with baked shadow masks
     int hardwareIndex = -1; // index among non-ambient world lights
+    int environment = -1;   // suns: their light environment; -1 lights every texel
 };
 
 inline double falloff(const Light& light, double distance) {
@@ -455,6 +456,14 @@ struct Options {
     // blocked or facing away (analyze_rtl.py: Angel City blocked sun rays
     // give 255 on 96% of texels). Titanfall 2 keeps 255.
     bool sunOcclusionAlpha = false;
+    // Light environments. Retail TF2 lights each texel inside a
+    // light_environment_volume with that environment's sun (all 36 retail maps;
+    // sp_hub_timeshift: 408k texels). `environmentAt` maps a texel position to
+    // its environment; suns of other environments skip it, and its sky ambient
+    // comes from `environmentAmbients` when listed there. Unset: every sun
+    // lights every texel and the bake's ambient applies.
+    std::function<int(const V3&)> environmentAt;
+    std::unordered_map<int, V3> environmentAmbients;
 };
 
 /*
@@ -781,6 +790,16 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
         for (const auto& p : chart.positions) { lo = vmin(lo, p); hi = vmax(hi, p); }
     const double far = charts.empty() ? 1.0 : length(hi - lo) * 2 + 1024;
 
+    // Which environment's sun and ambient light a texel (Options::environmentAt).
+    auto environmentAt = [&](const V3& p) { return options.environmentAt ? options.environmentAt(p) : -1; };
+    auto litBy = [](const Light& light, int environment) {
+        return light.type != LightType::Sun || light.environment < 0 || environment < 0 || light.environment == environment;
+    };
+    auto ambientAt = [&](int environment) {
+        const auto found = options.environmentAmbients.find(environment);
+        return found != options.environmentAmbients.end() ? found->second : ambient;
+    };
+
     // Shadow-mask visibility from four sub-texel samples, 0..255.
     auto visibility = [&](const detail::Sample& s, const Light& light) {
         const V3 n{s.nx, s.ny, s.nz};
@@ -817,9 +836,10 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                 V3 tangent, bitangent;
                 detail::basis(n, tangent, bitangent);
                 Slots& out = slots[p][i];
+                const int environment = environmentAt(pos);
                 for (std::size_t l = 0; l < lights.size(); ++l) {
                     const Light& light = lights[l];
-                    if (!light.realtime || light.type == LightType::Ambient) continue;
+                    if (!light.realtime || light.type == LightType::Ambient || !litBy(light, environment)) continue;
                     if (light.type == LightType::Sun ? !(options.sunSlots && light.shadowMask)
                                                      : !(light.shadowMask || options.unshadowedSlots))
                         continue;
@@ -952,7 +972,9 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
         // per texel alone leave visible speckle in SKY A and SKY B.
         std::vector<double> skyFraction(texels, 1.0);
         std::vector<V3> skyDirection(texels);
-        const bool skyLit = luminance(ambient) > 0;
+        bool skyLit = luminance(ambient) > 0;
+        for (const auto& [environment, colour] : options.environmentAmbients)
+            skyLit = skyLit || luminance(colour) > 0;
         if (skyLit) {
             detail::parallelFor(pages[p].height, options.threads, [&](std::size_t y) {
                 for (std::size_t x = 0; x < pages[p].width; ++x) {
@@ -1015,12 +1037,14 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                     detail::basis(n, t, b);
                     V3 baked{};
                     V3 sky = n;  // SKY B: bent sky direction scaled by cbrt(visibility)
+                    const int environment = environmentAt(pos);
+                    const V3 texelAmbient = ambientAt(environment);
 
                     // Sky ambient: smoothed cosine-weighted visibility of the sky.
-                    if (skyLit) {
+                    if (skyLit && luminance(texelAmbient) > 0) {
                         const double fraction = std::max(options.minimumSkyVisibility, skyFraction[i]);
-                        baked = baked + ambient * (options.ambientScale * (0.4 + 0.6 * fraction));
-                        directLight[i] = directLight[i] + ambient * fraction;
+                        baked = baked + texelAmbient * (options.ambientScale * (0.4 + 0.6 * fraction));
+                        directLight[i] = directLight[i] + texelAmbient * fraction;
                         sky = normalize(skyDirection[i]) * std::cbrt(fraction);
                     }
 
@@ -1047,7 +1071,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                     auto bd = encodeDirection(sky);
                     if (options.sunOcclusionAlpha) {
                         for (const Light& light : lights) {
-                            if (!light.realtime || light.type != LightType::Sun) continue;
+                            if (!light.realtime || light.type != LightType::Sun || !litBy(light, environment)) continue;
                             bd[3] = dot(n, -light.direction) <= 0 ? 255
                                   : static_cast<std::uint8_t>(255 - visibility(s, light));
                             break;
@@ -1090,7 +1114,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                     // run time); count its shadowed reach here so bounce sees it.
                     if (!options.sunSlots) {
                         for (const Light& light : lights) {
-                            if (!light.realtime || light.type != LightType::Sun) continue;
+                            if (!light.realtime || light.type != LightType::Sun || !litBy(light, environment)) continue;
                             const double reach = std::max(0.0, dot(n, -light.direction));
                             if (reach > 0)
                                 directLight[i] = directLight[i] + light.intensity * (reach * visibility(s, light) / 255.0);

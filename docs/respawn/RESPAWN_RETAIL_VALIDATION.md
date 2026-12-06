@@ -28,9 +28,9 @@ selected cross-lump rules.
 | Point and spot attenuation constant is 1; falloff reaches 0 at the radius | 36 | |
 | `_light`/`_ambient` → intensity is `(c/255)^2.2 × brightness/255` | 36 | |
 | Exactly one light environment has no volume (the gameplay one) | 36 | SP maps too |
-| Only the gameplay environment's sun reaches the lightmap | **no** | Each volume's region uses its own environment's sun: up to 408k texels on SP maps (TF2-32) |
+| Only the gameplay environment's sun reaches the lightmap | **no** | Each volume's region uses its own environment's sun: up to 408k texels on SP maps. **Fixed (TF2-32)** |
 | One shadow environment per light environment | 36 | |
-| The menu stage's shadow environment is empty | **no** | Retail gives it one shadow mesh and one CSM node; remap gives it none |
+| The menu stage's shadow environment is empty | **no** | Retail gives it one shadow mesh and one CSM node. **Fixed:** each environment now owns the casters inside its volume |
 | Lightmap header type is 1; pages are powers of two | 36 | |
 | RTL is 9 bytes per texel embedded, 8 in the `.bsp_lump` sidecar; SKY is the same in both | 36 | The client reads the embedded copy |
 | RTL C (the ninth byte) is nearly all zero | **0** | It counts the realtime lights reaching the texel: equal to the used slots up to 4, higher beyond. Nonzero on 9-52% of texels. remap writes 0; effect unknown |
@@ -70,24 +70,72 @@ Each test edits one thing in a retail map, using
 | Unedited copy (Stacks) | 0.996–1.009 | 0.0014–0.0086 | noise floor |
 | RTL C all 0, as remap writes it (Stacks, 316,600 texels changed) | 0.999–1.017 | 0.0024–0.0088 | no effect |
 | RTL C all 4 (Stacks) | 0.997–1.012 | 0.0017–0.0083 | no effect |
-| Mesh cubemaps by remap's rule (Stacks, 401 of 1,763 meshes) | 0.997–1.018 | 0.0025–0.0087 | no effect |
-| Every mesh on cubemap 0 (Stacks) | 1.000–1.015 | 0.0035–0.0084 | no effect |
-| Every mesh with no cubemap, 0xFF (Stacks) | 0.998–1.009 | 0.0015–0.0085 | no effect |
 | PHYSICS_COLLIDE empty, as remap writes it (Wargames, three `fog_volume` models) | 0.990–1.003 | 0.0002–0.0197 | no effect (repeat noise up to 0.0257) |
 | remap Stacks rebuild, light order now retail, against the old order | same ratios as the old build (1.40–2.51, ±0.01) | same | order is neutral |
 
 What follows:
 
 - **RTL C** does nothing visible. Leaving it 0 is safe, so TF2-33 is closed.
-- **The mesh cubemap byte** has no visible effect in Stacks' views. Even removing every
-  mesh's cubemap changed nothing beyond noise, and so did swapping remap's cubemaps in
-  (above). Stacks' world materials barely reflect, so mismatches in the 61% rule
-  cost nothing visible there. A map with glossy floors still needs checking before TF2-34
-  can close.
 - **`fog_volume` physics:** Wargames' fog looks the same without its physics data. Whether
   the engine uses that data for anything else, such as the intro pods' own fog, is
   untested.
 - **The light order** changes nothing visible. It now matches retail anyway.
+
+### Cubemaps (6 December 2026)
+
+**A renamed map reflects the engine's fallback cubemap.** The client looks for
+`materials/maps/<level>/cubemaps.hdr.vtf` in the pakfile. Under the test name
+(`mp_mrvn_parc`), the retail `mp_lf_stacks` entry was never found.
+
+- This affected every `parity_capture.py` run before 6 December, retail baselines
+  included.
+- The first round of cubemap tests looked like "no effect", even with every mesh's cubemap
+  removed. Those results are void.
+- The capture script now renames the entry. It's the same length, so the rename happens
+  in place, in both the BSP and its sidecar.
+
+**Reading the numbers:** with the real cubemaps, an unedited copy sets the noise at
+0.0027–0.0093 mean sRGB error.
+
+| Test (Stacks) | Luminance ratio | Mean sRGB error | Verdict |
+| --- | --- | --- | --- |
+| Unedited copy | 0.987–1.015 | 0.0027–0.0093 | noise floor |
+| Every cubemap solid magenta (8×) | 1.215–1.671 | 0.165–0.239 | world and props reflect magenta |
+| Magenta, and every mesh with no cubemap (0xFF) | 1.010–1.447 | 0.064–0.170 | world surfaces lose the magenta; props, which use their probe's cubemap, keep it |
+| Every mesh on cubemap 0 | 0.996–1.040 | 0.013–0.032 | visible change |
+| Mesh cubemaps by remap's rule (401 of 1,763 meshes changed) | 0.988–1.009 | 0.0025–0.0069 | no visible change |
+
+What follows:
+
+- **The mesh byte is read.** The client reflects the mesh's own cubemap.
+- **Remap's rule is good enough on Stacks.** Where it differs from retail, it picks a
+  cubemap that looks the same. TF2-34's 61% match matters less than it seemed.
+- **Earlier remap-against-retail comparisons** (the Stacks rebakes in
+  [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md)) also had the fallback on both sides. Their
+  remarks about specular need redoing.
+
+### Light environment volumes (TF2-32, 6 December 2026)
+
+remap now lights each `light_environment_volume`'s region with its own environment.
+
+- **What it does:** texels inside the volume get that environment's sun slot and its
+  ambient in SKY A. World meshes and static props inside the volume cast into that
+  environment's shadow meshes and cascaded-shadow tree. The gameplay environment owns the
+  rest.
+- **Probes and cubemaps** outside the volumes still see only the gameplay sun.
+- **Fixture:** `.local/respawn/tf2-32/build_tf232.py`, a sealed yard with a raised box. An
+  orange gameplay sun lights it from the north-east; a blue volume sun lights it from the
+  south-west.
+
+| Build | In Northstar |
+| --- | --- |
+| Volume away from the yard (remap's old behaviour everywhere) | orange, the box's shadow falls south-west |
+| Yard inside the volume, sun slots only | blue, no box shadow: the volume's shadow environment had no casters |
+| Yard inside the volume, with per-environment casters | blue, the box's shadow falls north-east, toward the blue sun's far side |
+
+So a sun draws cascaded shadows only from its own shadow environment's meshes. That
+explains why retail gives every environment casters: `sp_hub_timeshift`'s three own 13,
+16 and 16 meshes, and each MP menu stage owns one.
 
 ## Titanfall 1 format (17 TFO maps, 6 TF1 samples)
 
@@ -136,9 +184,7 @@ The TF1 partition table gained eight classes from TFO (`func_breakable`,
 
 ## Open
 
-- **TF2-32:** suns of volume-claimed environments.
-- **Mesh cubemap rule:** about 39% of retail meshes don't follow it, but on Stacks the
-  choice has no visible effect. Before working out the real rule (Source picks the
-  nearest cubemap visible from the surface), check a map with glossy floors.
-- **Menu-stage shadow mesh:** untested in game.
+- **Mesh cubemap rule:** about 39% of retail meshes don't follow it. On Stacks the misses
+  look the same; check a map with glossy floors and more distinct cubemaps.
+- **Stacks rebake comparison:** redo it with real cubemaps on both sides.
 - **The other TF1 maps:** need a reader for R1Delta's repacked VPKs.

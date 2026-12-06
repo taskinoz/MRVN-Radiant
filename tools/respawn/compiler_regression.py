@@ -1090,8 +1090,11 @@ def tf2_env_volume_checks(bsp):
 
 
 def tf2_env_menu_first_checks(bsp):
-    """With the menu stage at *0, environment 1 owns the shadow meshes,
-    and its sun is the realtime one (it holds RTL slots; the stage sun holds none)."""
+    """With the menu stage at *0, each environment owns the casters and lightmap
+    texels inside its own region, as retail does (TF2-32: all 36 retail maps).
+    The stage (x 3976..6024) owns the first shadow meshes, gameplay the rest; the
+    stage sun holds RTL slots only inside the stage's light_environment_volume,
+    the gameplay sun only outside it."""
     def lump(index):
         with bsp.open("rb") as stream:
             stream.seek(16 + index * 16)
@@ -1102,15 +1105,21 @@ def tf2_env_menu_first_checks(bsp):
     if len(envs) != 2:
         raise RuntimeError(f"menu-first shadow environments: {envs}")
     stage, play = envs
-    if stage[2] != stage[5] or play[2] != 0 or play[5] <= 0:
-        raise RuntimeError(f"menu-first: environment 1 must own the shadow meshes: {envs}")
+    if stage[2] != 0 or stage[5] <= stage[2] or play[2] != stage[5] or play[5] <= play[2]:
+        raise RuntimeError(f"menu-first: stage then gameplay must each own shadow meshes: {envs}")
     import analyze_rtl
     rtl_map = analyze_rtl.Map(bsp)
     suns = {("play" if abs(light["origin"][0]) < 1 else "stage"): rtl_map.hardware[i]
             for i, light in enumerate(rtl_map.lights) if light["type"] == 3}
-    slots = analyze_rtl.gather(rtl_map)["slots"]
-    counts = {name: int((slots == hw).any(axis=1).sum()) for name, hw in suns.items()}
-    if len(suns) != 2 or counts["play"] == 0 or counts["stage"] != 0:
+    if len(suns) != 2:
+        raise RuntimeError(f"menu-first: expected two suns, found {suns}")
+    gathered = analyze_rtl.gather(rtl_map)
+    slots, x = gathered["slots"], gathered["pos"][:, 0]
+    # Slots are scored over +-1 texel, so allow two texels (32 units) at the face.
+    inside, outside = x >= 3976 + 32, x < 3976 - 32
+    counts = {f"{name}_{where}": int(((slots == hw).any(axis=1) & mask).sum())
+              for name, hw in suns.items() for where, mask in (("inside", inside), ("outside", outside))}
+    if counts["stage_inside"] == 0 or counts["play_outside"] == 0 or counts["stage_outside"] or counts["play_inside"]:
         raise RuntimeError(f"menu-first: sun RTL slots {counts}")
     return {"shadow_environments": envs, "sun_slots": counts}
 

@@ -441,7 +441,7 @@ static std::vector<std::size_t> PlaceCubemaps() {
 static std::vector<Face> RenderCubemap(V3 origin, int size, const Respawn::Bake::Occluders *occluders,
                                        const Respawn::Bake::RadianceGrid *grid, std::vector<std::vector<Face>> &faces) {
     std::vector<Respawn::Bake::Light> suns;
-    for (const Respawn::Bake::Light &light : Titanfall2::Bsp::bakeLights)
+    for (const Respawn::Bake::Light &light : Titanfall2::Bsp::gameplayLights)
         if (light.realtime) suns.push_back(light);  // suns, plus realtime point/spot lights
     const V3 sky = Titanfall2::Bsp::ambient.x + Titanfall2::Bsp::ambient.y + Titanfall2::Bsp::ambient.z > 0
         ? Titanfall2::Bsp::ambient : V3{0, 0, 0};  // no light_environment: no sky light
@@ -487,7 +487,7 @@ void Titanfall2::EmitCubemaps(const Respawn::Bake::Occluders *occluders, const R
 
     // Each cubemap sees the bake's lit surfaces and the first environment's sky.
     std::vector<Respawn::Bake::Light> suns;
-    for (const Respawn::Bake::Light &light : Titanfall2::Bsp::bakeLights)
+    for (const Respawn::Bake::Light &light : Titanfall2::Bsp::gameplayLights)
         if (light.realtime) suns.push_back(light);  // suns, plus realtime point/spot lights
     const V3 sky = Titanfall2::Bsp::ambient.x + Titanfall2::Bsp::ambient.y + Titanfall2::Bsp::ambient.z > 0
         ? Titanfall2::Bsp::ambient : V3{0, 0, 0};  // no light_environment: no sky light

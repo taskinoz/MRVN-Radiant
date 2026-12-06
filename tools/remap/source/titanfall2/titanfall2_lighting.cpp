@@ -367,7 +367,7 @@ static void EmitCsmNode(const Shared::visNode_t &node, std::size_t index) {
         EmitCsmNode(node.children[i], first + i);
 }
 
-static bool EmitCsmTree(const Vector3 &sun) {
+static bool EmitCsmTree(const Vector3 &sun, const std::function<bool(const Vector3 &)> &owns) {
     if (Titanfall::Bsp::levelInfo.empty()) return false;
     const uint32_t shadowPropBase = (Titanfall::Bsp::levelInfo.at(0).firstSkyMeshIndex + 63u) & ~63u;
     const uint32_t visibilityPropBase = g_game->bspVersion == 29 ? Titanfall::Bsp::models.at(0).meshCount
@@ -379,6 +379,7 @@ static bool EmitCsmTree(const Vector3 &sun) {
     std::vector<Shared::visRef_t> refs;
     for (const Shared::visRef_t &ref : Shared::visRefs) {
         if (ref.index < visibilityPropBase) continue;
+        if (!owns((ref.minmax.mins + ref.minmax.maxs) * 0.5f)) continue;
         const uint32_t shadowIndex = shadowPropBase + (ref.index - visibilityPropBase);
         if (shadowIndex > std::numeric_limits<uint16_t>::max())
             Error("Cascaded shadow prop reference exceeds 16 bits");
@@ -410,10 +411,13 @@ static bool IsSkyMesh(std::size_t index) {
 
 /*
     EmitShadowEnvironments()
-    One shadow environment per light environment. The gameplay environment
-    (GameplayEnvironment()) owns opaque and alpha-tested world shadow meshes for its
-    sun's cascaded shadows, plus a light-space tree of static props; other
-    environments (the menu stage) own none, so their dynamic shadows stay out of gameplay.
+    One shadow environment per light environment, each owning the opaque and
+    alpha-tested world shadow meshes and the light-space tree of static props
+    inside its light_environment_volume; the gameplay environment owns the rest.
+    Retail splits casters this way: sp_hub_timeshift's three environments own 13,
+    16 and 16 shadow meshes, and every MP menu stage owns one. A sun casts
+    cascaded shadows only from its own environment's casters (TF2-32: without
+    them a volume's region drew no sun shadows in Northstar, 6 December 2026).
 */
 static void EmitShadowEnvironments() {
     std::map<int, Vector3> suns;  // environment -> sun direction
@@ -428,6 +432,22 @@ static void EmitShadowEnvironments() {
             Titanfall::Bsp::levelInfo.front().unk2 = gameplaySun->second;
     }
 
+    // The environment a caster belongs to: the light_environment_volume around
+    // its bounds centre (if that environment has a sun), else gameplay.
+    std::vector<EnvironmentVolume> volumes;
+    for (const entity_t &e : entities)
+        if (e.classname_is("light_environment_volume"))
+            volumes.push_back(ParseVolume(e));
+    const int fallback = GameplayEnvironment();
+    auto environmentOf = [&](const Vector3 &c) {
+        const V3 p{c.x(), c.y(), c.z()};
+        for (const EnvironmentVolume &volume : volumes)
+            if (suns.count(volume.environment) && volume.contains(p))
+                return volume.environment;
+        return fallback;
+    };
+    auto meshEnvironment = [&](uint32_t m) { return environmentOf(Titanfall::Bsp::meshBounds.at(m).origin); };
+
     // Shadow meshes from the world model's opaque meshes (before decals,
     // translucent and sky), position-only with mesh-local 16-bit indices.
     const Titanfall::Model_t &world = Titanfall::Bsp::models.at(0);
@@ -436,10 +456,14 @@ static void EmitShadowEnvironments() {
     std::map<std::array<float, 3>, uint16_t> lookup;
     Titanfall2::ShadowMesh_t *current = nullptr;
     auto flush = [&]() { current = nullptr; lookup.clear(); };
+    auto emitOpaque = [&](int environment) {
+    flush();
     for (uint32_t m = world.firstMesh; m < world.firstMesh + opaqueEnd; m++) {
         const Titanfall::Mesh_t &mesh = Titanfall::Bsp::meshes.at(m);
         if (IsSkyMesh(m) || (mesh.flags & S_TRANSLUCENT) ||
             (Titanfall::Bsp::meshCompileFlags.at(m) & C_ALPHASHADOW))
+            continue;
+        if (meshEnvironment(m) != environment)
             continue;
         const int32_t base = Titanfall::Bsp::materialSorts.at(mesh.materialOffset).vertexOffset;
         for (uint32_t t = 0; t < mesh.triCount; t++) {
@@ -469,14 +493,16 @@ static void EmitShadowEnvironments() {
             current->triangleCount++;
         }
     }
+    };
 
     // Alpha-tested casters ("surfaceparm alphashadow"): position and texture UV in
     // SHADOW_MESH_ALPHA_VERTICES (0x7D), one shadow mesh per material sort so the
     // engine can test the sort's texture alpha. Their indices follow the opaque ones.
+    auto emitAlpha = [&](int environment) {
     std::map<uint16_t, std::vector<uint32_t>> alphaMeshes;  // material sort -> meshes
     for (uint32_t m = world.firstMesh; m < world.firstMesh + world.meshCount; m++) {
         const Titanfall::Mesh_t &mesh = Titanfall::Bsp::meshes.at(m);
-        if (IsSkyMesh(m))
+        if (IsSkyMesh(m) || meshEnvironment(m) != environment)
             continue;
         if (Titanfall::Bsp::meshCompileFlags.at(m) & C_ALPHASHADOW)
             alphaMeshes[mesh.materialOffset].push_back(m);
@@ -517,27 +543,33 @@ static void EmitShadowEnvironments() {
             }
         }
     }
+    };
 
+    // Each environment's casters are one contiguous range of shadow meshes, in
+    // environment order (retail: the menu stage at *0 owns mesh 0, gameplay the rest).
     const float big = std::numeric_limits<float>::max();
-    const int32_t meshCount = static_cast<int32_t>(Titanfall2::Bsp::shadowMeshes.size());
     int32_t expected = 0;
     for (const auto &[environment, normal] : suns) {
         if (environment != expected)
             Sys_FPrintf(SYS_WRN, "WARNING: light environment indices should be consecutive from 0 (found %d)\n", environment);
         expected++;
+        const int32_t firstMesh = static_cast<int32_t>(Titanfall2::Bsp::shadowMeshes.size());
+        emitOpaque(environment);
+        emitAlpha(environment);
+        const int32_t lastMesh = static_cast<int32_t>(Titanfall2::Bsp::shadowMeshes.size());
         const int32_t firstNode = static_cast<int32_t>(Titanfall2::Bsp::csmAABBNodes.size());
         const int32_t firstRef = static_cast<int32_t>(Titanfall2::Bsp::csmObjReferences.size());
-        const bool gameplay = environment == GameplayEnvironment();
-        if (!gameplay || !EmitCsmTree(normal)) {
+        const int env = environment;
+        if (!EmitCsmTree(normal, [&](const Vector3 &c) { return environmentOf(c) == env; })) {
             Titanfall::CellAABBNode_t &root = Titanfall2::Bsp::csmAABBNodes.emplace_back();
             root = {};
             const float extent = g_game->bspVersion == 29 ? 0.0f : big;
             root.mins = Vector3(extent, extent, extent);
             root.maxs = Vector3(-extent, -extent, -extent);
         }
-        Titanfall2::Bsp::shadowEnvironments.push_back({firstNode, firstRef, gameplay ? 0 : meshCount,
+        Titanfall2::Bsp::shadowEnvironments.push_back({firstNode, firstRef, firstMesh,
                                                        static_cast<int32_t>(Titanfall2::Bsp::csmAABBNodes.size()),
-                                                       static_cast<int32_t>(Titanfall2::Bsp::csmObjReferences.size()), meshCount, normal});
+                                                       static_cast<int32_t>(Titanfall2::Bsp::csmObjReferences.size()), lastMesh, normal});
     }
 }
 
@@ -580,9 +612,12 @@ void Titanfall2::CollectLight(const entity_t &e) {
             sun.light.direction = DirectionForEntity(e, -90);
             if (!ColourForKey(e, "_light", sun.light.intensity))
                 sun.light.intensity = {1, 1, 1};
-            // Surfaces bake against the gameplay environment; others (the menu
-            // stage) light only their light_environment_volume's probes.
-            sun.light.realtime = gameplay;
+            // Every sun is realtime: texels inside a light_environment_volume get
+            // that environment's sun slot, the rest the gameplay sun (TF2-32).
+            // Probes and cubemaps outside the volumes see only the gameplay sun
+            // (Titanfall2::Bsp::gameplayLights).
+            sun.light.realtime = true;
+            sun.light.environment = environment;
             sun.record = BaseRecord(sun.light, 3);
             sun.record.normal = Vector3(sun.light.direction.x, sun.light.direction.y, sun.light.direction.z);
             sun.record.flags = FlagSun;
@@ -697,6 +732,10 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         Titanfall2::Bsp::bakeLights.push_back(pending.light);
         bakeLightEnvironments.push_back(pending.environment);
     }
+    Titanfall2::Bsp::gameplayLights = Titanfall2::Bsp::bakeLights;
+    for (std::size_t i = 0; i < Titanfall2::Bsp::gameplayLights.size(); i++)
+        if (Titanfall2::Bsp::gameplayLights[i].type == LightType::Sun && bakeLightEnvironments[i] != GameplayEnvironment())
+            Titanfall2::Bsp::gameplayLights[i].realtime = false;
     // LEVEL_INFO's sun vector is the last sun record's normal (five TF1 and
     // eight TF2 retail maps). Without a sun the placeholder stays.
     for (auto light = Titanfall2::Bsp::worldLights.rbegin(); light != Titanfall2::Bsp::worldLights.rend(); ++light)
@@ -848,6 +887,22 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         options.skyFilterRadius = static_cast<int>(std::clamp(DoubleForKey(world, "_skyfilter", 1), 0.0, 8.0));
     if (HasKey(world, "_bouncefilter"))
         options.bounceFilterRadius = static_cast<int>(std::clamp(DoubleForKey(world, "_bouncefilter", 2), 0.0, 8.0));
+    // Texels inside a light_environment_volume take that environment's sun and
+    // ambient; the rest the gameplay environment's (TF2-32).
+    std::vector<EnvironmentVolume> volumes;
+    for (const entity_t &e : entities)
+        if (e.classname_is("light_environment_volume"))
+            volumes.push_back(ParseVolume(e));
+    if (!volumes.empty()) {
+        const int gameplay = GameplayEnvironment();
+        options.environmentAt = [volumes, gameplay](const V3 &p) {
+            for (const EnvironmentVolume &volume : volumes)
+                if (volume.contains(p))
+                    return volume.environment;
+            return gameplay;
+        };
+        options.environmentAmbients.insert(environmentAmbients.begin(), environmentAmbients.end());
+    }
     Respawn::Bake::Result result;
     try {
         REMAP_STAGE("  lightmap bake");
@@ -877,7 +932,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         probePoints.insert(probePoints.end(), walkable.begin(), walkable.end());
         Sys_Printf("%9zu walkable-surface light probes\n", walkable.size());
         REMAP_STAGE("  probe bake");
-        Titanfall2::Bsp::lightprobes = Respawn::Bake::bakeProbes(probePoints, Titanfall2::Bsp::bakeLights,
+        Titanfall2::Bsp::lightprobes = Respawn::Bake::bakeProbes(probePoints, Titanfall2::Bsp::gameplayLights,
                                                                   Titanfall2::Bsp::ambient, occluders, options,
                                                                   &result.bounce);
     } catch (const std::exception &error) {
@@ -937,7 +992,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
             propPoints.push_back({prop.origin.x(), prop.origin.y(), prop.origin.z() + 32.0});
     try {
         REMAP_STAGE("  prop probe bake");
-        auto propProbes = Respawn::Bake::bakeProbes(propPoints, Titanfall2::Bsp::bakeLights, Titanfall2::Bsp::ambient,
+        auto propProbes = Respawn::Bake::bakeProbes(propPoints, Titanfall2::Bsp::gameplayLights, Titanfall2::Bsp::ambient,
                                                     occluders, options, &result.bounce);
         Titanfall2::Bsp::lightprobes.insert(Titanfall2::Bsp::lightprobes.begin(), propProbes.begin(), propProbes.end());
     } catch (const std::exception &error) {

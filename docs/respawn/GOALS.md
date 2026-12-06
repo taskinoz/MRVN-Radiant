@@ -476,11 +476,18 @@ also work.
     frame luminance, SKY B at full length 1.07-1.36x, and the sun's RTL mask (0 or 255
     everywhere) nothing. With SKY A off in both builds, remap's surfaces are still
     5-15% brighter, while remap's probes make props darker (0.59-0.93x).
-- [ ] **TF2-32 Suns of volume-claimed environments** `[gap]`: retail lights the
+- [x] **TF2-32 Suns of volume-claimed environments** `[gap]`: retail lights the
   lightmap inside each `light_environment_volume` with that environment's sun. On SP
   maps these are large regions (`sp_hub_timeshift`: 408k and 50k texels;
   `sp_crashsite`: 126k), and the MP menu stage gets 27. remap gives only the gameplay
   environment a realtime sun, so other regions get the wrong sun and ambient.
+  - Done 6 December 2026. Texels inside a volume take that environment's sun slot and
+    ambient, and the volume's world meshes and props cast into that environment's shadow
+    meshes and cascaded-shadow tree.
+  - In Northstar (`.local/respawn/tf2-32/`), a yard inside a blue-sun volume is lit blue
+    and the box's shadow follows the blue sun.
+  - With sun slots alone the box cast no shadow: a sun shadows only from its own
+    environment's casters.
 - [x] **TF2-33 RTL light count** `[gap]`: the ninth byte of each embedded RTL texel
   counts the realtime lights that reach it. It is nonzero on 9-52% of texels on all 36
   retail maps; remap writes 0. Test in game whether the client reads it
@@ -492,9 +499,17 @@ also work.
   highest-priority `envmap_volume`, else the nearest cubemap) matches 60.8% of 237,248
   retail meshes: 74.9% inside volumes, 52.2% outside. On seven maps it matched 80%.
   Next test: the nearest cubemap visible from the mesh.
+  - 6 December 2026, Northstar, retail Stacks with its real cubemaps (earlier renamed
+    captures had silently used the engine's fallback cubemap):
+    - The client reads the mesh byte. Putting every mesh on cubemap 0 is visible (error
+      0.013-0.032).
+    - Remap's rule changes 401 meshes but stays within noise. Check a map with glossy
+      floors before closing.
 - [ ] **TF2-35 Menu stage and fog physics** `[gap]`: in retail, the menu stage's
   shadow environment owns one shadow mesh and one CSM node, and `fog_volume` brush models
   have PHYSICS_COLLIDE data (100 models on 13 maps). remap writes neither.
+  - 6 December 2026: each environment now owns the shadow meshes inside its volume (TF2-32),
+    so the menu stage owns its own casters, as in retail.
   - 5 December 2026, Northstar: retail Wargames with its physics data emptied shows the
     same fog from six spawns and above (within noise). The menu shadow mesh is untested.
 - [ ] **TF2-14 Switchable lights** `[research]`: entity I/O toggles or style

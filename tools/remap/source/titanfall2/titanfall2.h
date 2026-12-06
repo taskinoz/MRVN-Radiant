@@ -234,6 +234,8 @@ namespace Titanfall2 {
         inline std::vector<std::array<uint32_t, 2>>  lightprobeTree;
         inline std::vector<Respawn::Bake::ProbeReference>  lightprobeReferences;
         inline std::vector<Respawn::Bake::Light>     bakeLights;      // parallel to worldLights
+        // bakeLights with only the gameplay environment's sun realtime, for probes and cubemaps
+        inline std::vector<Respawn::Bake::Light>     gameplayLights;
         inline Respawn::Bake::V3                     ambient;         // first light_environment
 
         /* Stubs */

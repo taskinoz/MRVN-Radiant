@@ -116,6 +116,19 @@ Still to watch:
   it drops with "Lost connection to Origin" after the map loads.
 - A loose BSP under a retail map name crashed the NVIDIA driver. To compare with retail,
   rename both builds.
+- **A renamed TF2 map loses its cubemaps.** The client looks for
+  `materials/maps/<level>/cubemaps.hdr.vtf` inside the BSP pakfile (lump 0x28). Under a new
+  level name the old entry is never found, and every surface silently reflects the engine's
+  fallback cubemap. There's no error, and the map still looks plausible.
+  - Every renamed parity capture before 6 December 2026 had this, retail baselines
+    included. Edits to cubemaps or mesh cubemap bytes seemed to do nothing as a result.
+  - Rename the zip entry too: same length in place, or rebuild the pakfile.
+    `parity_capture.py` now does this. remap names the entry after the `.map` file, so
+    compile under the final level name.
+- **TFO needs the Sentry patch.** Unpatched, TFORevive overflows its stack in
+  `nvwgf2umx.dll` right after the game window appears (exit `0xC00000FD`), before any map
+  loads. Run the harness inside `tfo_sentry_patch.py --game ... run -- python
+  tfo_harness.py ...`; it patches `Bin/sentry.dll` for the run and restores it afterwards.
 - Before a Flowstate test, move the installed mod aside and back up `mods/mods.vdf`. Restore
   both after the test. The same goes for R1Delta's `addonlist.txt`.
 - Squirrel: `string + bool` is a runtime error, locals need types, and camera values must

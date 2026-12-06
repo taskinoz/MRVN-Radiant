@@ -65,4 +65,9 @@ Everything else (header 2.3, the tree, 1 MiB chunks, CRC32) is retail. Also:
 - **Writing:** `mp_box` unpacked, then repacked with `pack --r1delta --zstd`, gives 238 of
   238 valid files with identical contents, and a directory file of the original's size
   (16,691 bytes).
-- **Not yet checked:** loading a VPK written by `pack` in R1Delta.
+- **In R1Delta:** `mp_box`'s files and BSP, renamed to `mp_mrvnbox`, were packed with
+  `pack --r1delta --zstd`. The two files went into `D:/Games/Titanfall/vpk/` and were
+  removed afterwards. R1Delta (`%LOCALAPPDATA%/R1Delta/current`) loaded `mp_mrvnbox`
+  through the ARES R1 harness. It reported that map as current, spawned the player, and
+  traces hit the floor (`finished: true`). No other VPK holds that BSP, so it came from the
+  packed one.

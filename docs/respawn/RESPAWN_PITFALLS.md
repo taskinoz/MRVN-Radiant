@@ -107,10 +107,14 @@ Still to watch:
 
 - Flowstate has no default `--game`. Pass `--game` and `--runtime`
   (`F:/Games/Apex Detours/Flowstate` and `.../.ares-flowstate` here).
-- R1Delta sometimes exits before its control server starts ("exited with code 0"). On
-  3 December 2026 it did so on every launch: see the "Blocked on you" table in GOALS.md.
-  Retry with `--attempts`, and check that R1Delta starts from its own launcher before
-  changing the map.
+- R1Delta sometimes exits before its control server starts ("exited with code 0"). From
+  3 to 6 December 2026 it did so on every launch. Retry with `--attempts`, and check that
+  R1Delta starts from its own launcher before changing the map.
+- **R1Delta's app folder is now `%LOCALAPPDATA%/R1Delta/current`, not `app-*`.** Pass
+  `--r1delta .../R1Delta/current` to the R1 harness.
+- **A `views` step makes R1Delta quit** (6 December 2026, retail `mp_box` too). The
+  harness then reports `URLError ... actively refused` and a desktop screenshot
+  (`window-fallback`). Leave `views` out until this is fixed; traces work.
 - The R1 harness rejects a BOM in `r1/addonlist.txt`.
 - Northstar's process is `NorthstarLauncher.exe`. It needs a signed-in EA app; without one
   it drops with "Lost connection to Origin" after the map loads.

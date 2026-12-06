@@ -1111,10 +1111,18 @@ otherwise.
 | --- | --- | --- |
 | HV-03 | Open each gamepack in MRVN-Radiant and check the generated `retail_entities.ent` loads | ALL-06 |
 | HV-04 | A RenderDoc/PIX draw-count capture of the Apex cell fixture, or a convar that locks visibility | APEX-06, making multi-cell the default |
-| R1Delta launch | R1Delta 3.0.5 exits with code 0 about 12 s after launch, before its control server or any map, on every try since 3 December 2026. Retail `mp_fracture` too, with or without startup videos, `-multiple`, `-usemcp` or the `MRVN.QuakeE1M1` addon. It worked on 30 November. Start R1Delta from its own launcher and say whether it reaches the menu. The install's VPKs were rewritten on 4 December 2026 in R1Delta's own format; the patched tf2vpk reads them since 6 December 2026 (`tools/respawn/tf2vpk/`). A repair or reinstall may explain the launch failure | Informative R1Delta runs only (TFO is the TF1 benchmark since 5 December 2026) |
 
 Agents: add new rows here when work waits on the user, and remove them when
 answered.
+
+- [x] **R1Delta launch** (blocked 3–6 December 2026): R1Delta exited before its control
+  server on every launch. On 6 December 2026, R1Delta from
+  `%LOCALAPPDATA%/R1Delta/current` started again and loaded retail `mp_box` through the
+  ARES harness (`--r1delta .../R1Delta/current`). Its VPKs are in R1Delta's own format; the
+  patched tf2vpk reads them (`tools/respawn/tf2vpk/`).
+  - **Still open:** a harness `views` step makes R1Delta quit on retail maps too. The
+    control server refuses connections afterwards and the game window is gone. Runs
+    with only traces finish.
 
 - [x] **HV-01 Apex cubemap reflections**: `apex-envballs-chrome-zoom.png`
   shows the `weapon_cubemap` chrome ball in each test room.

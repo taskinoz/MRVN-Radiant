@@ -108,6 +108,59 @@ class PackageTests(unittest.TestCase):
                          ['materials/world/b.vmt', 'materials/world/b_col.vtf'])
         self.assertTrue((self.root / 'out/r1delta/Author.Test/materials/world/b_col.vtf').is_file())
 
+    def test_map_vpk_materials_are_available_unless_mp_common_only(self):
+        from pack_vpk import pack_files
+        vpk = self.root / 'vpk'
+        pack_files({'materials/world/a.vmt': b'"LightmappedGeneric" {}'}, vpk, 'client_mp_common.bsp.pak000')
+        pack_files({'materials/world/b.vmt': b'"LightmappedGeneric" {}', 'models/x/prop.mdl': b'IDST'},
+                   vpk, 'client_mp_colony.bsp.pak000')
+        source = self.root / 'dump/materials/world'
+        source.mkdir(parents=True)
+        (source / 'b.vmt').write_text('"LightmappedGeneric" {}')
+        manifest = self.build(base_vpk=vpk, asset_source=self.root / 'dump', strict=True)
+        self.assertEqual(manifest['dependencies'],
+                         {'materials': {'world/a': 'base game', 'world/b': 'base game (map VPK)'},
+                          'models': {'models/x/prop.mdl': 'base game (map VPK)'}})
+        self.assertEqual(manifest['collected_from_asset_source'], [])
+        self.assertFalse((self.root / 'out/r1delta/Author.Test/materials').exists())
+        old = package(self.maps, 'mp_test', 'Author.Test', '1.2.3', self.root / 'old', validator=PASS,
+                      base_vpk=vpk, asset_source=self.root / 'dump', mp_common_only=True)
+        self.assertEqual(old['dependencies']['materials'], {'world/a': 'base game', 'world/b': 'shipped'})
+        self.assertEqual(old['missing'], ['models/x/prop.mdl'])
+
+    def test_vtf_headers_are_checked(self):
+        from build_tf1_package import vtf_issues
+        good = bytearray(80)
+        struct.pack_into('<4s3I', good, 0, b'VTF\0', 7, 2, 80)
+        struct.pack_into('<f', good, 48, 1.0)
+        struct.pack_into('<iBiBBH', good, 52, 12, 1, -1, 0, 0, 1)
+        self.assertEqual(vtf_issues(bytes(good)), [])
+        dxt = bytearray(good)
+        struct.pack_into('<iBB', dxt, 57, 13, 16, 16)
+        self.assertEqual(vtf_issues(bytes(dxt)), [])
+        # The broken writer: low-res format 12 with depth written at offset 60.
+        bad = bytearray(80)
+        struct.pack_into('<4s3I', bad, 0, b'VTF\0', 7, 2, 80)
+        struct.pack_into('<iBiBB', bad, 52, 12, 1, 12, 0, 0)
+        struct.pack_into('<H', bad, 60, 1)
+        issues = vtf_issues(bytes(bad))
+        self.assertTrue(any('0x100000c' in i for i in issues), issues)
+        self.assertIn('depth 0 (offset 63)', issues)
+        self.assertIn('bumpmap scale 0', issues)
+        self.assertEqual(vtf_issues(b'DDS '), ['not a VTF'])
+
+        assets = self.root / 'assets'
+        (assets / 'materials/world').mkdir(parents=True)
+        for name in ('a', 'b'):
+            (assets / f'materials/world/{name}.vmt').write_text('"LightmappedGeneric" {}')
+        (assets / 'materials/world/a.vtf').write_bytes(bytes(bad))
+        (assets / 'models/x').mkdir(parents=True)
+        (assets / 'models/x/prop.mdl').write_bytes(b'IDST')
+        with self.assertRaisesRegex(ValueError, 'invalid VTF headers'):
+            self.build(assets=assets, strict=True)
+        (assets / 'materials/world/a.vtf').write_bytes(bytes(good))
+        self.assertEqual(self.build(assets=assets, strict=True)['texture_issues'], {})
+
     def test_shader_vpk_naming_from_pack_tf1_shaders(self):
         from pack_vpk import pack_files
         folder = self.root / 'shader-vpk'

@@ -124,9 +124,29 @@ Still to watch:
 - **R1Delta crash reports open in Notepad** (`current/crashes/r1delta_crash_*.log`). A
   desktop screen grab saved them as game frames before the harness checked that nothing
   covered the game. The harness now copies the report's `SUMMARY` line into `errors`.
-- **An old `mp_tf1_e1m1` build (21 November 2026) crashes R1Delta 5.0.10** with heap
-  corruption (0xC0000374, no crash report) right after loading. A freshly compiled TF1
-  map loads, so rebuild old addons before blaming the harness.
+- **A malformed VTF header makes R1Delta 5.0.10 exit silently** (heap corruption
+  0xC0000374, no crash report) right after the map loads. TFO refuses the texture and
+  draws checkerboard instead.
+  `build_tf1_quake_textures.py` wrote the 7.2 depth at offset 60 instead of 63, which
+  turned the low-res format into 0x0100000C with a 0x0 size, and left the bumpmap scale
+  at 0. All 65 textures of the `MRVN.QuakeE1M1` addon have this header. The same BSP
+  with only those bytes corrected loads and finishes in R1Delta, and a custom texture
+  with the corrected header draws in both runtimes. All 11,003 retail TF1
+  VTFs use low-res format -1 (size 0) or DXT1 (13, with a size), depth >= 1 from 7.2,
+  and a nonzero bumpmap scale. `build_tf1_package.py` now checks shipped VTFs for this
+  (`texture_issues` in the manifest; `--strict` fails).
+- **R1Delta 5.0.10 and TFO load retail materials from every map.** R1Delta logs
+  `VPK ready: 30 archives, 71764 files` at startup; TFO reads `Data/*.pkg`. A custom
+  map using `world/concrete/colony_concrete_panel_blue` (in `mp_colony`'s VPK, not
+  `mp_common`) drew it in both runtimes without shipping it.
+- **`dev/dev_measure*` are not TF1 materials** (they come from Source). TF1's dev
+  textures are `world/dev/dev_*_512`; only `world/dev/dev_gray_512` is in `mp_common`.
+  A TF1 test room using `dev/dev_measuregeneric01` draws magenta checkerboard.
+- **`screenshot <name>` crashes TFO too** (the crash handler fires 20 ms after the
+  command). The bare `screenshot` and `jpeg` work and write
+  `Documents/TitanfallOnline/Screenshots/<map>NNNN.tga|.jpg`. The ARES TFO harness now
+  uses them by default, takes only files that appear during its launch, and removes
+  them.
 - The ARES R1 harness used to rewrite `r1/addonlist.txt` with CRLF line endings; it now
   keeps the file's own line endings.
 - The R1 harness rejects a BOM in `r1/addonlist.txt`.

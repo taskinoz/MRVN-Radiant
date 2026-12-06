@@ -11,7 +11,7 @@ the runtime accepts the map and nothing renders, collides or plays wrongly.
 
 | Release | Target | Runtime pin |
 | --- | --- | --- |
-| 1.0 | Titanfall 1 | R1Delta `app-3.0.5` (informative only since 5 December 2026: it now loads TF2 maps and its players use this project, so it can't check TF1 claims) |
+| 1.0 | Titanfall 1 | R1Delta 5.0.10 (`%LOCALAPPDATA%/R1Delta/current`; informative only since 5 December 2026: it now loads TF2 maps and its players use this project, so it can't check TF1 claims) |
 | 1.0 | Titanfall Online | TFORevive Core `135` with the local Sentry patch (`tfo_sentry_patch.py run --`): the TF1-format benchmark |
 | 1.0 | Titanfall 2 | Northstar (`R2OneHashReplay` / `R2MapHarness` profiles; pin by `Northstar.dll` hash) |
 | 1.0 | Apex Legends Season 3 | R5Reloaded SDK 2.3, `R5pc_r5launch_N1094_CL456479` |
@@ -322,12 +322,27 @@ edges.
 
 ### Materials, models and packaging
 
-- [ ] **TF1-20 Dependency closure** `[missing]`: complete closure for custom
-  materials, models and shaders. The current audit covers direct dependencies
-  only.
-- [ ] **TF1-21 Clean-deployment load** `[unproven]`: an R1Delta addon with
+- [ ] **TF1-20 Dependency closure** `[partial]`: complete closure for custom
+  materials, models and shaders.
+  - Materials: `tf1_assets.py` follows `patch` includes and every texture
+    parameter. All 2,244 `mp_common` VMTs name only textures that are also in
+    `mp_common`, so a material that is "base game" brings its textures with it.
+  - `--base-vpk` now also lists the other retail map VPKs ("base game (map
+    VPK)"); both runtimes load those (see TF1-21).
+  - Shipped VTFs are checked for the header R1Delta crashed on.
+  - Still open: model → material closure (`$cdmaterials`, skins), shaders.
+- [ ] **TF1-21 Clean-deployment load** `[partial]`: an R1Delta addon with
   custom materials, models and shaders loads from a clean install. No
   loose-only shader may pass. The Water shaders must be in a VPK.
+  - **Materials checked (6 December 2026):** `mp_mrvn_matroom`
+    (`.local/respawn/r1delta-shots/build_matroom.py`, package
+    `matroom-pkg4`, `--strict`) uses two `mp_common` materials, two from other
+    map VPKs (not shipped) and one custom VMT + VTF (shipped). The map loaded
+    from the package's own folders in TFO (benchmark) and R1Delta 5.0.10, and
+    every surface drew its material in engine screenshots. Without the custom
+    material only that box drew checkerboard, in both runtimes.
+  - Still open: custom models and shaders; a load from the zip on a clean
+    profile.
 - [ ] **TF1-22 Static props on a real package** `[unproven]`: the `sprp v12`
   fix has not been checked on a nontrivial packaged map.
 

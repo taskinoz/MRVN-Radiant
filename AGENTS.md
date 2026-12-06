@@ -78,9 +78,14 @@ which refuses a mod that ships files outside its own id.
   `assets/shaders/*.shader` gives each material its compile flags (`$shadertype`,
   `$surfaceflag`, `$compileflag`, `$contentflag`, `$surfaceprop`); it is not what the game
   draws. remap writes only the material *name* into the BSP.
-- **TF1/TFO:** a VMT naming VTFs. Most retail world materials live in per-map VPKs that a
-  custom map does not mount; only `mp_common` is there. Ship the rest
-  (`build_tf1_package.py --base-vpk --asset-source` lists and collects them).
+- **TF1/TFO:** a VMT naming VTFs. Retail materials from any map work in a custom map
+  without shipping them: R1Delta 5.0.10 indexes all 30 map VPKs, and TFO keeps everything
+  in `Data/*.pkg` (checked in game, December 2026). Older R1Delta builds mounted only
+  `mp_common`. Ship only your own materials (`build_tf1_package.py --assets`;
+  `--base-vpk` classifies the rest, `--mp-common-only` restores the old rule). A custom
+  VTF needs a retail-shaped header: no low-res image (-1) or DXT1 with a size, depth 1 at
+  offset 63, bumpmap scale 1. Anything else made R1Delta exit silently and TFO draw
+  checkerboard; the packager checks this.
 - **TF2:** RPak built with RePak from a cloned retail material
   ([templates](docs/respawn/RESPAWN_MATERIAL_TEMPLATES.md)), albedo BC1/BC7 sRGB, normal
   BC5, gloss BC4, spec BC1. The retail pak whose shader sets it uses must be loaded: alias it

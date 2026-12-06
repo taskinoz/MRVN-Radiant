@@ -12,13 +12,18 @@ The layouts are the ones the native harnesses load:
 
 The compiled level must pass validate_records.py (records, entity partitions and
 sidecars). Every material named by the BSP and every static-prop model is listed
-in manifest.json as shipped, base game or missing. With --base-vpk (the game's
-vpk/ folder) "base game" means present in englishclient_mp_common, the only map
-VPK a custom map mounts; anything else must be shipped (most TF1 world materials
-live in per-map VPKs). Without it, unshipped names are "base game (unverified)".
+in manifest.json as shipped, base game, base game (map VPK) or missing. With
+--base-vpk (the game's vpk/ folder) "base game" means present in
+englishclient_mp_common and "base game (map VPK)" means present in another
+retail map VPK. Both TF1 runtimes load those for a custom map: R1Delta 5.0.10
+indexes all 30 map VPKs at startup and Titanfall Online keeps all content in
+its Data/*.pkg files (checked in game, 6 December 2026), so nothing from the
+game needs to be shipped. --mp-common-only restores the older rule (only
+mp_common is mounted, as in earlier R1Delta builds): map-VPK names then count
+as missing. Without --base-vpk, unshipped names are "base game (unverified)".
 --asset-source collects the VMTs and VTFs of materials that are neither shipped
-nor in mp_common from a loose tree (tf1_assets.py) and ships them. --strict
-fails when anything is missing. No game files are bundled unless you supply
+nor available from the game VPKs from a loose tree (tf1_assets.py) and ships
+them. --strict fails when anything is missing. No game files are bundled unless you supply
 them; check you may redistribute what you put in --assets or --asset-source.
 
   python tools/respawn/build_tf1_package.py --maps BUILD/maps --map mp_name \
@@ -159,8 +164,9 @@ def shader_vpks(folder, map_name):
     return vpks
 
 
-def dependencies(textures, models, shipped, base=None):
-    """'shipped', 'base game' (in mp_common), 'missing', or without a base
+def dependencies(textures, models, shipped, base=None, retail=None):
+    """'shipped', 'base game' (in mp_common), 'base game (map VPK)' (in another
+    retail map VPK, when RETAIL lists them), 'missing', or without a base
     listing 'base game (unverified)', per material and model."""
     lower = {name.lower() for name in shipped}
 
@@ -169,19 +175,72 @@ def dependencies(textures, models, shipped, base=None):
             return 'shipped'
         if base is None:
             return 'base game (unverified)'
-        return 'base game' if path in base else 'missing'
+        if path in base:
+            return 'base game'
+        return 'base game (map VPK)' if retail is not None and path in retail else 'missing'
     materials = {t: status(f'materials/{t}.vmt') for t in textures}
     props = {m: status(m) for m in models}
     return {'materials': materials, 'models': props}
 
 
-def base_listing(folder):
+def vtf_issues(data):
+    """Header problems in a shipped VTF, as short strings (empty when fine).
+
+    All 11,003 retail TF1 VTFs (Titanfall Online's assets) have a low-res image
+    that is DXT1 (13) with a nonzero size or absent (-1, size 0), depth >= 1 from
+    version 7.2, and a nonzero bumpmap scale. A low-res format of 0x0100000C
+    with size 0, written by a writer that put the 7.2 depth at offset 60
+    instead of 63, made R1Delta 5.0.10 exit with heap corruption (0xC0000374,
+    no crash report) when the map loaded; TFO drew checkerboard instead."""
+    if len(data) < 64 or data[:4] != b'VTF\0':
+        return ['not a VTF']
+    major, minor, header_size = struct.unpack_from('<3I', data, 4)
+    if major != 7 or not 0 <= minor <= 5:
+        return [f'unsupported VTF version {major}.{minor}']
+    issues = []
+    if header_size < 64 or header_size > len(data):
+        issues.append(f'header size {header_size}')
+    _, _, low_format, low_width, low_height = struct.unpack_from('<iBiBB', data, 52)
+    if low_format == -1:
+        if low_width or low_height:
+            issues.append(f'no low-res image but low-res size {low_width}x{low_height}')
+    elif low_format != 13 or not (low_width and low_height):
+        issues.append(f'low-res image format {low_format} ({low_format & 0xffffffff:#x}) size {low_width}x{low_height}; '
+                      'retail uses DXT1 (13) with a size, or -1')
+    if minor >= 2 and len(data) >= 65 and struct.unpack_from('<H', data, 63)[0] < 1:
+        issues.append('depth 0 (offset 63)')
+    if struct.unpack_from('<f', data, 48)[0] == 0:
+        issues.append('bumpmap scale 0')
+    return issues
+
+
+def texture_issues(shipped):
+    """{relative path: issues} for every shipped .vtf with header problems."""
+    found = {}
+    for relative, path in sorted(shipped.items()):
+        if relative.lower().endswith('.vtf'):
+            with open(path, 'rb') as stream:
+                issues = vtf_issues(stream.read(128))
+            if issues:
+                found[relative] = issues
+    return found
+
+
+def base_listing(folder, mp_common_only=False):
+    """(names in mp_common, names in every retail directory VPK or None)."""
     if folder is None:
-        return None
+        return None, None
     directory = Path(folder) / 'englishclient_mp_common.bsp.pak000_dir.vpk'
     if linked(Path(folder)) or not directory.is_file():
         raise ValueError(f'--base-vpk needs {directory.name} in the game vpk folder')
-    return vpk_names(directory)
+    common = vpk_names(directory)
+    if mp_common_only:
+        return common, None
+    retail = set(common)
+    for other in sorted(Path(folder).glob('*_dir.vpk')):
+        if other != directory and not linked(other):
+            retail |= vpk_names(other)
+    return common, retail
 
 
 def sha256(path):
@@ -200,7 +259,8 @@ def zip_tree(root, archive):
 
 
 def package(maps, map_name, name, version, output, description='', assets=None, shader_vpk=None,
-            strict=False, validator=None, base_vpk=None, asset_source=None, add_physics_triangles=True):
+            strict=False, validator=None, base_vpk=None, asset_source=None, add_physics_triangles=True,
+            mp_common_only=False):
     if not MAP.fullmatch(map_name) or not NAME.fullmatch(name) or not VERSION.fullmatch(version):
         raise ValueError('expected an mp_ map name, a simple package name and an x.y.z version')
     if linked(maps) or not maps.is_dir():
@@ -216,23 +276,31 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
         raise ValueError(f'compiled map fails record validation: {issues[:5]}')
     shipped = asset_files(assets)
     vpks = shader_vpks(shader_vpk, map_name)
-    base = base_listing(base_vpk)
+    base, retail = base_listing(base_vpk, mp_common_only)
     textures = texture_names(bsp, inventory)
     collected = []
     if asset_source is not None:
         lower = {name.lower() for name in shipped}
+        available = (base or set()) | (retail or set())
         wanted = [t for t in textures if f'materials/{t}.vmt' not in lower and
-                  (base is None or f'materials/{t}.vmt' not in base)]
+                  f'materials/{t}.vmt' not in available]
         found = material_files(asset_source, wanted)
         for relative, path in found['files'].items():
             if relative.lower() not in lower:
                 shipped[relative] = path
                 collected.append(relative)
-    deps = dependencies(textures, prop_models(bsp, inventory), shipped, base)
+    deps = dependencies(textures, prop_models(bsp, inventory), shipped, base, retail)
     missing = sorted(k for group in deps.values() for k, v in group.items() if v == 'missing')
     unverified = sorted(k for group in deps.values() for k, v in group.items() if v.endswith('(unverified)'))
     if strict and (missing or unverified):
-        raise ValueError(f'--strict: not shipped or in mp_common: {(missing + unverified)[:10]}')
+        raise ValueError(f'--strict: not shipped or in the game VPKs: {(missing + unverified)[:10]}')
+    bad_textures = texture_issues(shipped)
+    if bad_textures:
+        listing = '; '.join(f'{k}: {", ".join(v)}' for k, v in list(bad_textures.items())[:5])
+        if strict:
+            raise ValueError(f'--strict: invalid VTF headers: {listing}')
+        print(f'warning: {len(bad_textures)} shipped VTFs have headers retail never uses '
+              f'(R1Delta can crash on them): {listing}', file=sys.stderr)
 
     output.mkdir(parents=True, exist_ok=False)
     # Older remap builds leave PHYSICS_TRIANGLES (0x46) empty, which crashed
@@ -277,6 +345,7 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
                 'navigation_graph': graph is not None, 'physics_triangles_added': physics_bsp is not None,
                 'dependencies': deps,
                 'missing': missing, 'unverified': unverified, 'collected_from_asset_source': sorted(collected),
+                'texture_issues': bad_textures,
                 'files': {}}
     for path in sorted(output.rglob('*')):
         if path.is_file():
@@ -316,9 +385,11 @@ def main():
     p.add_argument('--description', default='')
     p.add_argument('--assets', type=Path, help='materials/, models/, sound/ ... to ship with the map')
     p.add_argument('--shader-vpk', type=Path, help='output folder of pack_tf1_shaders.py')
-    p.add_argument('--base-vpk', type=Path, help="the game's vpk/ folder, to check what mp_common provides")
+    p.add_argument('--base-vpk', type=Path, help="the game's vpk/ folder, to check what the retail VPKs provide")
+    p.add_argument('--mp-common-only', action='store_true',
+                   help='count only mp_common as available (R1Delta builds before 5.0, which mounted no other map VPK)')
     p.add_argument('--asset-source', type=Path,
-                   help='loose tree to collect unshipped, non-mp_common materials from (VMT + VTFs)')
+                   help='loose tree to collect materials from that are neither shipped nor in the retail VPKs (VMT + VTFs)')
     p.add_argument('--strict', action='store_true', help='fail if any material/model is missing or unverified')
     p.add_argument('--no-physics-triangles', action='store_true',
                    help='ship the BSP as compiled, without generating PHYSICS_TRIANGLES (0x46)')
@@ -326,7 +397,8 @@ def main():
     args = p.parse_args()
     manifest = package(args.maps, args.map, args.name, args.version, args.output, args.description,
                        args.assets, args.shader_vpk, args.strict, base_vpk=args.base_vpk,
-                       asset_source=args.asset_source, add_physics_triangles=not args.no_physics_triangles)
+                       asset_source=args.asset_source, add_physics_triangles=not args.no_physics_triangles,
+                       mp_common_only=args.mp_common_only)
     print(json.dumps({k: manifest[k] for k in ('map', 'name', 'version', 'navigation_graph', 'missing', 'unverified',
                                                'collected_from_asset_source')}, indent=2))
 

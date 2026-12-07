@@ -169,6 +169,17 @@ Details that decided bits:
 The patch differences come from slightly different links and resting heights
 at the mound's ridges (below).
 
+In game (TFO, 7 December 2026, ARES `drop_probe` on `mp_mrvn_ain_patch`): the
+game's `GetSpawnPointForStyle` chose the same node and yaw from our graph as
+from the graph TFO built, in all 20 lookups (titan, pod, strafe, vertical and
+the zipline style at 4 points). Where TFO's graph had no spawn point, under the
+awning, ours had none either. An atlas hotdropped onto the chosen node (3 units
+above the floor once standing, as on TFO's graph), a drop pod landed, and a
+zipline dropship put 4 grunts on the floor alive. The same graph with its flight
+bits cleared gave no spawn point anywhere: the drops depend on these bits.
+Evidence: `.local/respawn/tf1-ain-gen/drop-test` (`prepare_drop_test.py`,
+`run_drop_test.sh`).
+
 ### Results
 
 Generated graphs against the graphs TFO's builder wrote for the same BSPs

@@ -409,7 +409,18 @@ edges.
   are likely the same). Not generated: air and climb nodes, traverse nodes,
   cover bits, one-way zone reachability, spectre nodes. Hull 1 on a steep prop
   lip differs from the engine (3 of 213 links on the props fixture). Check a
-  large retail-like map, and a dropship or titanfall choosing our nodes in game.
+  large retail-like map.
+  - **Checked in game 7 December 2026, drops on our graph:** in TFO (Core 135,
+    Sentry patch) the game's own `GetSpawnPointForStyle` picked the same node
+    and yaw on our graph as on the graph TFO built, in all 20 lookups (titan
+    hotdrop, drop pod, both dropship animations and the zipline style at 4
+    points). An atlas hotdropped onto our node and stood 3 above the floor, a drop
+    pod landed, and a zipline dropship put 4 grunts on the ground alive. With
+    our flight bits cleared the game found no spawn point at all. ARES
+    `drop_probe`; evidence `.local/respawn/tf1-ain-gen/drop-test` (reports
+    `27874b78...` ours, `bd1e3625...` engine, `de8a50d4...` no bits; BSP
+    `f7421cfd...`, graph `e524714a...`); remap sha256
+    d5ada7cf8642d78f5dcc8a645cbae6458a264e05ec9964f2ded100ad8b7f9749.
   - **Done 7 December 2026, triangle collision and flight bits:** patches and
     meshes collide as TFO's builder treats them (a capsule against one-sided
     triangles, `tf1_capsule.py`): all 825 resting heights of the patch fixture

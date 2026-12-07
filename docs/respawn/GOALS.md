@@ -330,7 +330,17 @@ edges.
   - `--base-vpk` now also lists the other retail map VPKs ("base game (map
     VPK)"); both runtimes load those (see TF1-21).
   - Shipped VTFs are checked for the header R1Delta crashed on.
-  - Still open: model → material closure (`$cdmaterials`, skins), shaders.
+  - **Models (7 December 2026):** the packager lists models from `sprp` and
+    from entity `model` keys (BSP lump and `_*.ent` sidecars). For each
+    shipped MDL it reads the texture table and `$cdmaterials`
+    (`tf1_assets.mdl_materials`), resolves each texture in the engine's
+    folder order, collects missing ones with `--asset-source`, and requires
+    `.vvd` and `.dx11.vtx` when the model has body parts (TF1 never ships
+    `.dx90.vtx`). The reader handles all 3,514 retail TF1 MDLs; 99.4% of
+    their textures resolve to a retail VMT (the rest are animation
+    workspaces). Skin families index the same texture table, so every skin
+    is covered.
+  - Still open: shaders.
 - [ ] **TF1-21 Clean-deployment load** `[partial]`: an R1Delta addon with
   custom materials, models and shaders loads from a clean install. No
   loose-only shader may pass. The Water shaders must be in a VPK.
@@ -341,10 +351,25 @@ edges.
     from the package's own folders in TFO (benchmark) and R1Delta 5.0.10, and
     every surface drew its material in engine screenshots. Without the custom
     material only that box drew checkerboard, in both runtimes.
-  - Still open: custom models and shaders; a load from the zip on a clean
-    profile.
-- [ ] **TF1-22 Static props on a real package** `[unproven]`: the `sprp v12`
+  - **Models checked (7 December 2026):** the same room with a custom MDL
+    (`models/mrvn/test/crate.mdl`, texture pointing at a shipped custom
+    VMT + VTF) placed as `prop_static` and `prop_dynamic`, beside the
+    unmodified retail crate as a control (package `matroom-pkg7`,
+    `--strict`). TFO and R1Delta 5.0.10 drew all four with the right
+    textures (TFO `tfo-model5`, R1Delta `r1-model`). The ARES harnesses'
+    `--material-files` now also installs a package's `models/`; before,
+    the custom model was missing and TFO drew the error model.
+  - Still open: custom shaders; a load from the zip on a clean profile.
+- [ ] **TF1-22 Static props on a real package** `[partial]`: the `sprp v12`
   fix has not been checked on a nontrivial packaged map.
+  - **Static props were never drawn (fixed 7 December 2026).** remap gave
+    them cell object references from `meshCount`; all 17 retail TF1 maps
+    number them from `firstSkyMeshIndex` rounded up to 64, as TF2 does,
+    and never reference sky meshes. Earlier checks only traced collision.
+    With the fix, retail and custom static props draw in TFO and R1Delta
+    (TF1-21 room). `validate_records.py` now checks this namespace for v29
+    too; maps compiled before the fix fail it and need a recompile.
+  - Still open: a large packaged map with many props.
 
 ### Entities, modes and gameplay
 

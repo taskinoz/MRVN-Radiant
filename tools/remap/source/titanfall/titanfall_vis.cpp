@@ -758,19 +758,28 @@ void Titanfall::EmitStaticProp(entity_t &e) {
     prop.diffuseModulation = -1;
     prop.lightingOrigin = origin;
 
+    // Visibility must enclose the rotated placement, not its untransformed mesh.
+    Matrix4 transform(g_matrix4_identity);
+    matrix4_transform_by_euler_xyz_degrees(transform, origin, angles_pyr2rpy(angles), Vector3(1.0f));
     for ( const auto mesh : meshes )
     {
-        mesh->forEachFace( [&minmax, &origin]( const Vector3 ( &xyz )[3], const Vector2 ( &st )[3] ){
-                        minmax.extend(xyz[0] + origin);
-            minmax.extend(xyz[1] + origin);
-            minmax.extend(xyz[2] + origin);
-                } );
+        mesh->forEachFace( [&minmax, &transform]( const Vector3 ( &xyz )[3], const Vector2 ( &st )[3] ){
+            minmax.extend(matrix4_transformed_point(transform, xyz[0]));
+            minmax.extend(matrix4_transformed_point(transform, xyz[1]));
+            minmax.extend(matrix4_transformed_point(transform, xyz[2]));
+        } );
     }
 
     Shared::visRef_t &ref = Shared::visRefs.emplace_back();
 
     ref.minmax = minmax;
-    ref.index = Titanfall::Bsp::models.at(0).meshCount + Titanfall::Bsp::gameLumpProps.size() - 1;
+    // Static props follow the world meshes in the cell object namespace, from
+    // firstSkyMeshIndex rounded up to 64 (all 17 retail TF1 maps; TF2 does the
+    // same). Starting at meshCount, as before, the engine never drew them.
+    const uint32_t propBase = (Titanfall::Bsp::levelInfo.at(0).firstSkyMeshIndex + 63u) & ~63u;
+    const std::size_t object = propBase + Titanfall::Bsp::gameLumpProps.size() - 1;
+    if (object > 65535) Error("TF1 static prop object reference exceeds 16 bits");
+    ref.index = object;
 }
 
 /*

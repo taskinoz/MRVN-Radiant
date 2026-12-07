@@ -369,9 +369,10 @@ static void EmitCsmNode(const Shared::visNode_t &node, std::size_t index) {
 
 static bool EmitCsmTree(const Vector3 &sun, const std::function<bool(const Vector3 &)> &owns) {
     if (Titanfall::Bsp::levelInfo.empty()) return false;
+    // TF1 and TF2 both number static props from firstSkyMeshIndex rounded up
+    // to 64, in cell and CSM references alike.
     const uint32_t shadowPropBase = (Titanfall::Bsp::levelInfo.at(0).firstSkyMeshIndex + 63u) & ~63u;
-    const uint32_t visibilityPropBase = g_game->bspVersion == 29 ? Titanfall::Bsp::models.at(0).meshCount
-                                                               : shadowPropBase;
+    const uint32_t visibilityPropBase = shadowPropBase;
     const Vector3 z = vector3_normalised(-sun);
     Vector3 x(sun.y(), -sun.x(), 0);
     x = vector3_length(x) < 1e-4f ? Vector3(1, 0, 0) : vector3_normalised(x);

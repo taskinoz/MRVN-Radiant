@@ -139,6 +139,17 @@ Still to watch:
   `VPK ready: 30 archives, 71764 files` at startup; TFO reads `Data/*.pkg`. A custom
   map using `world/concrete/colony_concrete_panel_blue` (in `mp_colony`'s VPK, not
   `mp_common`) drew it in both runtimes without shipping it.
+- **TF1 static props drew nothing before 7 December 2026** (only their baked
+  shadows showed; collision worked). Cell object references must number props
+  from `firstSkyMeshIndex` rounded up to 64, as in all 17 retail TF1 maps and in
+  TF2; remap used `meshCount`. Recompile older TF1 maps; `validate_records.py`
+  reports `object reference outside world mesh/static prop namespace`.
+- **TF1 models use `.dx11.vtx`**, not Source's `.dx90.vtx` (283 in
+  `englishclient_mp_common`). Retail MDLs mostly keep `$cdmaterials` empty and
+  put the full material path in the texture name.
+- **A custom model the harness didn't install draws as the error model** (a
+  bright white blob in TFO), not as checkerboard. The ARES TF1 harnesses install
+  `models/` from `--material-files` since 7 December 2026.
 - **`dev/dev_measure*` are not TF1 materials** (they come from Source). TF1's dev
   textures are `world/dev/dev_*_512`; only `world/dev/dev_gray_512` is in `mp_common`.
   A TF1 test room using `dev/dev_measuregeneric01` draws magenta checkerboard.

@@ -14,6 +14,7 @@ Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 import argparse
 import json
 from pathlib import Path
+import re
 import shutil
 import struct
 import sys
@@ -74,6 +75,33 @@ def material_files(source, names, depth_limit=4):
         if not visit(name, 0):
             missing.append(name)
     return {'files': files, 'missing': missing}
+
+
+def mdl_materials(data):
+    """Material candidates per texture of an MDL (v44-v52 header layout).
+
+    Returns one list per texture: the material names the engine tries, in
+    order, each $cdmaterials folder joined with the texture name. Skin
+    families only index this texture table, so it covers every skin."""
+    if len(data) < 236 or data[:4] != b'IDST':
+        raise ValueError('not an MDL')
+    count, index, cd_count, cd_index = struct.unpack_from('<4i', data, 204)
+    if not (0 <= count <= 4096 and 0 <= cd_count <= 64 and 0 <= index <= len(data) - 64 * count
+            and 0 <= cd_index <= len(data) - 4 * cd_count):
+        raise ValueError('MDL texture table out of range')
+
+    def text(offset):
+        if not 0 <= offset < len(data):
+            raise ValueError('MDL string out of range')
+        end = data.find(bytes(1), offset)
+        return data[offset:end if end >= 0 else len(data)].decode('latin-1')
+    folders = [text(struct.unpack_from('<i', data, cd_index + 4 * k)[0]) for k in range(cd_count)] or ['']
+    result = []
+    for k in range(count):
+        entry = index + 64 * k
+        name = text(entry + struct.unpack_from('<i', data, entry)[0])
+        result.append([re.sub('/+', '/', clean(f'{folder}/{name}')).removesuffix('.vmt') for folder in folders])
+    return result
 
 
 def vpk_names(directory):

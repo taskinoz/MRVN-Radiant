@@ -11,8 +11,11 @@ The layouts are the ones the native harnesses load:
                                       the directory may be englishclient_<map>...
 
 The compiled level must pass validate_records.py (records, entity partitions and
-sidecars). Every material named by the BSP and every static-prop model is listed
-in manifest.json as shipped, base game, base game (map VPK) or missing. With
+sidecars). Every material named by the BSP and every model (static props and
+entity "model" keys) is listed in manifest.json as shipped, base game, base game
+(map VPK) or missing. For each shipped MDL, dependencies.model_materials resolves
+its textures through $cdmaterials in the engine's order and lists missing .vvd or
+.dx11.vtx files; missing ones count as missing (--strict fails). With
 --base-vpk (the game's vpk/ folder) "base game" means present in
 englishclient_mp_common and "base game (map VPK)" means present in another
 retail map VPK. Both TF1 runtimes load those for a custom map: R1Delta 5.0.10
@@ -41,7 +44,7 @@ import zipfile
 
 from inspect_bsp import FormatError, inspect
 from lighting import payload
-from tf1_assets import material_files, vpk_names
+from tf1_assets import material_files, mdl_materials, vpk_names
 
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}')
 MAP = re.compile(r'mp_[A-Za-z0-9_]{1,60}')
@@ -89,6 +92,54 @@ def prop_models(bsp, inventory):
             if raw:
                 models.append(raw.decode('latin1').replace('\\', '/').lower())
     return sorted(set(models))
+
+
+ENTITY_MODEL = re.compile(rb'"model"\s+"([^"*][^"]*\.mdl)"', re.IGNORECASE)
+
+
+def entity_models(bsp, inventory, files):
+    """Model paths named by entities (prop_dynamic and the like) in the entity
+    lump and the _*.ent sidecars; brush models ("*N") are skipped."""
+    blobs = [payload(bsp, inventory, 0)[0]]
+    blobs += [f.read_bytes() for f in files if f.suffix.lower() == '.ent']
+    return sorted({m.decode('latin1').replace('\\', '/').lower() for blob in blobs
+                   for m in ENTITY_MODEL.findall(blob or b'')})
+
+
+# TF1 ships .dx11.vtx (283 in englishclient_mp_common), never Source's .dx90.vtx.
+# Animation-only MDLs (no body parts) have neither file.
+MODEL_PARTS = ('.vvd', '.dx11.vtx')
+
+
+def model_closure(models, shipped, status):
+    """For each shipped model: missing companion files and, per texture, the
+    first $cdmaterials candidate and its status (the engine's search order)."""
+    lower = {k.lower(): v for k, v in shipped.items()}
+    result = {}
+    for model in models:
+        if model not in lower:
+            continue
+        base = model.removesuffix('.mdl')
+        entry = {'missing_files': [], 'materials': {}}
+        data = lower[model].read_bytes()
+        try:
+            textures = mdl_materials(data)
+            if struct.unpack_from('<i', data, 232)[0] > 0:
+                entry['missing_files'] = [base + part for part in MODEL_PARTS if base + part not in lower]
+        except ValueError as error:
+            entry['error'] = str(error)
+            textures = []
+        for candidates in textures:
+            # The engine takes the first folder that has the material. Names
+            # known to exist win over 'unverified' guesses (no --base-vpk).
+            states = [(c, status(f'materials/{c}.vmt')) for c in candidates]
+            found = next((cs for cs in states if cs[1] != 'missing' and not cs[1].endswith('(unverified)')),
+                         next((cs for cs in states if cs[1] != 'missing'), None))
+            entry['materials'][candidates[0]] = {'material': found[0] if found else None,
+                                                 'status': found[1] if found else 'missing',
+                                                 'candidates': candidates}
+        result[model] = entry
+    return result
 
 
 def level_files(maps, map_name):
@@ -168,6 +219,13 @@ def dependencies(textures, models, shipped, base=None, retail=None):
     """'shipped', 'base game' (in mp_common), 'base game (map VPK)' (in another
     retail map VPK, when RETAIL lists them), 'missing', or without a base
     listing 'base game (unverified)', per material and model."""
+    status = availability(shipped, base, retail)
+    materials = {t: status(f'materials/{t}.vmt') for t in textures}
+    props = {m: status(m) for m in models}
+    return {'materials': materials, 'models': props}
+
+
+def availability(shipped, base=None, retail=None):
     lower = {name.lower() for name in shipped}
 
     def status(path):
@@ -178,9 +236,7 @@ def dependencies(textures, models, shipped, base=None, retail=None):
         if path in base:
             return 'base game'
         return 'base game (map VPK)' if retail is not None and path in retail else 'missing'
-    materials = {t: status(f'materials/{t}.vmt') for t in textures}
-    props = {m: status(m) for m in models}
-    return {'materials': materials, 'models': props}
+    return status
 
 
 def vtf_issues(data):
@@ -289,9 +345,36 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
             if relative.lower() not in lower:
                 shipped[relative] = path
                 collected.append(relative)
-    deps = dependencies(textures, prop_models(bsp, inventory), shipped, base, retail)
+    models = sorted(set(prop_models(bsp, inventory)) | set(entity_models(bsp, inventory, files)))
+    closure = model_closure(models, shipped, availability(shipped, base, retail))
+    if asset_source is not None:
+        lower = {name.lower() for name in shipped}
+        for entry in closure.values():
+            for info in entry['materials'].values():
+                if info['status'] != 'missing' and not info['status'].endswith('(unverified)'):
+                    continue
+                for candidate in info['candidates']:
+                    found = material_files(asset_source, [candidate])
+                    if not found['missing']:
+                        for relative, path in found['files'].items():
+                            if relative.lower() not in lower:
+                                shipped[relative] = path
+                                lower.add(relative.lower())
+                                collected.append(relative)
+                        break
+        closure = model_closure(models, shipped, availability(shipped, base, retail))
+    deps = dependencies(textures, models, shipped, base, retail)
     missing = sorted(k for group in deps.values() for k, v in group.items() if v == 'missing')
     unverified = sorted(k for group in deps.values() for k, v in group.items() if v.endswith('(unverified)'))
+    for model, entry in closure.items():
+        missing += [f'{model}: {name}' for name in entry['missing_files']]
+        missing += [f'{model}: materials/{name}.vmt' for name, info in entry['materials'].items()
+                    if info['status'] == 'missing']
+        unverified += [f'{model}: materials/{info["material"]}.vmt' for info in entry['materials'].values()
+                       if info['status'].endswith('(unverified)')]
+        if 'error' in entry:
+            missing.append(f'{model}: {entry["error"]}')
+    deps['model_materials'] = closure
     if strict and (missing or unverified):
         raise ValueError(f'--strict: not shipped or in the game VPKs: {(missing + unverified)[:10]}')
     bad_textures = texture_issues(shipped)

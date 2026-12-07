@@ -20,6 +20,30 @@ def game_lump(base, models):
     return directory + sprp
 
 
+def mdl(textures, folders, parts=1):
+    data = bytearray(236)
+    data[:4] = b'IDST'
+    strings = bytearray()
+    def string(text):
+        strings.extend(text.encode() + b'\0')
+        return len(strings) - len(text) - 1
+    table = bytearray(64 * len(textures))
+    base = 236 + len(table) + 4 * len(folders)
+    for k, name in enumerate(textures):
+        struct.pack_into('<i', table, 64 * k, base + string(name) - (236 + 64 * k))
+    cds = b''.join(struct.pack('<i', base + string(f)) for f in folders)
+    struct.pack_into('<4i', data, 204, len(textures), 236, len(folders), 236 + len(table))
+    struct.pack_into('<i', data, 232, parts)
+    return bytes(data + table + cds + strings)
+
+
+def ship_model(assets, textures=(), folders=('models/x/',)):
+    (assets / 'models/x').mkdir(parents=True, exist_ok=True)
+    (assets / 'models/x/prop.mdl').write_bytes(mdl(list(textures), list(folders)))
+    (assets / 'models/x/prop.vvd').write_bytes(b'IDSV')
+    (assets / 'models/x/prop.dx11.vtx').write_bytes(b'x')
+
+
 def write_bsp(path, textures=(b'world/a', b'world/b'), models=('models/x/prop.mdl',), version=29):
     strings = b'\0'.join(textures) + b'\0'
     header = bytearray(HEADER_SIZE)
@@ -80,8 +104,7 @@ class PackageTests(unittest.TestCase):
         (assets / 'materials/world').mkdir(parents=True)
         (assets / 'materials/world/a.vmt').write_text('"LightmappedGeneric" {}')
         (assets / 'materials/world/b.vmt').write_text('"LightmappedGeneric" {}')
-        (assets / 'models/x').mkdir(parents=True)
-        (assets / 'models/x/prop.mdl').write_bytes(b'IDST')
+        ship_model(assets)
         (self.maps / 'graphs').mkdir()
         (self.maps / 'graphs/mp_test.ain').write_bytes(b'graph')
         manifest = self.build(assets=assets, strict=True)
@@ -120,7 +143,7 @@ class PackageTests(unittest.TestCase):
         manifest = self.build(base_vpk=vpk, asset_source=self.root / 'dump', strict=True)
         self.assertEqual(manifest['dependencies'],
                          {'materials': {'world/a': 'base game', 'world/b': 'base game (map VPK)'},
-                          'models': {'models/x/prop.mdl': 'base game (map VPK)'}})
+                          'models': {'models/x/prop.mdl': 'base game (map VPK)'}, 'model_materials': {}})
         self.assertEqual(manifest['collected_from_asset_source'], [])
         self.assertFalse((self.root / 'out/r1delta/Author.Test/materials').exists())
         old = package(self.maps, 'mp_test', 'Author.Test', '1.2.3', self.root / 'old', validator=PASS,
@@ -154,12 +177,50 @@ class PackageTests(unittest.TestCase):
         for name in ('a', 'b'):
             (assets / f'materials/world/{name}.vmt').write_text('"LightmappedGeneric" {}')
         (assets / 'materials/world/a.vtf').write_bytes(bytes(bad))
-        (assets / 'models/x').mkdir(parents=True)
-        (assets / 'models/x/prop.mdl').write_bytes(b'IDST')
+        ship_model(assets)
         with self.assertRaisesRegex(ValueError, 'invalid VTF headers'):
             self.build(assets=assets, strict=True)
         (assets / 'materials/world/a.vtf').write_bytes(bytes(good))
         self.assertEqual(self.build(assets=assets, strict=True)['texture_issues'], {})
+
+    def test_model_material_closure(self):
+        from tf1_assets import mdl_materials
+        self.assertEqual(mdl_materials(mdl(['Skin_A', 'b'], ['models/Custom/', 'shared'])),
+                         [['models/custom/skin_a', 'shared/skin_a'], ['models/custom/b', 'shared/b']])
+
+        assets = self.root / 'assets'
+        (assets / 'materials/world').mkdir(parents=True)
+        for name in ('a', 'b'):
+            (assets / f'materials/world/{name}.vmt').write_text('"LightmappedGeneric" {}')
+        (assets / 'models/x').mkdir(parents=True)
+        (assets / 'models/x/prop.mdl').write_bytes(mdl(['skin_a', 'b'], ['models/custom/', 'shared/']))
+        (assets / 'models/x/prop.vvd').write_bytes(b'IDSV')
+        with self.assertRaisesRegex(ValueError, 'prop.dx11.vtx'):
+            self.build(assets=assets, strict=True)
+        (assets / 'models/x/prop.dx11.vtx').write_bytes(b'\7')
+        with self.assertRaisesRegex(ValueError, 'models/custom/skin_a.vmt'):
+            self.build(assets=assets, strict=True)
+        # The second $cdmaterials folder satisfies a texture; the asset source supplies the other.
+        (assets / 'materials/shared').mkdir()
+        (assets / 'materials/shared/b.vmt').write_text('"VertexLitGeneric" {}')
+        source = self.root / 'source'
+        (source / 'materials/models/custom').mkdir(parents=True)
+        (source / 'materials/models/custom/skin_a.vmt').write_text('"VertexLitGeneric" { "$basetexture" "models/custom/skin_a" }')
+        (source / 'materials/models/custom/skin_a.vtf').write_bytes(b'x')
+        manifest = self.build(assets=assets, asset_source=source)
+        closure = manifest['dependencies']['model_materials']['models/x/prop.mdl']
+        self.assertEqual(closure['materials']['models/custom/b'], {'material': 'shared/b', 'status': 'shipped',
+                                                                   'candidates': ['models/custom/b', 'shared/b']})
+        self.assertEqual(closure['materials']['models/custom/skin_a']['status'], 'shipped')
+        self.assertIn('materials/models/custom/skin_a.vtf', manifest['collected_from_asset_source'])
+
+    def test_entity_models_are_listed(self):
+        (self.maps / 'mp_test_script.ent').write_text(
+            'ENTITIES01\n{\n"classname" "prop_dynamic"\n"model" "models/Custom/Door.mdl"\n}\n'
+            '{\n"classname" "func_brush"\n"model" "*3"\n}\n')
+        models = self.build()['dependencies']['models']
+        self.assertIn('models/custom/door.mdl', models)
+        self.assertNotIn('*3', models)
 
     def test_shader_vpk_naming_from_pack_tf1_shaders(self):
         from pack_vpk import pack_files

@@ -344,6 +344,12 @@ void CompileR1BSPFile() {
 
             Titanfall::EmitLevelInfoWorldspawn();
 
+            // Sky meshes are not cell objects: all 17 retail TF1 maps reference
+            // exactly the meshes below firstSkyMeshIndex (as TF2 does).
+            const uint32_t firstSky = Titanfall::Bsp::levelInfo.back().firstSkyMeshIndex;
+            Shared::visRefs.erase(std::remove_if(Shared::visRefs.begin(), Shared::visRefs.end(),
+                [firstSky](const Shared::visRef_t &ref) { return ref.index >= firstSky; }), Shared::visRefs.end());
+
             Titanfall::EndModel();
         } else if (ENT_IS("prop_static")) { // Compile as static props into gamelump
             Titanfall::EmitStaticProp(entity);

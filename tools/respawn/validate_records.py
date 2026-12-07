@@ -60,7 +60,7 @@ TF1_RAW_CHECKS = {0: 'entity text', 24: 'partition declaration', 29: 'physics fr
 
 
 def check_tf2_object_references(records, prop_count):
-    """TF2 uses a 64-aligned non-sky mesh block before static-prop objects."""
+    """TF2 and TF1 (v29) use a 64-aligned non-sky mesh block before static-prop objects."""
     issues = []
     def error(lump, index, message):
         issues.append({'severity':'error','lump':lump,'record':index,'message':message})
@@ -832,6 +832,10 @@ def validate(path):
         game_issues, report['static_prop_count'] = check_tf1_game_lump(
             load_raw_payload(path, inventory, 35), inventory['lumps'][35]['offset'], records)
         report['issues'].extend(game_issues)
+        # Same namespace as TF2: all 17 retail TF1 maps number static props
+        # from firstSkyMeshIndex rounded up to 64.
+        if records[123] or records[120]:
+            report['issues'].extend(check_tf2_object_references(records, report['static_prop_count']))
         report['issues'].extend(check_tf1_pakfile(load_raw_payload(path, inventory, 40)))
         report['issues'].extend(check_tf1_rtl(load_raw_payload(path, inventory, 105), records[54]))
     if inventory["version_raw"] == 37:

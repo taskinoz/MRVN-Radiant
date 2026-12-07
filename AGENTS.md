@@ -123,7 +123,7 @@ which refuses a mod that ships files outside its own id.
 | Compile | `remap -game titanfallonline` | `remap -game titanfall2` | `remap -game apexlegends` | `remap -game apexlegends`; `build_flowstate_map.py` makes the client BSP |
 | Read retail | `tf2vpk` on `vpk/*_dir.vpk` | `tf2vpk`; `rpak.py` / RSX for paks | RSX (`rpak_apex.py`) | RSX on the Season 30 client |
 | Materials | VMT + VTF, `build_tf1_package.py --base-vpk --asset-source` | RePak from templates, `texconv` to DDS | RePak, Season 3 templates | `flowstate_materials.py` |
-| Models | retail MDL v52 from `mp_common` or shipped loose | `r2studiomdl`; `tf1_models.py` ports TF1 props | `r5studiomdl` | `flowstate_props.py` |
+| Models | retail MDL v52 (any map VPK, as for materials) or shipped loose; the packager checks a shipped MDL's materials and `.vvd`/`.dx11.vtx` | `r2studiomdl`; `tf1_models.py` ports TF1 props | `r5studiomdl` | `flowstate_props.py` |
 | Navigation | `build_tf1_navigation.py` (AIN) | `build_navmesh.py` | `build_navmesh.py` | `build_navmesh.py` |
 | Package | `build_tf1_package.py` | `build_northstar_test_mod.py`, `pack_vpk.py` | `stage_r5_map.py` | `build_flowstate_map.py` |
 | Check in game | `r1_harness.py`, `tfo_harness.py` | `northstar_harness.py` | `r5_harness.py`, `r5_harnessctl.py` | `flowstate_harness.py` |

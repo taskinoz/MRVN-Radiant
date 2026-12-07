@@ -159,6 +159,16 @@ Still to watch:
 - **TFO builds an AI graph itself** with `+ai_ainRebuildOnMapStart 1` (TFORevive
   writes `Local/ain_generated/<map>.ain`). Use it as the reference when changing
   `build_tf1_ain.py`, and remove the folder afterwards.
+- **TF1 triangle collision is one-sided and hulls meet it as capsules.** The front
+  is clockwise ((C-A) x (B-A)); rays and hulls pass a triangle's back. A hull on a
+  patch slope rests lower than a box would (4 units above a 0.75 slope for a
+  human, not 12). Brushes and props stay boxes. `tf1_capsule.py` has the rules.
+- **Squirrel's `abs()` returns an integer.** TF1 scripts that use it on floats
+  (`EdgeTraceDropPoint`) truncate; a port with float `abs` flips titanfall and
+  drop pod bits on slopes. `fabs` is the float version.
+- **The TF1 flight profile is game data.** `tf1_flight_profile.py` output holds
+  animation positions from the user's install: keep it in `.local/`, never ship
+  or commit it.
 - **`dev/dev_measure*` are not TF1 materials** (they come from Source). TF1's dev
   textures are `world/dev/dev_*_512`; only `world/dev/dev_gray_512` is in `mp_common`.
   A TF1 test room using `dev/dev_measuregeneric01` draws magenta checkerboard.

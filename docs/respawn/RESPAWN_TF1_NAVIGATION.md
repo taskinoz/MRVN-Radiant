@@ -6,8 +6,9 @@
 from the BSP alone, with no game running. `build_tf1_package.py` runs it when
 a map has `info_node`s and no graph is supplied. `--inspect GRAPH` parses any
 v54 graph and prints its counts. `--models DIR` adds a folder holding
-`models/*.phy` for static props. The engine export described below is still
-there, but it needs the pinned R1Delta 3.0.5 build.
+`models/*.phy` for static props. `--flight-profile JSON` adds the dropship
+flight bits (below). The engine export described below is still there, but it
+needs the pinned R1Delta 3.0.5 build.
 
 ### The engine's own builder
 
@@ -29,8 +30,8 @@ or the AI does not need for walking:
 - node zones are all 3 (`AI_NODE_ZONE_UNIVERSAL`) and the zone tables are empty;
 - clusters come from TFORevive's own rule (radius 700, at most 24 nodes);
 - `extra` holds flight-path bits from the vscript analysis of dropship, titan
-  hotdrop and droppod animations (`_flightpath_shared.nut`). Our graphs leave
-  them 0, so those drops will not choose our nodes.
+  hotdrop and droppod animations (`_flightpath_shared.nut`), which runs from
+  `CodeCallback_AINFileBuilt`. We compute the same bits (Flight bits, below).
 
 ### v54 layout
 
@@ -77,7 +78,8 @@ Each rule matches the graphs TFO's builder wrote for four fixtures (below).
   angles, with axial and edge bevels so box sweeps are exact. The `.phy` is read
   from the BSP pakfile, the given model folders, then `<mod>/` and
   `<mod>/assets/` beside a BSP in `<mod>/maps/`. A model without one is reported
-  and does not block. Triangle collision (patches, meshes) is not read.
+  and does not block. Triangle collision (patches, meshes) is read too; a hull
+  meets it as a capsule (Triangle collision, below).
 - Placement, per hull: the hull's box, bottom at the node origin, drops up to
   512 units. Offset = resting height - origin + 0.13125 (0.1 plus the trace's
   0.03125 epsilon), plus 20 or 38 for the centred hulls. A box that starts in
@@ -94,8 +96,78 @@ Each rule matches the graphs TFO's builder wrote for four fixtures (below).
 - Zones are connected components per hull, with the identity reachability matrix.
 - Clusters: grouped breadth-first over links, up to 12 nodes within 384 units
   of the seed.
-- Unknown node bytes 10, cluster tail 0 (as TFO writes them); no cover or
-  flight-path bits; per-node ints 0.
+- Unknown node bytes 10, cluster tail 0 (as TFO writes them); flight-path bits
+  as below, no cover bits; per-node ints 0.
+
+### Triangle collision
+
+TFO's builder, and the flight scripts' `TraceHull`, meet triangle collision
+(primitive kind 0x40: patches and meshes) differently from brushes. A hull is a
+vertical capsule: radius the hull's half width, lowest point at the hull's
+feet, top sphere at the box's top (a hull lower than twice its radius is one
+sphere at its feet). On the patch fixture these rules reproduce every one of
+the 165 x 5 resting heights TFO wrote (`tf1_capsule.py`):
+
+- **Front face only.** The front is clockwise: normal (C-A) x (B-A). A ray or
+  hull crossing from behind passes. On a 0.75 slope a human rests 4.0 above
+  the surface (16 x (1/cos - 1)), where a box would rest 12 above; a titan
+  15.0.
+- **Edges are conservative, vertices exact.** A face contact counts when its
+  point lies inside the triangle, or past one edge within that edge's span
+  and at most half the radius from it (TFO accepted 0.469 r and refused 0.600
+  r). Past a vertex it does not count; the vertex and the edge lines are then
+  hit as exact spheres. On a convex ridge a hull therefore rests on the face
+  plane, at the apex of a mound on the vertex.
+- **Starting overlap.** A hull overlapping a triangle from behind (its axis
+  projects inside the triangle) is start-solid. From the front it is a hit at
+  once, unless the hull moves away from the face (titans under a roof).
+- Hits stop 0.01 short (TFO's heights sit 0.006 to 0.012 clear).
+
+remap writes a patch as its raw control net for drawing and collision; a 3x3
+patch is 8 triangles, so a mound's peak is its control point. The rules above
+describe what the engine does with whatever triangles the BSP holds.
+
+### Flight bits
+
+`tf1_flight.py` ports the analyses TFO's scripts run on every new graph
+(`_flightpath_shared.nut`, `mp/_goblin_dropship.nut`, `mp/_titan_hotdrop.nut`,
+`mp/_replacement_titans_drop.nut`, `mp/_zipline.nut`). Each owns 8 of a node's
+64 script bits, one per 45-degree yaw, least significant first:
+
+| Byte | Analysis | Nodes |
+| --- | --- | --- |
+| 0 | dropship `gd_goblin_zipline_strafe` (flight path, both sides' zipline nodes) | every 2nd, human hull + 700 |
+| 1 | dropship `dropship_flyer_attack_vertical_successful` | every 2nd, human hull + 700 |
+| 2 | atlas `at_hotdrop_drop_2knee_turbo` (sky above, can stand, flat edges) | every node, titan hull |
+| 3 | drop pod `pod_testpath` (same tests, any yaw) | every node, titan hull |
+
+The dropship rules need animation data (flight path points, deploy frame, rope
+attachments, the grunt's zipline offset) and the titan's impact offset. ARES
+`tfo_harness.py` logs them with `{"flight_profile": true}` in its checks;
+`tf1_flight_profile.py REPORT --output .local/respawn/tf1_flight_profile.json`
+turns the log into a profile. It is game-derived: keep it local. Without a
+profile the titan and pod bits use the scripts' constants (impact offset 0) and
+the dropship bytes stay empty.
+
+Details that decided bits:
+
+- `GetNearestNodeToPos` is the node nearest in the horizontal plane, among all
+  nodes, linked or not (280 of 280 samples; 3D distance or skipping unlinked
+  nodes each missed samples beside a prop wall).
+- `GetNeighborNodes(node, 20, HULL_HUMAN)` walks links breadth first in sorted
+  order: any hull's link from the start node, then only human links (70 of 70).
+- `EdgeTraceDropPoint` uses Squirrel's `abs`, which converts to an integer: each
+  corner's height difference is truncated before the 48 / 96 tests.
+- Spectre nodes, which the dropship rules skip, are not generated.
+
+| Fixture | Strafe | Vertical | Titan | Pod |
+| --- | --- | --- | --- | --- |
+| `mp_mrvn_ain_door` | 58 = 58 | 25 = 25 | 560 = 560 | 560 = 560 |
+| `mp_mrvn_ain_props` | 57 = 57 | 23 = 23 | 496 = 496 | 496 = 496 |
+| `mp_mrvn_ain_patch` | 97 / 104 (1 ours only, 8 engine only) | 81 / 76 (5 ours only) | 870 / 878 (8 engine only) | 904 = 904 |
+
+The patch differences come from slightly different links and resting heights
+at the mound's ridges (below).
 
 ### Results
 
@@ -108,12 +180,20 @@ Generated graphs against the graphs TFO's builder wrote for the same BSPs
 | `mp_ares_nav_b19c8107` | 14 / 14 | 0 | 0 |
 | `mp_mrvn_ain_door` (doorway, 70 nodes) | 216 / 216 | 0 | 0 |
 | `mp_mrvn_ain_props` (8 retail props, 70 nodes) | 213 / 213 | 3 | 1 (0.06 units) |
+| `mp_mrvn_ain_patch` (patches, sky shell, 165 nodes) | 569 / 581 | 28 | 0 |
 
 The props map (`build_props_fixture.py`) has two 581-unit concrete walls, two
 tetrapods, two barrels and two jersey barriers. The 3 differing flags are hull 1
 leaving node 36, which rests on the steep lip of a jersey barrier. The engine
 refuses those moves and we allow them; the move test's slope rule is not
 decoded.
+
+The patch map (`build_patch_fixture.py`) has a sealed sky shell, a 192-unit
+patch mound, a curved patch wall, a patch awning and a brush roof. Resting
+heights all match. Of the links, 3 are ours only and 15 the engine's only,
+mostly climbs onto the mound: our straight sweep from step height meets the
+slope, while the engine's move test walks up it. That move rule is not decoded
+and applies to brush ramps as well.
 
 In game, TFO (benchmark):
 

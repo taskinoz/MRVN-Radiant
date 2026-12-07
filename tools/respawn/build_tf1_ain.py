@@ -8,9 +8,12 @@ from TFO's own builder (server_local.dll, run with ai_ainRebuildOnMapStart 1)
 and checked link for link against graphs it built for MRVN fixtures
 (docs/respawn/RESPAWN_TF1_NAVIGATION.md).
 
-Scope: ground `info_node` entities, brush collision and static props (their
-.phy). Triangle collision (patches, meshes), hints, traverse nodes, cover and
-flight-path bits, and fields whose meaning is unknown are not generated.
+Scope: ground `info_node` entities; collision from brushes, static props (their
+.phy) and triangles (patches, meshes; tf1_capsule); and the flight bits for
+dropships, titanfall and drop pods (tf1_flight; the dropship bits need a flight
+profile from the user's own install). Hints, traverse nodes, cover and fields
+whose meaning is unknown are not generated, and walking up slopes is not yet
+matched (the engine links some climbs a straight sweep refuses).
 """
 import argparse
 import io
@@ -24,6 +27,7 @@ import zipfile
 from entity_text import parse_entities, parse_partition
 from game_lump import decode_sprp_v12, parse_directory
 from inspect_bsp import inspect
+from tf1_capsule import front_plane, hull_sweep, segment_hits_triangle
 from tf1_navigation_crc import calculate
 from validate_records import load_records
 
@@ -45,59 +49,147 @@ HULLS = ((16.0, 72.0, 0.0, 18.0), (20.0, 40.0, 20.0, 18.0), (38.0, 76.0, 38.0, 1
 # window, grate and monsterclip; the titan swaps monsterclip for 0x200000) and
 # the mask of InitVisibility's line traces (no grate).
 MOVE_MASK, TITAN_MASK, VISIBILITY_MASK = 0x2000B, 0x20000B, 0x20003
-BLOCKING = MOVE_MASK | TITAN_MASK | VISIBILITY_MASK
+# Brushes and triangles with any of these contents are loaded: the masks above and
+# those of the flight analyses (moveable 0x4000, player clip 0x10000, titan clip
+# 0x200000). Each trace still filters by its own mask.
+BLOCKING = 0x1 | 0x2 | 0x8 | 0x4000 | 0x10000 | 0x20000 | 0x200000
 PROP_CONTENTS = 0x1
+SKY_FLAGS = 0x2 | 0x4          # TEXTURE_DATA flags SURF_SKY2D, SURF_SKY
+DIST_EPSILON = 0.03125
+TRIANGLE_VISIBILITY = False
+PRIMITIVE_BRUSH, PRIMITIVE_TRIANGLES = 0x00, 0x40
 ZONE_SOLO, ZONE_INVALID, FIRST_ZONE = 1, 2, 4
 NODE_GROUND = 2
 NODE_TAIL = '<Bi5h5Bhh8B'  # after origin, yaw and 5 hull floor offsets (9 floats)
 
 
 class Collision:
-    """Convex collision brushes from CM_BRUSHES with a coarse XY grid."""
+    """CM brushes, static props and collision triangles, with a coarse XY grid.
+
+    Brushes and props are convex pieces: bounds, outward planes, and per plane
+    whether it is sky; a hull meets them as a box. Triangles (patches, meshes) are
+    two-sided and a hull meets them as a vertical capsule (tf1_capsule), which is
+    what TFO's builder does. `sweep` is the test the link rules were matched with;
+    `trace` adds Source's start-solid, all-solid and hit-sky results for the flight
+    analyses.
+    """
 
     CELL = 256.0
 
     def __init__(self, records):
-        base = records[85][0][6] if records[85] else 0
-        contents = [c[0] for c in records[91]]
-        brush_contents = {}
+        base = records[85][0][6] if records.get(85) else 0
+        contents = [c[0] for c in records.get(91, [])]
+        flags = [t[8] for t in records.get(2, [])]
+        brush_contents, triangle_contents = {}, {}
 
         def note(word):
-            if word >> 24 == 0:
-                index = (word >> 8) & 0xffff
-                brush_contents[index] = brush_contents.get(index, 0) | contents[word & 0xff]
-        for _, count, word in records[87]:
+            kind, index = word >> 24, (word >> 8) & 0xffff
+            table = brush_contents if kind == PRIMITIVE_BRUSH else triangle_contents if kind == PRIMITIVE_TRIANGLES else None
+            if table is not None:
+                table[index] = table.get(index, 0) | contents[word & 0xff]
+        for _, count, word in records.get(87, []):
             if count == 1:
                 note(word)
             elif count > 1:
                 start = (word >> 8) & 0xffff
                 for (prim,) in records[89][start:start + count]:
                     note(prim)
-        self.brushes, self.contents = [], []
-        for i, b in enumerate(records[92]):
+        self.brushes, self.contents, self.sky = [], [], []
+
+        def sky_of(prop):
+            texture = prop & 0x1ff
+            return texture < len(flags) and bool(flags[texture] & SKY_FLAGS)
+        properties = records.get(94, [])
+        for i, b in enumerate(records.get(92, [])):
             if not brush_contents.get(i, 0) & BLOCKING:
                 continue
-            planes = []
+            start = 6 * i + b[9]
+            props = [p[0] for p in properties[start:start + 6 + b[4]]]
+            # Side properties list the axial sides as -x, +x, -y, +y, -z, +z.
+            axial_sky = [sky_of(props[k]) if k < len(props) else False for k in range(6)]
+            planes, sky = [], []
             for axis in range(3):
                 for sign in (1, -1):
                     normal = [0.0, 0.0, 0.0]
                     normal[axis] = float(sign)
                     planes.append((tuple(normal), sign * b[axis] + b[axis + 6]))
+                    sky.append(axial_sky[2 * axis + (1 if sign > 0 else 0)])
             for j in range(b[4]):
                 offset = b[9] + j
                 p = records[1][base + offset - records[93][offset][0]]
                 planes.append((tuple(p[:3]), p[3]))
+                prop = props[6 + j] if 6 + j < len(props) else 0x4000
+                sky.append(not prop & 0x4000 and sky_of(prop))
             lo = tuple(b[k] - b[k + 6] for k in range(3))
             hi = tuple(b[k] + b[k + 6] for k in range(3))
             self.brushes.append((lo, hi, planes))
             self.contents.append(brush_contents[i])
-        self.world_brushes = len(self.brushes)
+            self.sky.append(sky)
         self.grid = {}
         for index, (lo, hi, _) in enumerate(self.brushes):
             for cell in self._cells(lo, hi):
                 self.grid.setdefault(cell, []).append(index)
+        self.tris, self.tri_grid = [], {}
+        headers, words, vertices = records.get(69, []), records.get(66, []), records.get(3, [])
+        for h, content in sorted(triangle_contents.items()):
+            if not content & BLOCKING or h >= len(headers):
+                continue
+            header = headers[h]
+            texture, count, first_vertex, first_triangle = header[2], header[4], header[6], header[7]
+            sky = texture < len(flags) and bool(flags[texture] & SKY_FLAGS)
+            for (word,) in words[first_triangle:first_triangle + count]:
+                a = word & 0x3ff
+                corners = [tuple(vertices[first_vertex + v]) for v in (a, a + ((word >> 10) & 0x7f), a + ((word >> 17) & 0x7f))]
+                self.add_triangle(corners, content, sky)
+        self.world_brushes = len(self.brushes)
 
-    def add_convex(self, points, planes, edges=()):
+    @property
+    def triangles(self):
+        return len(self.tris)
+
+    def add_triangle(self, corners, contents, sky=False):
+        """Add one collision triangle; it collides from its front only."""
+        corners = tuple(tuple(c) for c in corners)
+        plane = front_plane(corners)
+        if plane is None:
+            return
+        lo = tuple(min(c[k] for c in corners) for k in range(3))
+        hi = tuple(max(c[k] for c in corners) for k in range(3))
+        index = len(self.tris)
+        self.tris.append((corners, lo, hi, contents, sky, plane))
+        for cell in self._cells(lo, hi):
+            self.tri_grid.setdefault(cell, []).append(index)
+
+    def _triangle_hits(self, p0, p1, mins, maxs, mask, lo, hi):
+        """(fraction, started_inside, sky) for each triangle in MASK the hull meets."""
+        point = all(v == 0.0 for v in mins + maxs)
+        radius = max(maxs[0], maxs[1], -mins[0], -mins[1])
+        # The capsule's lowest point is the hull's feet; a hull lower than twice its
+        # radius is a sphere there (the drop pod analysis matched only this way).
+        bottom = mins[2] + radius
+        top = max(bottom, maxs[2] - radius)
+        seen = set()
+        for cell in self._cells(lo, hi):
+            for index in self.tri_grid.get(cell, ()):
+                if index in seen:
+                    continue
+                seen.add(index)
+                tri, tlo, thi, contents, sky, plane = self.tris[index]
+                if not contents & mask or any(thi[k] < lo[k] - radius or tlo[k] > hi[k] + radius for k in range(3)):
+                    continue
+                if point:
+                    along = -sum(plane[0][k] * (p1[k] - p0[k]) for k in range(3))
+                    if along <= 0.0:
+                        continue            # rays pass through a triangle's back
+                    t = segment_hits_triangle(p0, p1, tri)
+                    if t is not None:
+                        yield max(t - DIST_EPSILON / along, 0.0), False, sky
+                    continue
+                hit = hull_sweep(p0, p1, bottom, top, radius, tri, plane)
+                if hit is not None:
+                    yield hit[0], hit[1], sky
+
+    def add_convex(self, points, planes, edges=(), contents=PROP_CONTENTS, sky=None):
         """Add a convex piece (static props): its points, outward planes and edges.
 
         A box sweep against face planes alone reports contact near edges where
@@ -127,7 +219,8 @@ class Collision:
                         bevels.append((u, d))
         index = len(self.brushes)
         self.brushes.append((lo, hi, bevels + faces))
-        self.contents.append(PROP_CONTENTS)
+        self.contents.append(contents)
+        self.sky.append([False] * len(bevels) + (list(sky) if sky else [False] * len(faces)))
         for cell in self._cells(lo, hi):
             self.grid.setdefault(cell, []).append(index)
 
@@ -151,7 +244,69 @@ class Collision:
                 if any(bhi[k] < lo[k] or blo[k] > hi[k] for k in range(3)):
                     continue
                 best = min(best, self._clip(planes, p0, p1, mins, maxs))
+        if props or TRIANGLE_VISIBILITY:
+            for fraction, _, _ in self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi):
+                best = min(best, fraction)
         return best
+
+    def trace(self, p0, p1, mins=(0.0, 0.0, 0.0), maxs=(0.0, 0.0, 0.0), mask=MOVE_MASK):
+        """A Source-style trace: fraction, end, start_solid, all_solid and hit_sky.
+
+        As in the engine's clip, a box that starts in a piece and leaves it only
+        sets start_solid; one that never leaves it sets all_solid and fraction 0.
+        Hits stop DIST_EPSILON short along the plane.
+        """
+        lo = [min(p0[k], p1[k]) + mins[k] - 1.0 for k in range(3)]
+        hi = [max(p0[k], p1[k]) + maxs[k] + 1.0 for k in range(3)]
+        result = {'fraction': 1.0, 'start_solid': False, 'all_solid': False, 'hit_sky': False}
+        seen = set()
+        for cell in self._cells(lo, hi):
+            for index in self.grid.get(cell, ()):
+                if index in seen or not self.contents[index] & mask:
+                    continue
+                seen.add(index)
+                blo, bhi, planes = self.brushes[index]
+                if any(bhi[k] < lo[k] or blo[k] > hi[k] for k in range(3)):
+                    continue
+                enter, leave, lead = -1.0, 1.0, None
+                start_out = end_out = False
+                for side, (n, d) in enumerate(planes):
+                    d = d - sum(n[k] * (mins[k] if n[k] > 0 else maxs[k]) for k in range(3))
+                    a = sum(n[k] * p0[k] for k in range(3)) - d
+                    b = sum(n[k] * p1[k] for k in range(3)) - d
+                    start_out |= a > 0
+                    end_out |= b > 0
+                    if a > 0 and (b >= DIST_EPSILON or b >= a):
+                        break               # entirely in front of this plane
+                    if a <= 0 and b <= 0:
+                        continue
+                    if a > b:
+                        f = (a - DIST_EPSILON) / (a - b)
+                        if f > enter:
+                            enter, lead = f, side
+                    else:
+                        leave = min(leave, (a + DIST_EPSILON) / (a - b))
+                else:
+                    if not start_out:
+                        result['start_solid'] = True
+                        if not end_out:
+                            result.update(all_solid=True, fraction=0.0, hit_sky=False)
+                            return self._finish(result, p0, p1)
+                        continue
+                    if enter < leave and enter > -1.0 and enter < result['fraction']:
+                        result['fraction'] = max(enter, 0.0)
+                        result['hit_sky'] = lead is not None and self.sky[index][lead]
+        for fraction, inside, sky in self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi):
+            result['start_solid'] |= inside
+            if fraction < result['fraction']:
+                result['fraction'], result['hit_sky'] = fraction, sky
+        return self._finish(result, p0, p1)
+
+    @staticmethod
+    def _finish(result, p0, p1):
+        f = result['fraction']
+        result['end'] = tuple(p0[k] + (p1[k] - p0[k]) * f for k in range(3))
+        return result
 
     @staticmethod
     def _clip(planes, p0, p1, mins, maxs):
@@ -506,7 +661,8 @@ def serialize(revision, crc, graph):
         # Unknown bytes as TFO's own builder writes them (CAI_Node's constructor sets 10;
         # TFORevive's graphs agree), and no cover bits.
         out += struct.pack(NODE_TAIL, NODE_GROUND, 0, *(zone_table[h][0][i] for h in range(len(HULLS))),
-                           10, 10, 10, 10, 10, owner[i], -1, 0, 0, 255, 255, 0, 0, 0, 0)
+                           10, 10, 10, 10, 10, owner[i], -1,
+                           *graph.get('script_bits', [0] * len(nodes))[i].to_bytes(8, 'little'))
     out += struct.pack('<I', len(graph['links']))
     for i, j, hulls in graph['links']:
         out += struct.pack('<hhB5B', i, j, 0, *hulls)
@@ -572,15 +728,17 @@ def read_graph(data):
             'cluster_links': cluster_links, 'trailer': trailer}
 
 
-def build(bsp, model_roots=()):
+def build(bsp, model_roots=(), flight_profile=None):
     """Generate a graph for BSP. Static prop collision comes from each model's .phy,
     looked up in the BSP pakfile, then MODEL_ROOTS, then beside the map (<mod>/ and
-    <mod>/assets/ for a BSP in <mod>/maps/)."""
+    <mod>/assets/ for a BSP in <mod>/maps/). FLIGHT_PROFILE (tf1_flight_profile.py)
+    adds the dropship bits and the titan's exact impact offset to the flight bits."""
     bsp = Path(bsp)
     inventory = inspect(bsp)
     if inventory['version_raw'] != 29:
         raise ValueError('AIN v54 graphs are for v29 (TF1/TFO) maps')
-    nodes = find_nodes(entities(bsp, inventory))
+    ents = entities(bsp, inventory)
+    nodes = find_nodes(ents)
     world = Collision(load_records(bsp, inventory))
     roots = list(model_roots) + [bsp.parent.parent, bsp.parent.parent / 'assets']
     props, collision = static_props(bsp, inventory, roots)
@@ -588,10 +746,17 @@ def build(bsp, model_roots=()):
     add_props(world, props, collision, prop_warnings)
     graph = generate(nodes, world)
     graph['warnings'][:0] = prop_warnings
+    from tf1_flight import Analysis
+    points = [dict(e, origin=tuple(float(v) for v in e.get('origin', '0 0 0').split())) for e in ents
+              if e.get('classname') in ('info_hardpoint', 'info_spawnpoint_flag')]
+    graph['script_bits'], flight = Analysis(nodes, graph['links'], world, points, flight_profile).run()
+    if flight_profile is None:
+        graph['warnings'].append('no flight profile: dropship bits left empty, titan impact offset taken as zero')
     crc = calculate(bsp)
     data = serialize(crc['revision'], crc['entity_crc'], graph)
     report = {'nodes': len(nodes), 'links': len(graph['links']), 'clusters': len(graph['clusters']),
               'zones': [count for _, count in graph['zones']], 'collision_brushes': world.world_brushes,
+              'collision_triangles': world.triangles, 'flight_bits': flight,
               'static_props': len(props), 'prop_pieces': len(world.brushes) - world.world_brushes,
               'revision': crc['revision'], 'entity_crc': crc['entity_crc'], 'warnings': graph['warnings']}
     return data, report
@@ -603,6 +768,8 @@ def main():
     parser.add_argument('--output', type=Path, help='default: graphs/<map>.ain beside the BSP')
     parser.add_argument('--force', action='store_true', help='replace an existing graph')
     parser.add_argument('--inspect', type=Path, metavar='AIN', help='parse a graph and print its counts')
+    parser.add_argument('--flight-profile', type=Path, metavar='JSON',
+                        help='profile from tf1_flight_profile.py (game-derived; keep it local)')
     parser.add_argument('--models', type=Path, action='append', default=[], metavar='DIR',
                         help='folder holding models/*.phy for static props (repeatable); the BSP pakfile, '
                              '<mod>/ and <mod>/assets/ beside a <mod>/maps/ BSP are always searched')
@@ -616,7 +783,8 @@ def main():
         return 0
     if args.bsp is None:
         parser.error('give a BSP to generate from, or --inspect AIN')
-    data, report = build(args.bsp, args.models)
+    profile = json.loads(args.flight_profile.read_text()) if args.flight_profile else None
+    data, report = build(args.bsp, args.models, profile)
     output = args.output or args.bsp.parent / 'graphs' / (args.bsp.stem + '.ain')
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open('wb' if args.force else 'xb') as stream:

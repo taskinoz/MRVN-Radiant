@@ -58,7 +58,9 @@ class SweepTests(unittest.TestCase):
 
     def test_non_blocking_contents_are_ignored(self):
         w = world([((0, -64, 0), (32, 64, 128))], contents=0x10000)   # player clip only
-        self.assertEqual(w.brushes, [])
+        self.assertEqual(w.sweep((-100, 0, 10), (100, 0, 10)), 1.0)    # NPCs walk through it
+        self.assertLess(w.trace((-100, 0, 10), (100, 0, 10), mask=0x10000)['fraction'], 1.0)
+        self.assertEqual(world([((0, -64, 0), (32, 64, 128))], contents=0x20).brushes, [])   # water
 
 
 class GraphTests(unittest.TestCase):

@@ -404,13 +404,21 @@ edges.
     (informative): the grunt also routed through the doorway, after a 17 s
     delay, then wandered off and died (`r1-grunt`).
   - Open items moved to TF1-28.
-- [ ] **TF1-28 AI graph breadth** `[missing]`: the generated graph ignores
-  triangle collision (patches, meshes), so nodes on a patch floor are left
-  unusable. Not generated: air and climb nodes, traverse nodes, cover bits,
-  flight-path bits (dropship, titan hotdrop and droppod analysis in
-  `_flightpath_shared.nut`; drops won't pick our nodes), one-way zone
-  reachability. Hull 1 on a steep prop lip differs from the engine (3 of 213
-  links on the props fixture). Check a large retail-like map.
+- [ ] **TF1-28 AI graph breadth** `[missing]`: links that climb a slope differ
+  from the engine (15 of 581 missing, 3 extra on the patch fixture; brush ramps
+  are likely the same). Not generated: air and climb nodes, traverse nodes,
+  cover bits, one-way zone reachability, spectre nodes. Hull 1 on a steep prop
+  lip differs from the engine (3 of 213 links on the props fixture). Check a
+  large retail-like map, and a dropship or titanfall choosing our nodes in game.
+  - **Done 7 December 2026, triangle collision and flight bits:** patches and
+    meshes collide as TFO's builder treats them (a capsule against one-sided
+    triangles, `tf1_capsule.py`): all 825 resting heights of the patch fixture
+    match the graph TFO built (`.local/respawn/tf1-ain-gen/tfo-patch-engine`).
+    The dropship, titan hotdrop and drop pod bits (`tf1_flight.py`) match TFO's
+    bit for bit on the door and props fixtures; on the patch fixture the pod
+    bits match and 22 others differ (of 1,058 the engine set), at the mound. The
+    dropship bits need a flight profile captured from the user's own install
+    (ARES `flight_profile`, `tf1_flight_profile.py`); it stays local.
   - **Done 7 December 2026, props and engine rules:** static props block
     through their `.phy`. Hull sizes, step heights and trace masks were read
     from TFO's hull table; placement, visibility and neighbour rules from TFO's

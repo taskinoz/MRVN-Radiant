@@ -29,7 +29,8 @@ nor available from the game VPKs from a loose tree (tf1_assets.py) and ships
 them. --strict fails when anything is missing. A supplied graphs/<map>.ain must
 carry the packaged BSP's entity CRC (--strict fails otherwise); without one, a
 map with info_node entities gets a graph from build_tf1_ain.py
-(--no-navigation-graph opts out). No game files are bundled unless you supply
+(--no-navigation-graph opts out); --flight-profile (tf1_flight_profile.py, from
+your own install) adds the dropship flight bits, without it they stay empty. No game files are bundled unless you supply
 them; check you may redistribute what you put in --assets or --asset-source.
 
   python tools/respawn/build_tf1_package.py --maps BUILD/maps --map mp_name \
@@ -317,7 +318,7 @@ def zip_tree(root, archive):
                 out.write(path, path.relative_to(root.parent).as_posix())
 
 
-def navigation_graph(level_root, map_name, supplied, generate, strict, model_roots=()):
+def navigation_graph(level_root, map_name, supplied, generate, strict, model_roots=(), flight_profile=None):
     """Return the graph to ship for the BSP as packaged in level_root.
 
     A supplied graph must carry the packaged BSP's entity CRC (a patched BSP
@@ -349,7 +350,7 @@ def navigation_graph(level_root, map_name, supplied, generate, strict, model_roo
         return {'data': None, 'source': None, 'report': None}
     from build_tf1_ain import build
     try:
-        data, report = build(bsp, model_roots)
+        data, report = build(bsp, model_roots, flight_profile)
     except ValueError as exc:
         if 'no info_node' in str(exc):
             return {'data': None, 'source': None, 'report': None}
@@ -361,7 +362,7 @@ def navigation_graph(level_root, map_name, supplied, generate, strict, model_roo
 
 def package(maps, map_name, name, version, output, description='', assets=None, shader_vpk=None,
             strict=False, validator=None, base_vpk=None, asset_source=None, add_physics_triangles=True,
-            mp_common_only=False, generate_graph=True):
+            mp_common_only=False, generate_graph=True, flight_profile=None):
     if not MAP.fullmatch(map_name) or not NAME.fullmatch(name) or not VERSION.fullmatch(version):
         raise ValueError('expected an mp_ map name, a simple package name and an x.y.z version')
     if linked(maps) or not maps.is_dir():
@@ -452,7 +453,7 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
     if physics_bsp:
         physics_bsp.unlink()
     navigation = navigation_graph(tfo / 'mod' / 'maps', map_name, graph, generate_graph, strict,
-                                  [root for root in (assets, asset_source) if root is not None])
+                                  [root for root in (assets, asset_source) if root is not None], flight_profile)
     if navigation['data'] is not None:
         for level_root in (tfo / 'mod' / 'maps', r1 / 'maps'):
             (level_root / 'graphs').mkdir()
@@ -528,12 +529,17 @@ def main():
                    help='ship the BSP as compiled, without generating PHYSICS_TRIANGLES (0x46)')
     p.add_argument('--no-navigation-graph', action='store_true',
                    help='do not generate graphs/<map>.ain when the map has info_node entities and none is supplied')
+    p.add_argument('--flight-profile', type=Path, metavar='JSON',
+                   help='flight profile from tf1_flight_profile.py for the dropship bits of the generated graph '
+                        '(game-derived; keep it local)')
     p.add_argument('--output', type=Path, required=True)
     args = p.parse_args()
+    profile = json.loads(args.flight_profile.read_text(encoding='utf-8')) if args.flight_profile else None
     manifest = package(args.maps, args.map, args.name, args.version, args.output, args.description,
                        args.assets, args.shader_vpk, args.strict, base_vpk=args.base_vpk,
                        asset_source=args.asset_source, add_physics_triangles=not args.no_physics_triangles,
-                       mp_common_only=args.mp_common_only, generate_graph=not args.no_navigation_graph)
+                       mp_common_only=args.mp_common_only, generate_graph=not args.no_navigation_graph,
+                       flight_profile=profile)
     print(json.dumps({k: manifest[k] for k in ('map', 'name', 'version', 'navigation_graph', 'missing', 'unverified',
                                                'collected_from_asset_source')}, indent=2))
 

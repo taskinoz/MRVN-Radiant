@@ -3,8 +3,8 @@ import math
 import struct
 import unittest
 
-from build_tf1_ain import (Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix, generate,
-                           neighbours, read_graph, serialize)
+from build_tf1_ain import (FLOOR_EPSILON, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
+                           generate, ground_move, hull_mask, neighbours, read_graph, serialize)
 
 
 def world(boxes, contents=1):
@@ -18,6 +18,16 @@ def world(boxes, contents=1):
         sets.append((0, 1, (i << 8) | i))
     return Collision({85: [(1.0, 0, 0, 1, 1, 0, 0)], 91: [(c,) for c in per_box], 87: sets, 89: [], 92: brushes,
                       93: [], 1: []})
+
+
+def slope(angle):
+    """One world brush whose top is a plane through the origin rising ANGLE degrees along +x."""
+    w = world([((-256, -256, -512), (256, 256, 512))])
+    lo, hi, planes = w.brushes[0]
+    a = math.radians(angle)
+    w.brushes[0] = (lo, hi, planes + [((-math.sin(a), 0.0, math.cos(a)), 0.0)])
+    w.sky[0] = w.sky[0] + [False]
+    return w
 
 
 def cube_piece(half):
@@ -55,6 +65,28 @@ class SweepTests(unittest.TestCase):
         self.assertLess(w.sweep((-100, 70, 10), (100, 70, 10), (-16, -16, 0), (16, 16, 72)), 1.0)
         self.assertEqual(w.sweep((-100, 70, 10), (100, 70, 10)), 1.0)
         self.assertEqual(w.sweep((10, 0, 10), (10, 0, 10)), 0.0)   # starts inside
+
+    def test_hull_rests_on_a_slope_like_a_capsule(self):
+        for angle in (15, 30, 50):
+            w = slope(angle)
+            t = w.trace((0, 0, 100), (0, 0, -50), (-16, -16, 0), (16, 16, 72))
+            # The engine's offsets: 16 * (sec - 1) above the floor under the centre.
+            self.assertAlmostEqual(t['end'][2], 16 * (1 / math.cos(math.radians(angle)) - 1), delta=0.05)
+            w.rounded = False      # script traces sweep a box, which rests on its corner
+            t = w.trace((0, 0, 100), (0, 0, -50), (-16, -16, 0), (16, 16, 72))
+            self.assertAlmostEqual(t['end'][2], 16 * math.tan(math.radians(angle)), delta=0.05)
+
+    def test_steep_link_climbs_past_the_step_height(self):
+        # 16 units along a 50-degree ramp rise 19; CheckStep's climb is 18. On a steep
+        # link the engine keeps the partial climb, so the walk still succeeds.
+        w = slope(50)
+        hull = HULLS[0]
+        rest = 16 * (1 / math.cos(math.radians(50)) - 1) + FLOOR_EPSILON
+        rise = math.tan(math.radians(50))
+        a, b = (-64.0, 0.0, -64 * rise + rest), (64.0, 0.0, 64 * rise + rest)
+        mask = hull_mask(hull[0], hull[1])
+        self.assertTrue(ground_move(w, a, b, hull, mask))
+        self.assertTrue(ground_move(w, b, a, hull, mask))
 
     def test_non_blocking_contents_are_ignored(self):
         w = world([((0, -64, 0), (32, 64, 128))], contents=0x10000)   # player clip only

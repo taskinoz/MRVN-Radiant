@@ -69,7 +69,8 @@ not tell them apart, props could.
 
 ### Rules the generator uses
 
-Each rule matches the graphs TFO's builder wrote for four fixtures (below).
+Each rule matches the graphs TFO's builder wrote for six fixtures (below). The
+function addresses are RVAs in TFO's `server_local.dll`.
 
 - Nodes: ground `info_node`s in entity order (lump 0, then the declared
   partitions). Other node classes are refused.
@@ -79,25 +80,72 @@ Each rule matches the graphs TFO's builder wrote for four fixtures (below).
   from the BSP pakfile, the given model folders, then `<mod>/` and
   `<mod>/assets/` beside a BSP in `<mod>/maps/`. A model without one is reported
   and does not block. Triangle collision (patches, meshes) is read too; a hull
-  meets it as a capsule (Triangle collision, below).
+  meets it as a capsule (Triangle collision, below). An AI hull meets brushes as
+  the same capsule, which on an axial plane is the box: on a ramp it rests
+  w x (sec(angle) - 1) above the floor under its centre, where a box would rest
+  on its corner, w x tan(angle) up. Props stay boxes (VPhysics), and so do the
+  flight scripts' `TraceHull`s.
 - Placement, per hull: the hull's box, bottom at the node origin, drops up to
   512 units. Offset = resting height - origin + 0.13125 (0.1 plus the trace's
   0.03125 epsilon), plus 20 or 38 for the centred hulls. A box that starts in
   solid keeps offset 0.1 (plus lift), and the node still links: titans stand in
   low props and walk away over them.
-- Visibility: a line between the node origins within 720 units, against brushes
-  only (mask 0x20003, no grates; props are ignored).
-- Neighbours (`InitNeighbors`, constant at 0x64427c): a visible node is dropped
-  when a closer visible node lies within 22.5 degrees of the same direction
-  (dot > 0.92388).
+- Visibility (`InitVisibility`, 0x6437a0): within 720 units, a clear line
+  between the two nodes' small-hull positions (hull 1, the centred 40-unit
+  hull), or between them with either or both ends raised 70. Lines meet brushes
+  and triangle collision, not props (mask 0x20003, no grates).
+- Neighbours (`InitNeighbors`, 0x6441e0): nodes in index order. A node's row
+  starts from its visible nodes, except that a node handled earlier counts only
+  if its own finished row still holds this one. Then for each pair in the row
+  within 22.5 degrees of each other (dot >= 0.92388), the farther leaves the row
+  and this node leaves the farther one's row. A node keeps hiding farther ones
+  for the rest of its turn even after it has itself been removed.
 - Links: mutual neighbours. A hull may use a link if both nodes have a floor for
-  it, its box swept between the two resting points raised by its step height
-  meets nothing, and there is ground within twice the step height every 16 units.
+  it, it can stand at both, and it walks both ways (Move test, below).
 - Zones are connected components per hull, with the identity reachability matrix.
 - Clusters: grouped breadth-first over links, up to 12 nodes within 384 units
   of the seed.
 - Unknown node bytes 10, cluster tail 0 (as TFO writes them); flight-path bits
   as below, no cover bits; per-node ints 0.
+
+### Move test
+
+`ComputeConnection` (0x6447f0) for ground nodes, decoded December 2026 and
+checked against the ramp fixture. Positions are the hull's resting points plus
+0.13125; `InitLinks` keeps a hull only if both directions pass.
+
+- **Stand** (`CheckStandPosition`, 0x629370): a flat box over the middle half of
+  the hull (+-w/2), swept from a step above the point to a step below it (two
+  steps on a steep link), must hit. The engine also has a form that needs ground
+  under both halves of a diagonal; the builder's NPC does not use it.
+- **Steep link:** rise squared above a quarter of the run squared (about 26.6
+  degrees). `ComputeConnection` then sets NPC flag 0x10, which doubles every
+  downward reach (`GetStepDownMultiplier`, 0x635d00, returns 2, else 1) and
+  changes the two rules marked below. The flag is set after the two stand checks,
+  so those use the previous link's value.
+- **Walk** (`TestGroundMove`, 0x627350): steps of 16 along the horizontal
+  direction. A step that something stopped short still counts if the hull moved
+  10 units (4 on a steep link); a clean step counts as its full length even if a
+  climb cut it short. The last step must be clean, and the walk must end within
+  max(h/2, step + 0.1) of the target's height. The function ignores what
+  `CheckStep` returns and reads only its blocker and end point.
+- **Step** (`CheckStep`, 0x626730): forward 0.0625 above the feet. If that is
+  blocked, climb (below). Then drop from the end to a step below the start (two
+  steps if it climbed, times the multiplier, minus 0.0625). Ground must be
+  there and the hull must stand on it. The step ends 0.0625 above the landing.
+- **Climb** (0x6251e0): advance to where the forward move stopped, rise up to a
+  step, and go forward for the rest. If that goes at least 0.01 of the way (or 1
+  unit), a steep link takes it. Otherwise it must leave room to land: two thirds
+  of the hull's width ahead must be clear when little is left, or the hull must
+  get that far. Failing that, the climb is retried twice at half the height
+  (down to 8), and then the step keeps the original blocked forward move and
+  counts as stopped short.
+
+Not modelled, because the fixtures never reach them: `CheckStep`'s gap probe
+along the step (0x624cc0, with the NPC's own collision bounds), the floor
+normal check (normal z below 0.707 fails a landing more than half a step up,
+0x625f00, which applies only to some entities), and the trace nudge for
+planes facing slightly down.
 
 ### Triangle collision
 
@@ -190,21 +238,31 @@ Generated graphs against the graphs TFO's builder wrote for the same BSPs
 | `mp_ares_nav_64d4ee22` (pillar) | 14 / 14 | 0 | 0 |
 | `mp_ares_nav_b19c8107` | 14 / 14 | 0 | 0 |
 | `mp_mrvn_ain_door` (doorway, 70 nodes) | 216 / 216 | 0 | 0 |
-| `mp_mrvn_ain_props` (8 retail props, 70 nodes) | 213 / 213 | 3 | 1 (0.06 units) |
-| `mp_mrvn_ain_patch` (patches, sky shell, 165 nodes) | 569 / 581 | 28 | 0 |
+| `mp_mrvn_ain_props` (8 retail props, 70 nodes) | 213 / 213 | 2 | 1 (0.06 units) |
+| `mp_mrvn_ain_patch` (patches, sky shell, 165 nodes) | 581 / 581 | 6 | 0 |
+| `mp_mrvn_ain_ramp` (brush ramps and stairs, 441 nodes) | 1714 / 1713 | 36 | 12 (titan) |
+
+Before the move test was decoded (December 2026) the patch map differed in 12
+links and 28 flags, and the ramp map in 144 links, 229 flags and 284 offsets.
 
 The props map (`build_props_fixture.py`) has two 581-unit concrete walls, two
-tetrapods, two barrels and two jersey barriers. The 3 differing flags are hull 1
-leaving node 36, which rests on the steep lip of a jersey barrier. The engine
-refuses those moves and we allow them; the move test's slope rule is not
-decoded.
+tetrapods, two barrels and two jersey barriers. The 2 differing flags are hull 1
+on the steep lip of a jersey barrier.
 
 The patch map (`build_patch_fixture.py`) has a sealed sky shell, a 192-unit
 patch mound, a curved patch wall, a patch awning and a brush roof. Resting
-heights all match. Of the links, 3 are ours only and 15 the engine's only,
-mostly climbs onto the mound: our straight sweep from step height meets the
-slope, while the engine's move test walks up it. That move rule is not decoded
-and applies to brush ramps as well.
+heights and links all match; 6 hull flags differ on the mound's rim.
+
+The ramp map (`build_ramp_fixture.py`) has seven 256-unit lanes with 32-unit
+gaps: brush ramps of 15, 30, 40, 45 and 50 degrees up to a platform, and stairs
+with 16- and 20-unit risers, with a node every 64 units on three lines per lane.
+TFO walks humans up the 50-degree ramp; so do we. What still differs: hull 2
+(the 76-unit centred hull) on and beside the 45- and 50-degree ramps, which the
+engine refuses and we allow (26 flags, among them level walks across the
+slope); small hulls on diagonals across the gap
+between the 40- and 45-degree lanes (the engine links them; our stand box lands
+over the gap); and the titan's offset on the 45-degree ramp, where its box
+starts in the slope (the engine writes 0.997, we 0.1).
 
 In game, TFO (benchmark):
 

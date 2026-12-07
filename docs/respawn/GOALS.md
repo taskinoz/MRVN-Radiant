@@ -404,12 +404,18 @@ edges.
     (informative): the grunt also routed through the doorway, after a 17 s
     delay, then wandered off and died (`r1-grunt`).
   - Open items moved to TF1-28.
-- [ ] **TF1-28 AI graph breadth** `[missing]`: links that climb a slope differ
-  from the engine (15 of 581 missing, 3 extra on the patch fixture; brush ramps
-  are likely the same). Not generated: air and climb nodes, traverse nodes,
-  cover bits, one-way zone reachability, spectre nodes. Hull 1 on a steep prop
-  lip differs from the engine (3 of 213 links on the props fixture). Check a
-  large retail-like map.
+- [ ] **TF1-28 AI graph breadth** `[missing]`: not generated: air and climb
+  nodes, traverse nodes, cover bits, one-way zone reachability, spectre nodes.
+  Check a large retail-like map. Remaining differences from TFO's builder, after
+  the move test was decoded (7 December 2026, RESPAWN_TF1_NAVIGATION.md "Move
+  test"): links all match on the door, props and patch fixtures (6 hull flags
+  on the patch mound's rim, 2 on a jersey barrier's lip). On the new brush ramp
+  fixture (15-50 degree ramps and stairs, 441 nodes) 1711 of 1713 links match
+  (was 1569; 3 extra) with 36 hull flags differing (was 229): hull 2 beside 45-50 degree
+  ramps, small hulls on diagonals across a 32-unit gap between ramps, and the
+  titan's offset where its box starts inside a 45-degree ramp. Evidence:
+  `.local/respawn/tf1-ain-gen/ramp/engine.ain` (TFO-built, sha256 3fd208aa...)
+  for `mp_mrvn_ain_ramp.bsp` (f0578c2d...), remap d5ada7cf.
   - **Checked in game 7 December 2026, drops on our graph:** in TFO (Core 135,
     Sentry patch) the game's own `GetSpawnPointForStyle` picked the same node
     and yaw on our graph as on the graph TFO built, in all 20 lookups (titan

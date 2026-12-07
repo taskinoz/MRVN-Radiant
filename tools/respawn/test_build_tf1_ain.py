@@ -3,20 +3,31 @@ import math
 import struct
 import unittest
 
-from build_tf1_ain import (Collision, HULLS, ZONE_INVALID, ZONE_SOLO, generate, prune, read_graph,
-                           serialize)
+from build_tf1_ain import (Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix, generate,
+                           neighbours, read_graph, serialize)
 
 
 def world(boxes, contents=1):
-    """CM_* records for axial brushes given as (mins, maxs)."""
+    """CM_* records for axial brushes given as (mins, maxs); CONTENTS is one value or one per box."""
+    per_box = contents if isinstance(contents, (list, tuple)) else [contents] * len(boxes)
     brushes, sets = [], []
     for i, (lo, hi) in enumerate(boxes):
         origin = [(a + b) / 2 for a, b in zip(lo, hi)]
         extents = [(b - a) / 2 for a, b in zip(lo, hi)]
         brushes.append((*origin, 0, 0, i, *extents, 0))
-        sets.append((0, 1, (i << 8) | 0))
-    return Collision({85: [(1.0, 0, 0, 1, 1, 0, 0)], 91: [(contents,)], 87: sets, 89: [], 92: brushes,
+        sets.append((0, 1, (i << 8) | i))
+    return Collision({85: [(1.0, 0, 0, 1, 1, 0, 0)], 91: [(c,) for c in per_box], 87: sets, 89: [], 92: brushes,
                       93: [], 1: []})
+
+
+def cube_piece(half):
+    """A PHY-style convex piece: an axial cube's points, outward planes and edges."""
+    points = [(x, y, z) for x in (-half, half) for y in (-half, half) for z in (0.0, 2 * half)]
+    planes = [((1.0, 0.0, 0.0), half), ((-1.0, 0.0, 0.0), half), ((0.0, 1.0, 0.0), half),
+              ((0.0, -1.0, 0.0), half), ((0.0, 0.0, 1.0), 2 * half), ((0.0, 0.0, -1.0), 0.0)]
+    edges = [(a, b) for a in range(8) for b in range(a + 1, 8)
+             if sum(points[a][k] != points[b][k] for k in range(3)) == 1]
+    return points, planes, edges
 
 
 def nodes(points):
@@ -91,7 +102,8 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(human[0], human[1])
         self.assertNotEqual(human[1], human[2])
         self.assertEqual(human[2], human[5])               # walks under the 100-unit ceiling
-        self.assertEqual(titan[5], ZONE_INVALID)           # a 235-unit titan does not fit there
+        self.assertEqual(titan[5], ZONE_SOLO)              # a 235-unit titan cannot walk under it
+        self.assertAlmostEqual(graph['nodes'][5]['offsets'][4], 0.1)   # starts in the ceiling: stays at the origin
         self.assertEqual(graph['nodes'][4]['floor'], 256.0)
         self.assertEqual(human[4], ZONE_SOLO)              # the wall top has no walkable way down
 
@@ -100,13 +112,54 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(len(graph['warnings']), 1)
         self.assertEqual(graph['zones'][0][0][1], ZONE_INVALID)
 
-    def test_prune_keeps_per_hull_connectivity(self):
-        pos = [(0, 0, 0), (100, 10, 0), (200, 0, 0)]
-        links = [(0, 1, [1, 1, 1, 1, 1]), (0, 2, [1, 1, 1, 1, 1]), (1, 2, [1, 1, 1, 1, 0])]
-        # The detour lacks hull 4, so the long link stays.
-        self.assertEqual(prune(pos, links), links)
-        links[2] = (1, 2, [1] * 5)
-        self.assertEqual(prune(pos, links), [links[0], links[2]])
+    def test_closer_neighbour_in_the_same_direction_hides_a_node(self):
+        # 2 lies within 22.5 degrees behind 1 as seen from 0; 3 is off to the side.
+        near = neighbours(nodes([(0, 0, 8), (100, 0, 8), (300, 30, 8), (100, 200, 8)]), world([FLOOR]))
+        self.assertEqual(near[0], {1, 3})
+        self.assertIn(2, near[1])
+
+    def test_grates_block_walking_but_not_visibility(self):
+        grate = ((-16, -512, 0), (16, 512, 256))
+        w = world([FLOOR, grate], contents=[1, 0x8])
+        graph = generate(nodes([(-100, 0, 8), (100, 0, 8)]), w)
+        self.assertEqual(graph['links'], [])
+        self.assertEqual(neighbours(graph['nodes'], w)[0], {1})
+
+    def test_static_prop_blocks_walking_but_not_visibility(self):
+        w = world([FLOOR])
+        props = [('models/box.mdl', (0.0, 0.0, 0.0), (0.0, 45.0, 0.0), 1.0)]
+        add_props(w, props, {'models/box.mdl': [cube_piece(60.0)]}, [])
+        lo, hi, _ = w.brushes[-1]
+        self.assertAlmostEqual(hi[0], 60.0 * 2 ** 0.5, places=3)   # turned 45 degrees about z
+        graph = generate(nodes([(-200, 0, 8), (200, 0, 8), (-200, 400, 8), (200, 400, 8)]), w)
+        self.assertNotIn((0, 1), [l[:2] for l in graph['links']])   # through the prop
+        self.assertEqual(len(graph['links']), 5)
+        self.assertIn(1, neighbours(graph['nodes'], w)[0])
+
+    def test_tilted_prop_gets_supporting_edge_bevels(self):
+        w = world([FLOOR])
+        add_props(w, [('models/box.mdl', (0.0, 0.0, 100.0), (30.0, 45.0, 20.0), 1.0)],
+                  {'models/box.mdl': [cube_piece(40.0)]}, [])
+        _, _, planes = w.brushes[-1]
+        self.assertGreater(len(planes), 12)   # 6 axial, 6 faces, and edge bevels
+        corners = [tuple(round(c, 3) for c in q) for q in (w.brushes[-1][0], w.brushes[-1][1])]
+        self.assertTrue(all(corners[0][k] < corners[1][k] for k in range(3)))
+        # Every plane supports the piece: its centre lies inside all of them.
+        centre = [(a + b) / 2 for a, b in zip(*corners)]
+        self.assertTrue(all(sum(n[k] * centre[k] for k in range(3)) < d for n, d in planes))
+
+    def test_missing_prop_collision_warns(self):
+        warnings = []
+        add_props(world([FLOOR]), [('models/x.mdl', (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), 1.0)], {'models/x.mdl': None},
+                  warnings)
+        self.assertEqual(len(warnings), 1)
+
+    def test_angle_matrix_matches_source(self):
+        m = angle_matrix(0.0, 90.0, 0.0)
+        forward = tuple(round(m[r][0], 6) for r in range(3))
+        self.assertEqual(forward, (0.0, 1.0, 0.0))
+        m = angle_matrix(90.0, 0.0, 0.0)               # positive pitch looks down
+        self.assertEqual(tuple(round(m[r][0], 6) for r in range(3)), (0.0, 0.0, -1.0))
 
     def test_read_graph_rejects_trailing_and_truncated_data(self):
         data = serialize(6, 0, generate(nodes(POINTS), world([FLOOR, PILLAR])))

@@ -317,13 +317,14 @@ def zip_tree(root, archive):
                 out.write(path, path.relative_to(root.parent).as_posix())
 
 
-def navigation_graph(level_root, map_name, supplied, generate, strict):
+def navigation_graph(level_root, map_name, supplied, generate, strict, model_roots=()):
     """Return the graph to ship for the BSP as packaged in level_root.
 
     A supplied graph must carry the packaged BSP's entity CRC (a patched BSP
     changes it). Without one, a map with info_node entities gets a generated
     graph (build_tf1_ain.py), since TF1 AI needs it and the engine only builds
-    one behind launch flags.
+    one behind launch flags. Static props block links through their .phy, read
+    from the BSP pakfile or MODEL_ROOTS (the shipped assets, the asset source).
     """
     from inspect_bsp import FormatError
     from tf1_navigation_crc import graph_copy
@@ -348,7 +349,7 @@ def navigation_graph(level_root, map_name, supplied, generate, strict):
         return {'data': None, 'source': None, 'report': None}
     from build_tf1_ain import build
     try:
-        data, report = build(bsp)
+        data, report = build(bsp, model_roots)
     except ValueError as exc:
         if 'no info_node' in str(exc):
             return {'data': None, 'source': None, 'report': None}
@@ -450,7 +451,8 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
             shutil.copyfile(physics_bsp if physics_bsp and item == bsp else item, level_root / item.name)
     if physics_bsp:
         physics_bsp.unlink()
-    navigation = navigation_graph(tfo / 'mod' / 'maps', map_name, graph, generate_graph, strict)
+    navigation = navigation_graph(tfo / 'mod' / 'maps', map_name, graph, generate_graph, strict,
+                                  [root for root in (assets, asset_source) if root is not None])
     if navigation['data'] is not None:
         for level_root in (tfo / 'mod' / 'maps', r1 / 'maps'):
             (level_root / 'graphs').mkdir()
@@ -519,7 +521,8 @@ def main():
     p.add_argument('--mp-common-only', action='store_true',
                    help='count only mp_common as available (R1Delta builds before 5.0, which mounted no other map VPK)')
     p.add_argument('--asset-source', type=Path,
-                   help='loose tree to collect materials from that are neither shipped nor in the retail VPKs (VMT + VTFs)')
+                   help='loose tree to collect materials from that are neither shipped nor in the retail VPKs '
+                        '(VMT + VTFs); its models/*.phy also give retail props collision in the generated AI graph')
     p.add_argument('--strict', action='store_true', help='fail if any material/model is missing or unverified')
     p.add_argument('--no-physics-triangles', action='store_true',
                    help='ship the BSP as compiled, without generating PHYSICS_TRIANGLES (0x46)')

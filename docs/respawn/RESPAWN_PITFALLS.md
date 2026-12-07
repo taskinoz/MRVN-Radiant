@@ -154,7 +154,11 @@ Still to watch:
   `build_tf1_package.py` adding PHYSICS_TRIANGLES, changes it. Regenerate with
   `build_tf1_ain.py`; the packager generates one when none is supplied and
   warns (`--strict` fails) on a stale one. Without a graph a TF1 grunt stands
-  still.
+  still. Props block links only if the generator finds their `.phy` (BSP
+  pakfile, `--assets`, `--asset-source`); it warns for each model it can't find.
+- **TFO builds an AI graph itself** with `+ai_ainRebuildOnMapStart 1` (TFORevive
+  writes `Local/ain_generated/<map>.ain`). Use it as the reference when changing
+  `build_tf1_ain.py`, and remove the folder afterwards.
 - **`dev/dev_measure*` are not TF1 materials** (they come from Source). TF1's dev
   textures are `world/dev/dev_*_512`; only `world/dev/dev_gray_512` is in `mp_common`.
   A TF1 test room using `dev/dev_measuregeneric01` draws magenta checkerboard.

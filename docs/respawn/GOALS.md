@@ -405,12 +405,22 @@ edges.
     delay, then wandered off and died (`r1-grunt`).
   - Open items moved to TF1-28.
 - [ ] **TF1-28 AI graph breadth** `[missing]`: the generated graph ignores
-  triangle collision (patches, meshes, static props), so nodes on a patch
-  floor are left unusable and props don't block links. Not generated: air and
-  climb nodes, `info_hint` records, traverse links, cover bits, one-way zone
-  reachability, and the per-node bytes whose meaning is unknown (copied from
-  engine-built graphs). Hull sizes 1–3 are estimates. Check a large map with
-  props against retail-like routes.
+  triangle collision (patches, meshes), so nodes on a patch floor are left
+  unusable. Not generated: air and climb nodes, traverse nodes, cover bits,
+  flight-path bits (dropship, titan hotdrop and droppod analysis in
+  `_flightpath_shared.nut`; drops won't pick our nodes), one-way zone
+  reachability. Hull 1 on a steep prop lip differs from the engine (3 of 213
+  links on the props fixture). Check a large retail-like map.
+  - **Done 7 December 2026, props and engine rules:** static props block
+    through their `.phy`. Hull sizes, step heights and trace masks were read
+    from TFO's hull table; placement, visibility and neighbour rules from TFO's
+    own `CAI_NetworkBuilder`, which TFORevive runs with
+    `ai_ainRebuildOnMapStart 1`. Against graphs that builder wrote, links match
+    on all four fixtures (14/14, 14/14, 216/216, 213/213), with 3 hull flags
+    differing on the props map. In TFO (compiler `d5ada7cf…f9749`) a grunt
+    went around a concrete wall prop and an atlas stepped over a jersey barrier,
+    both round trips (`.local/respawn/tf1-ain-gen/tfo-props-grunt`,
+    `tfo-props-atlas`).
 - [ ] **TF1-27 AI breadth** `[unproven]`: multiple hulls and routes, moving
   obstacles, combat, spectres and titans. Only grunt and atlas routes are
   recorded.

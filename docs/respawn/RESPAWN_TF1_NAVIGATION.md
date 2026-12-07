@@ -5,63 +5,126 @@
 `tools/respawn/build_tf1_ain.py BUILD/maps/MAP.bsp` writes `graphs/MAP.ain`
 from the BSP alone, with no game running. `build_tf1_package.py` runs it when
 a map has `info_node`s and no graph is supplied. `--inspect GRAPH` parses any
-v54 graph and prints its counts. The engine export described below is still
+v54 graph and prints its counts. `--models DIR` adds a folder holding
+`models/*.phy` for static props. The engine export described below is still
 there, but it needs the pinned R1Delta 3.0.5 build.
+
+### The engine's own builder
+
+TFO still contains Source's `CAI_NetworkBuilder`, and TFORevive runs it.
+Launch with `ai_ainRebuildOnMapStart 1` (ARES `tfo_harness.py --console
+ai_ainRebuildOnMapStart 1`). TFORevive's `BuildAINFile` then calls the builder
+in `server_local.dll`, adds its own clustering, calls the vscript
+`CodeCallback_AINFileBuilt`, and writes `<TFO>/Local/ain_generated/<map>.ain`.
+Its source is `Hook/AINet.cpp` and `AINet.h` in the TFORevive repository.
+Northstar's `primedev/server/buildainfile.cpp` is the same dump for TF2 (v57).
+
+Functions in TFO `server_local.dll`, by RVA: `Rebuild` 0x642680,
+`InitGroundNodePosition` 0x643250, `InitVisibility` 0x6437A0, `InitNeighbors`
+0x6441E0, `InitLinks` 0x644BA0. The hull table is filled at 0x15e8b0-0x15ea90.
+
+A graph this builder writes differs from ours only in fields the game rebuilds
+or the AI does not need for walking:
+
+- node zones are all 3 (`AI_NODE_ZONE_UNIVERSAL`) and the zone tables are empty;
+- clusters come from TFORevive's own rule (radius 700, at most 24 nodes);
+- `extra` holds flight-path bits from the vscript analysis of dropship, titan
+  hotdrop and droppod animations (`_flightpath_shared.nut`). Our graphs leave
+  them 0, so those drops will not choose our nodes.
 
 ### v54 layout
 
-Decoded from the 17 retail TF1 graphs and the two engine-built fixture graphs.
-`read_graph` consumes all 19 to the last byte. Little-endian throughout.
+Decoded from the 17 retail TF1 graphs and the engine-built fixture graphs.
+`read_graph` consumes all of them to the last byte. Little-endian throughout.
 
 | Block | Layout | Notes |
 | --- | --- | --- |
 | Header | `int version (54), int map revision, uint entity CRC, int node count` | CRC as in `tf1_navigation_crc.py` |
-| Node (68 bytes) | `float x, y, z, yaw; float floor offset[5]; u8 type; int flags; short zone[5]; u8 unknown[5]; short cluster; short hint; u8 extra[8]` | type 2 = ground (every retail node). Zones start at 4; 1 = no link for that hull, 2 = hull doesn't fit. Hull 0's offset is floor - z + 0.13125; hulls 1-4 add 20, 38, 0, 0 on flat floors. Unknown bytes: retail 0-10 in slots 0 and 4, always 10 in slots 1-3; `extra` starts with a cover bitmask |
+| Node (68 bytes) | `float x, y, z, yaw; float floor offset[5]; u8 type; int flags; short zone[5]; u8 unknown[5]; short cluster; short unknown (-1); u8 extra[8]` | type 2 = ground (every retail node). Zones start at 4; 1 = no link for that hull, 2 = hull doesn't fit, 3 = universal. Offsets: see placement below. Unknown bytes: `CAI_Node`'s constructor sets 10; retail has 0-10 in slots 0 and 4. `extra` holds cover and flight-path bits |
 | Links | `int count; {short a, b; u8 0; u8 hull[5]}` | a < b, sorted. 1 = that hull may use it (retail also uses 32/64 in slot 0). Retail lengths stop at 720 units; at most 14 links per node |
-| Per node | `int[node count]` | engine-built 0; retail 1, plus 2...N on the last nodes of large maps |
-| Hints | `short count; {float x, y, z, yaw; int type}` | retail 0-242 records |
+| Per node | `int[node count]` | the Hammer (WC) node index table; engine-built 0 |
+| Traverse nodes | `short count; {float x, y, z, yaw; int type}` | from `traverse` entities; retail 0-242 records |
 | Zones | per hull: `int zones; short bits (zones^2); short words; uint bitset[words]` | zone-to-zone reachability; the identity matrix unless links are one-way |
-| Clusters | `int count; {int index; u8 0; float centre[3]; int n; short node[n]; int m; short link[m]; u8 unknown}` | centre = mean of the member nodes; `link` indexes the cluster links |
+| Clusters | `int count; {int index; u8 0; float centre[3]; int n; short node[n]; int m; short link[m]; u8 unknown}` | centre = mean of the member nodes; `link` indexes the cluster links; last byte 0 when TFO builds it |
 | Cluster links | `int count; {short a, b; float distance; u8 [3]}` | distance between cluster centres; mostly `0 1 1`; listed in discovery order |
-| Trailer | `int 19` | in every graph |
+| Trailer | `int 19` | the vscript `AIN_REV` (`_consts.nut`) |
 
-Hulls: slot 0 is the human hull (16 x 72) and slot 4 the titan hull (atlas
-bounds ±60 x 235 in game). On the engine-built fixtures, hull 2 is blocked by a
-gap that a 27-41 unit half width cannot pass, and hulls 1 and 3 by none, so the
-generator uses 16, 32 and 12 for slots 1-3. Those three sizes are estimates.
+### Hulls
+
+Read from TFO's hull table, in the order of the `HULL_*` names:
+
+| Slot | Hull | Box | Step | Trace mask |
+| --- | --- | --- | --- | --- |
+| 0 | HUMAN | ±16, 0 to 72 | 18 | 0x2000B |
+| 1 | SMALL_CENTERED | ±20, -20 to 20 | 18 | 0x2000B |
+| 2 | LARGE_CENTERED | ±38, -38 to 38 | 18 | 0x2000B |
+| 3 | OPERATOR | ±16, 0 to 32 | 18 | 0x2000B |
+| 4 | TITAN | ±60, 0 to 235 | 80 | 0x20000B |
+
+0x2000B is solid, window, grate and monster clip. The titan's mask has 0x200000
+in place of monster clip. Until December 2026 the generator used estimated
+sizes for slots 1-3 (16, 32, 12) and step 18 for the titan; brushes alone could
+not tell them apart, props could.
 
 ### Rules the generator uses
 
+Each rule matches the graphs TFO's builder wrote for four fixtures (below).
+
 - Nodes: ground `info_node`s in entity order (lump 0, then the declared
   partitions). Other node classes are refused.
-- Collision: CM brushes whose contents block NPCs (solid, window, grate,
-  monster clip). Triangle collision (patches, meshes, props) is not read.
-- Floor: a ray down from the node, up to 512 units. A hull is valid at a node
-  if its box fits standing on that floor.
-- Links: pairs within 720 units. A pair is skipped when another node lies within
-  24 units of the line between them. Each hull's box is swept from one node to
-  the other 18 units up, and must find ground within 37 units every 16 units.
-  A link that two shorter links through a third node replace, at under 20
-  degrees and with the same hulls, is pruned. The engine-built fixtures keep
-  links 26.6 degrees from such a detour.
+- Collision: CM brushes whose contents meet one of the masks, plus solid static
+  props. A prop collides as the convex pieces of its `.phy`, turned by its
+  angles, with axial and edge bevels so box sweeps are exact. The `.phy` is read
+  from the BSP pakfile, the given model folders, then `<mod>/` and
+  `<mod>/assets/` beside a BSP in `<mod>/maps/`. A model without one is reported
+  and does not block. Triangle collision (patches, meshes) is not read.
+- Placement, per hull: the hull's box, bottom at the node origin, drops up to
+  512 units. Offset = resting height - origin + 0.13125 (0.1 plus the trace's
+  0.03125 epsilon), plus 20 or 38 for the centred hulls. A box that starts in
+  solid keeps offset 0.1 (plus lift), and the node still links: titans stand in
+  low props and walk away over them.
+- Visibility: a line between the node origins within 720 units, against brushes
+  only (mask 0x20003, no grates; props are ignored).
+- Neighbours (`InitNeighbors`, constant at 0x64427c): a visible node is dropped
+  when a closer visible node lies within 22.5 degrees of the same direction
+  (dot > 0.92388).
+- Links: mutual neighbours. A hull may use a link if both nodes have a floor for
+  it, its box swept between the two resting points raised by its step height
+  meets nothing, and there is ground within twice the step height every 16 units.
 - Zones are connected components per hull, with the identity reachability matrix.
 - Clusters: grouped breadth-first over links, up to 12 nodes within 384 units
   of the seed.
-- Unknown node bytes, cover bits and per-node ints copy the engine-built values.
+- Unknown node bytes 10, cluster tail 0 (as TFO writes them); no cover or
+  flight-path bits; per-node ints 0.
 
 ### Results
 
-- Both engine-built fixtures (`phase2-navigation-crc`): the generated graph has
-  the same 14 links with the same per-hull flags, floor offsets, zones and CRC.
-  Cluster grouping differs; the engine's rule is not decoded.
-- `mp_mrvn_ain_door` (`.local/respawn/tf1-ain-gen/`, `build_fixture.py`): a 2048
-  x 1536 room split by a wall with a 384-unit doorway off centre, and 70 nodes
-  on a grid. This map never had an engine-built graph. 218 links, at most 8 per
-  node. TFO (benchmark): a grunt (`tfo-grunt`) and an atlas (`tfo-atlas`) each
+Generated graphs against the graphs TFO's builder wrote for the same BSPs
+(`.local/respawn/tf1-ain-gen/`, `tfo-engine-build/` and `tfo-props-engine/`):
+
+| Fixture | Links (ours / engine) | Hull flags differing | Floor offsets differing |
+| --- | --- | --- | --- |
+| `mp_ares_nav_64d4ee22` (pillar) | 14 / 14 | 0 | 0 |
+| `mp_ares_nav_b19c8107` | 14 / 14 | 0 | 0 |
+| `mp_mrvn_ain_door` (doorway, 70 nodes) | 216 / 216 | 0 | 0 |
+| `mp_mrvn_ain_props` (8 retail props, 70 nodes) | 213 / 213 | 3 | 1 (0.06 units) |
+
+The props map (`build_props_fixture.py`) has two 581-unit concrete walls, two
+tetrapods, two barrels and two jersey barriers. The 3 differing flags are hull 1
+leaving node 36, which rests on the steep lip of a jersey barrier. The engine
+refuses those moves and we allow them; the move test's slope rule is not
+decoded.
+
+In game, TFO (benchmark):
+
+- `mp_mrvn_ain_door`: a grunt (`tfo-grunt`) and an atlas (`tfo-atlas`) each
   went through the doorway to the goal, held it, and came back. Without the
   graph the grunt stood still (`tfo-grunt-nograph`). R1Delta 5.0.10
   (informative, `r1-grunt`): the grunt reached the goal through the doorway
   after a 17 s delay, then wandered off and was killed.
+- `mp_mrvn_ain_props`: a grunt went around a concrete wall prop by its end and
+  back (`tfo-props-grunt`); an atlas walked straight over a jersey barrier on a
+  titan-only link and back (`tfo-props-atlas`).
 
 Checkpoint: 18 November 2026. **Two controlled grunt obstacle fixtures pass in
 both runtimes. Full AI/navigation and Phase 2 release acceptance remain open.**

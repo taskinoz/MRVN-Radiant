@@ -150,6 +150,11 @@ Still to watch:
 - **A custom model the harness didn't install draws as the error model** (a
   bright white blob in TFO), not as checkerboard. The ARES TF1 harnesses install
   `models/` from `--material-files` since 7 December 2026.
+- **A TF1 AIN graph carries the entity CRC of one exact BSP.** Recompiling, or
+  `build_tf1_package.py` adding PHYSICS_TRIANGLES, changes it. Regenerate with
+  `build_tf1_ain.py`; the packager generates one when none is supplied and
+  warns (`--strict` fails) on a stale one. Without a graph a TF1 grunt stands
+  still.
 - **`dev/dev_measure*` are not TF1 materials** (they come from Source). TF1's dev
   textures are `world/dev/dev_*_512`; only `world/dev/dev_gray_512` is in `mp_common`.
   A TF1 test room using `dev/dev_measuregeneric01` draws magenta checkerboard.

@@ -105,15 +105,36 @@ class PackageTests(unittest.TestCase):
         (assets / 'materials/world/a.vmt').write_text('"LightmappedGeneric" {}')
         (assets / 'materials/world/b.vmt').write_text('"LightmappedGeneric" {}')
         ship_model(assets)
-        (self.maps / 'graphs').mkdir()
-        (self.maps / 'graphs/mp_test.ain').write_bytes(b'graph')
+        self.write_graph()
         manifest = self.build(assets=assets, strict=True)
         out = self.root / 'out'
         self.assertEqual(manifest['missing'] + manifest['unverified'], [])
-        self.assertTrue(manifest['navigation_graph'])
+        self.assertEqual(manifest['navigation_graph'], 'supplied')
+        self.assertTrue(manifest['navigation']['crc_matches'])
         self.assertTrue((out / 'r1delta/Author.Test/models/x/prop.mdl').is_file())
         self.assertTrue((out / 'tfo/Author.Test/mod/materials/world/a.vmt').is_file())
         self.assertTrue((out / 'tfo/Author.Test/mod/maps/graphs/mp_test.ain').is_file())
+
+    def write_graph(self, crc=None):
+        from tf1_navigation_crc import calculate
+        (self.maps / 'mp_test.bsp.0018.bsp_lump').unlink()  # the CRC needs embedded lumps
+        if crc is None:
+            crc = calculate(self.maps / 'mp_test.bsp')['entity_crc']
+        (self.maps / 'graphs').mkdir()
+        (self.maps / 'graphs/mp_test.ain').write_bytes(struct.pack('<4I', 54, 6, crc, 1) + bytes(76))
+
+    def test_stale_graph(self):
+        from build_tf1_package import navigation_graph
+        self.write_graph(crc=1)
+        with self.assertRaisesRegex(ValueError, 'regenerate'):
+            navigation_graph(self.maps, 'mp_test', self.maps / 'graphs/mp_test.ain', True, True)
+        manifest = self.build()
+        self.assertFalse(manifest['navigation']['crc_matches'])
+
+    def test_no_nodes_no_graph(self):
+        manifest = self.build()
+        self.assertIsNone(manifest['navigation_graph'])
+        self.assertFalse((self.root / 'out/tfo/Author.Test/mod/maps/graphs').exists())
 
     def test_base_vpk_and_asset_source(self):
         from pack_vpk import pack_files

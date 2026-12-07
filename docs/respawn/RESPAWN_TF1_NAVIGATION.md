@@ -1,5 +1,68 @@
 # TF1/R1Delta and TFO navigation export and integrity
 
+## Offline graph generation (7 December 2026)
+
+`tools/respawn/build_tf1_ain.py BUILD/maps/MAP.bsp` writes `graphs/MAP.ain`
+from the BSP alone, with no game running. `build_tf1_package.py` runs it when
+a map has `info_node`s and no graph is supplied. `--inspect GRAPH` parses any
+v54 graph and prints its counts. The engine export described below is still
+there, but it needs the pinned R1Delta 3.0.5 build.
+
+### v54 layout
+
+Decoded from the 17 retail TF1 graphs and the two engine-built fixture graphs.
+`read_graph` consumes all 19 to the last byte. Little-endian throughout.
+
+| Block | Layout | Notes |
+| --- | --- | --- |
+| Header | `int version (54), int map revision, uint entity CRC, int node count` | CRC as in `tf1_navigation_crc.py` |
+| Node (68 bytes) | `float x, y, z, yaw; float floor offset[5]; u8 type; int flags; short zone[5]; u8 unknown[5]; short cluster; short hint; u8 extra[8]` | type 2 = ground (every retail node). Zones start at 4; 1 = no link for that hull, 2 = hull doesn't fit. Hull 0's offset is floor - z + 0.13125; hulls 1-4 add 20, 38, 0, 0 on flat floors. Unknown bytes: retail 0-10 in slots 0 and 4, always 10 in slots 1-3; `extra` starts with a cover bitmask |
+| Links | `int count; {short a, b; u8 0; u8 hull[5]}` | a < b, sorted. 1 = that hull may use it (retail also uses 32/64 in slot 0). Retail lengths stop at 720 units; at most 14 links per node |
+| Per node | `int[node count]` | engine-built 0; retail 1, plus 2...N on the last nodes of large maps |
+| Hints | `short count; {float x, y, z, yaw; int type}` | retail 0-242 records |
+| Zones | per hull: `int zones; short bits (zones^2); short words; uint bitset[words]` | zone-to-zone reachability; the identity matrix unless links are one-way |
+| Clusters | `int count; {int index; u8 0; float centre[3]; int n; short node[n]; int m; short link[m]; u8 unknown}` | centre = mean of the member nodes; `link` indexes the cluster links |
+| Cluster links | `int count; {short a, b; float distance; u8 [3]}` | distance between cluster centres; mostly `0 1 1`; listed in discovery order |
+| Trailer | `int 19` | in every graph |
+
+Hulls: slot 0 is the human hull (16 x 72) and slot 4 the titan hull (atlas
+bounds ±60 x 235 in game). On the engine-built fixtures, hull 2 is blocked by a
+gap that a 27-41 unit half width cannot pass, and hulls 1 and 3 by none, so the
+generator uses 16, 32 and 12 for slots 1-3. Those three sizes are estimates.
+
+### Rules the generator uses
+
+- Nodes: ground `info_node`s in entity order (lump 0, then the declared
+  partitions). Other node classes are refused.
+- Collision: CM brushes whose contents block NPCs (solid, window, grate,
+  monster clip). Triangle collision (patches, meshes, props) is not read.
+- Floor: a ray down from the node, up to 512 units. A hull is valid at a node
+  if its box fits standing on that floor.
+- Links: pairs within 720 units. A pair is skipped when another node lies within
+  24 units of the line between them. Each hull's box is swept from one node to
+  the other 18 units up, and must find ground within 37 units every 16 units.
+  A link that two shorter links through a third node replace, at under 20
+  degrees and with the same hulls, is pruned. The engine-built fixtures keep
+  links 26.6 degrees from such a detour.
+- Zones are connected components per hull, with the identity reachability matrix.
+- Clusters: grouped breadth-first over links, up to 12 nodes within 384 units
+  of the seed.
+- Unknown node bytes, cover bits and per-node ints copy the engine-built values.
+
+### Results
+
+- Both engine-built fixtures (`phase2-navigation-crc`): the generated graph has
+  the same 14 links with the same per-hull flags, floor offsets, zones and CRC.
+  Cluster grouping differs; the engine's rule is not decoded.
+- `mp_mrvn_ain_door` (`.local/respawn/tf1-ain-gen/`, `build_fixture.py`): a 2048
+  x 1536 room split by a wall with a 384-unit doorway off centre, and 70 nodes
+  on a grid. This map never had an engine-built graph. 218 links, at most 8 per
+  node. TFO (benchmark): a grunt (`tfo-grunt`) and an atlas (`tfo-atlas`) each
+  went through the doorway to the goal, held it, and came back. Without the
+  graph the grunt stood still (`tfo-grunt-nograph`). R1Delta 5.0.10
+  (informative, `r1-grunt`): the grunt reached the goal through the doorway
+  after a 17 s delay, then wandered off and was killed.
+
 Checkpoint: 18 November 2026. **Two controlled grunt obstacle fixtures pass in
 both runtimes. Full AI/navigation and Phase 2 release acceptance remain open.**
 

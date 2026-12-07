@@ -33,7 +33,7 @@ says what was tested in game and what wasn't. The tools are indexed in
 | [RESPAWN_APEX_FORK_REVIEW.md](RESPAWN_APEX_FORK_REVIEW.md) | Pinned r5valkyrie fork review, initial Apex metadata fixes and season/schema limits |
 | [RESPAWN_TF2_LUMPS.md](RESPAWN_TF2_LUMPS.md) | Cubemaps, probe BSP, CSM objects, collision primitives and noded triangle collision |
 | [RESPAWN_TF1_LUMPS.md](RESPAWN_TF1_LUMPS.md) | Titanfall 1 lighting, tangents, cubemaps, VPhysics, portals and testing in Titanfall Online |
-| [RESPAWN_TF1_NAVIGATION.md](RESPAWN_TF1_NAVIGATION.md) | Native AIN export, offline CRC packaging and two paired grunt route fixtures |
+| [RESPAWN_TF1_NAVIGATION.md](RESPAWN_TF1_NAVIGATION.md) | Offline AIN generation (`build_tf1_ain.py`) and the v54 layout; native export, CRC and grunt/atlas route fixtures |
 | [RESPAWN_NAVMESH.md](RESPAWN_NAVMESH.md) | Titanfall 2 and Apex navmesh baking with jump links, `.nm` format and in-game checks |
 | [RESPAWN_MINECRAFT_APEX.md](RESPAWN_MINECRAFT_APEX.md) | Experiment: the Minecraft Survival Games island in Apex Season 3 |
 | [RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md) | Packaging an R5Flowstate map, its client BSP (52), and using RSX |

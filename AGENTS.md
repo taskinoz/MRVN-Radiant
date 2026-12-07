@@ -112,7 +112,7 @@ which refuses a mod that ships files outside its own id.
 | Prop editor copies | RSX Cast export, then `cast_to_obj.py` (`models/mdl/x.obj` beside `mdl/x.rmdl`) |
 | Model compilers | Season 3 RMDL: r5-model-compiler (`r5studiomdl`). MDL v53: r2-model-compiler (`r2studiomdl`); `tf1_models.py` uses it to port TF1 props. Season 30: `flowstate_props.py` converts S3 static props |
 | Source 1 / Source 2 content | `source_engine.py`; Source2Viewer-CLI |
-| Navmesh | `build_navmesh.py` with `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_navigation.py` |
+| Navmesh | `build_navmesh.py` with `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_ain.py` (offline AIN; the packager runs it) |
 | Package | `build_northstar_test_mod.py` and the port builders (TF2), `build_tf1_package.py`, `stage_r5_map.py` (R5R), `build_flowstate_map.py` |
 | Check in game | ARES `harnesses/adapters/*` (R1Delta, TFO, Northstar, Flowstate), `r5_harness.py`. Use their isolated runtimes; leave the user's installs alone |
 
@@ -124,7 +124,7 @@ which refuses a mod that ships files outside its own id.
 | Read retail | `tf2vpk` on `vpk/*_dir.vpk` | `tf2vpk`; `rpak.py` / RSX for paks | RSX (`rpak_apex.py`) | RSX on the Season 30 client |
 | Materials | VMT + VTF, `build_tf1_package.py --base-vpk --asset-source` | RePak from templates, `texconv` to DDS | RePak, Season 3 templates | `flowstate_materials.py` |
 | Models | retail MDL v52 (any map VPK, as for materials) or shipped loose; the packager checks a shipped MDL's materials and `.vvd`/`.dx11.vtx` | `r2studiomdl`; `tf1_models.py` ports TF1 props | `r5studiomdl` | `flowstate_props.py` |
-| Navigation | `build_tf1_navigation.py` (AIN) | `build_navmesh.py` | `build_navmesh.py` | `build_navmesh.py` |
+| Navigation | `build_tf1_ain.py` (AIN; `build_tf1_package.py` runs it) | `build_navmesh.py` | `build_navmesh.py` | `build_navmesh.py` |
 | Package | `build_tf1_package.py` | `build_northstar_test_mod.py`, `pack_vpk.py` | `stage_r5_map.py` | `build_flowstate_map.py` |
 | Check in game | `r1_harness.py`, `tfo_harness.py` | `northstar_harness.py` | `r5_harness.py`, `r5_harnessctl.py` | `flowstate_harness.py` |
 

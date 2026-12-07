@@ -26,7 +26,10 @@ mp_common is mounted, as in earlier R1Delta builds): map-VPK names then count
 as missing. Without --base-vpk, unshipped names are "base game (unverified)".
 --asset-source collects the VMTs and VTFs of materials that are neither shipped
 nor available from the game VPKs from a loose tree (tf1_assets.py) and ships
-them. --strict fails when anything is missing. No game files are bundled unless you supply
+them. --strict fails when anything is missing. A supplied graphs/<map>.ain must
+carry the packaged BSP's entity CRC (--strict fails otherwise); without one, a
+map with info_node entities gets a graph from build_tf1_ain.py
+(--no-navigation-graph opts out). No game files are bundled unless you supply
 them; check you may redistribute what you put in --assets or --asset-source.
 
   python tools/respawn/build_tf1_package.py --maps BUILD/maps --map mp_name \
@@ -314,9 +317,50 @@ def zip_tree(root, archive):
                 out.write(path, path.relative_to(root.parent).as_posix())
 
 
+def navigation_graph(level_root, map_name, supplied, generate, strict):
+    """Return the graph to ship for the BSP as packaged in level_root.
+
+    A supplied graph must carry the packaged BSP's entity CRC (a patched BSP
+    changes it). Without one, a map with info_node entities gets a generated
+    graph (build_tf1_ain.py), since TF1 AI needs it and the engine only builds
+    one behind launch flags.
+    """
+    from inspect_bsp import FormatError
+    from tf1_navigation_crc import graph_copy
+    bsp = level_root / f'{map_name}.bsp'
+    if supplied is not None:
+        try:
+            report = graph_copy(bsp, supplied)['graph']
+        except FormatError as exc:
+            if strict:
+                raise ValueError(f'--strict: cannot check {supplied.name} against this BSP: {exc}') from exc
+            print(f'warning: cannot check {supplied.name} against this BSP: {exc}', file=sys.stderr)
+            report = {'crc_matches': None}
+        if report['crc_matches'] is False:
+            message = (f'{supplied.name} does not match this BSP (entity CRC {report["file_crc"]}); '
+                       'regenerate it with build_tf1_ain.py')
+            if strict:
+                raise ValueError('--strict: ' + message)
+            print('warning: ' + message, file=sys.stderr)
+        return {'data': supplied.read_bytes(), 'source': 'supplied',
+                'report': {'crc_matches': report['crc_matches']}}
+    if not generate:
+        return {'data': None, 'source': None, 'report': None}
+    from build_tf1_ain import build
+    try:
+        data, report = build(bsp)
+    except ValueError as exc:
+        if 'no info_node' in str(exc):
+            return {'data': None, 'source': None, 'report': None}
+        raise
+    for warning in report['warnings']:
+        print('warning: navigation: ' + warning, file=sys.stderr)
+    return {'data': data, 'source': 'generated', 'report': report}
+
+
 def package(maps, map_name, name, version, output, description='', assets=None, shader_vpk=None,
             strict=False, validator=None, base_vpk=None, asset_source=None, add_physics_triangles=True,
-            mp_common_only=False):
+            mp_common_only=False, generate_graph=True):
     if not MAP.fullmatch(map_name) or not NAME.fullmatch(name) or not VERSION.fullmatch(version):
         raise ValueError('expected an mp_ map name, a simple package name and an x.y.z version')
     if linked(maps) or not maps.is_dir():
@@ -404,11 +448,13 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
         level_root.mkdir(parents=True)
         for item in files:
             shutil.copyfile(physics_bsp if physics_bsp and item == bsp else item, level_root / item.name)
-        if graph is not None:
-            (level_root / 'graphs').mkdir()
-            shutil.copyfile(graph, level_root / 'graphs' / graph.name)
     if physics_bsp:
         physics_bsp.unlink()
+    navigation = navigation_graph(tfo / 'mod' / 'maps', map_name, graph, generate_graph, strict)
+    if navigation['data'] is not None:
+        for level_root in (tfo / 'mod' / 'maps', r1 / 'maps'):
+            (level_root / 'graphs').mkdir()
+            (level_root / 'graphs' / f'{map_name}.ain').write_bytes(navigation['data'])
     for relative, source in shipped.items():
         for root in (tfo / 'mod', r1):
             target = root / relative
@@ -425,7 +471,8 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
                                        encoding='utf-8')
 
     manifest = {'map': map_name, 'name': name, 'version': version, 'bsp_version': 29,
-                'navigation_graph': graph is not None, 'physics_triangles_added': physics_bsp is not None,
+                'navigation_graph': navigation['source'], 'navigation': navigation['report'],
+                'physics_triangles_added': physics_bsp is not None,
                 'dependencies': deps,
                 'missing': missing, 'unverified': unverified, 'collected_from_asset_source': sorted(collected),
                 'texture_issues': bad_textures,
@@ -476,12 +523,14 @@ def main():
     p.add_argument('--strict', action='store_true', help='fail if any material/model is missing or unverified')
     p.add_argument('--no-physics-triangles', action='store_true',
                    help='ship the BSP as compiled, without generating PHYSICS_TRIANGLES (0x46)')
+    p.add_argument('--no-navigation-graph', action='store_true',
+                   help='do not generate graphs/<map>.ain when the map has info_node entities and none is supplied')
     p.add_argument('--output', type=Path, required=True)
     args = p.parse_args()
     manifest = package(args.maps, args.map, args.name, args.version, args.output, args.description,
                        args.assets, args.shader_vpk, args.strict, base_vpk=args.base_vpk,
                        asset_source=args.asset_source, add_physics_triangles=not args.no_physics_triangles,
-                       mp_common_only=args.mp_common_only)
+                       mp_common_only=args.mp_common_only, generate_graph=not args.no_navigation_graph)
     print(json.dumps({k: manifest[k] for k in ('map', 'name', 'version', 'navigation_graph', 'missing', 'unverified',
                                                'collected_from_asset_source')}, indent=2))
 

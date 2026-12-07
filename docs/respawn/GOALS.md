@@ -385,9 +385,32 @@ edges.
 
 ### Navigation and AI
 
-- [ ] **TF1-26 AI graph generation** `[missing]`: AIN graphs are exported by the
+- [x] **TF1-26 AI graph generation** `[missing]`: AIN graphs are exported by the
   engine itself, behind launch flags. The compiler can't produce them, and
   stamping a new CRC on an old graph is not regeneration.
+  - **Done 7 December 2026:** `tools/respawn/build_tf1_ain.py` writes the v54
+    graph from the BSP alone: ground `info_node`s, brush collision, per-hull
+    floor offsets, links, zones, clusters and the entity CRC. The layout reader
+    parses all 17 retail graphs to the last byte. On both engine-built fixtures
+    it reproduces the engine's links, per-hull flags, offsets, zones and CRC
+    exactly. `build_tf1_package.py` generates the graph when a map has nodes
+    and none is supplied, and checks a supplied graph's CRC against the BSP it
+    ships.
+  - **In game (TFO, compiler `d5ada7cf…f9749`):** a fresh 70-node room
+    split by a wall with an off-centre doorway, never built by the engine. A
+    grunt and an atlas each made the round trip through the doorway and held
+    the goal (`.local/respawn/tf1-ain-gen/tfo-grunt`, `tfo-atlas`). Without the
+    graph the grunt never moved (`tfo-grunt-nograph`). R1Delta 5.0.10
+    (informative): the grunt also routed through the doorway, after a 17 s
+    delay, then wandered off and died (`r1-grunt`).
+  - Open items moved to TF1-28.
+- [ ] **TF1-28 AI graph breadth** `[missing]`: the generated graph ignores
+  triangle collision (patches, meshes, static props), so nodes on a patch
+  floor are left unusable and props don't block links. Not generated: air and
+  climb nodes, `info_hint` records, traverse links, cover bits, one-way zone
+  reachability, and the per-node bytes whose meaning is unknown (copied from
+  engine-built graphs). Hull sizes 1–3 are estimates. Check a large map with
+  props against retail-like routes.
 - [ ] **TF1-27 AI breadth** `[unproven]`: multiple hulls and routes, moving
   obstacles, combat, spectres and titans. Only grunt and atlas routes are
   recorded.
@@ -1151,6 +1174,7 @@ otherwise.
 | --- | --- | --- |
 | HV-03 | Open each gamepack in MRVN-Radiant and check the generated `retail_entities.ent` loads | ALL-06 |
 | HV-04 | A RenderDoc/PIX draw-count capture of the Apex cell fixture, or a convar that locks visibility | APEX-06, making multi-cell the default |
+| TF1-24 | Several people to play a session on a custom TF1/TFO map together | TF1-24 |
 
 Agents: add new rows here when work waits on the user, and remove them when
 answered.

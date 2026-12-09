@@ -84,12 +84,20 @@ function addresses are RVAs in TFO's `server_local.dll`.
   the same capsule, which on an axial plane is the box: on a ramp it rests
   w x (sec(angle) - 1) above the floor under its centre, where a box would rest
   on its corner, w x tan(angle) up. Props stay boxes (VPhysics), and so do the
-  flight scripts' `TraceHull`s.
-- Placement, per hull: the hull's box, bottom at the node origin, drops up to
-  512 units. Offset = resting height - origin + 0.13125 (0.1 plus the trace's
-  0.03125 epsilon), plus 20 or 38 for the centred hulls. A box that starts in
-  solid keeps offset 0.1 (plus lift), and the node still links: titans stand in
-  low props and walk away over them.
+  flight scripts' `TraceHull`s. A box that only grazes an edge (it enters one
+  plane exactly where it leaves another) counts as a hit: in double precision
+  that is a miss, in TFO's float32 a hit (e1m1: diagonals past door frames).
+- Placement (`InitGroundNodePosition`, 0x643250), per hull: a slice of the hull,
+  its width but only 16 units tall, bottom 1 unit above the node origin, drops
+  up to 384 units. Offset = resting height - origin + 0.13125 (0.1 plus the
+  trace's 0.03125 epsilon), plus 20 or 38 for the centred hulls. A slice that
+  starts in solid (brush, prop or triangle) keeps offset 0.1 (plus lift), and
+  the node still links: titans stand in low props or walls and walk away. Being
+  a slice, it never meets a low ceiling (until December 2026 the generator used
+  the whole box and 512 units, which put titans under e1m1's ceilings and the
+  ramp map's 45-degree titans at the wrong height). Not modelled: before the
+  per-hull drops the engine moves a node more than 64 units above the floor
+  down to it.
 - Visibility (`InitVisibility`, 0x6437a0): within 720 units, a clear line
   between the two nodes' small-hull positions (hull 1, the centred 40-unit
   hull), or between them with either or both ends raised 70. Lines meet brushes
@@ -103,6 +111,8 @@ function addresses are RVAs in TFO's `server_local.dll`.
 - Links: mutual neighbours. A hull may use a link if both nodes have a floor for
   it, it can stand at both, and it walks both ways (Move test, below).
 - Zones are connected components per hull, with the identity reachability matrix.
+  (Graphs TFO's builder writes give every node zone 3, universal, and empty zone
+  tables; retail graphs and R1Delta's have real zones, which these match.)
 - Clusters: grouped breadth-first over links, up to 12 nodes within 384 units
   of the seed.
 - Unknown node bytes 10, cluster tail 0 (as TFO writes them); flight-path bits
@@ -128,7 +138,10 @@ checked against the ramp fixture. Positions are the hull's resting points plus
   10 units (4 on a steep link); a clean step counts as its full length even if a
   climb cut it short. The last step must be clean, and the walk must end within
   max(h/2, step + 0.1) of the target's height. The function ignores what
-  `CheckStep` returns and reads only its blocker and end point.
+  `CheckStep` returns and reads only its blocker and end point. Nodes stacked
+  straight above each other take no steps, so only the height check applies,
+  and they never link (the generator used to pass them: 27 extra links on
+  e1m1).
 - **Step** (`CheckStep`, 0x626730): forward 0.0625 above the feet. If that is
   blocked, climb (below). Then drop from the end to a step below the start (two
   steps if it climbed, times the multiplier, minus 0.0625). Ground must be
@@ -140,6 +153,15 @@ checked against the ramp fixture. Positions are the hull's resting points plus
   get that far. Failing that, the climb is retried twice at half the height
   (down to 8), and then the step keeps the original blocked forward move and
   counts as stopped short.
+
+Unresolved: the stand check inside a step. `CheckStandPosition` takes its box
+from the builder NPC's own collision bounds (falling back to the hull table only
+when they are zero) and caches its last answer by time and x, y alone. With the
+middle half of each hull, as above, TFO links 84 more pairs than we do on e1m1,
+many of them titan links across a 94-unit hole that the full titan box bridges
+but its middle half does not. Skipping the check inside steps, or using the full
+width there, recovers 77 of them but costs 10 hull flags on the ramp map; no
+fixed width fits both. The generator keeps the middle half.
 
 Not modelled, because the fixtures never reach them: `CheckStep`'s gap probe
 along the step (0x624cc0, with the NPC's own collision bounds), the floor
@@ -240,7 +262,8 @@ Generated graphs against the graphs TFO's builder wrote for the same BSPs
 | `mp_mrvn_ain_door` (doorway, 70 nodes) | 216 / 216 | 0 | 0 |
 | `mp_mrvn_ain_props` (8 retail props, 70 nodes) | 213 / 213 | 2 | 1 (0.06 units) |
 | `mp_mrvn_ain_patch` (patches, sky shell, 165 nodes) | 581 / 581 | 6 | 0 |
-| `mp_mrvn_ain_ramp` (brush ramps and stairs, 441 nodes) | 1714 / 1713 | 36 | 12 (titan) |
+| `mp_mrvn_ain_ramp` (brush ramps and stairs, 441 nodes) | 1714 / 1713 | 36 | 0 |
+| `mp_mrvn_ain_e1m1` (a Quake level, 1720 nodes) | 5138 / 5221 (5137 shared) | 43 | 6 of 8600 |
 
 Before the move test was decoded (December 2026) the patch map differed in 12
 links and 28 flags, and the ramp map in 144 links, 229 flags and 284 offsets.
@@ -261,8 +284,19 @@ TFO walks humans up the 50-degree ramp; so do we. What still differs: hull 2
 engine refuses and we allow (26 flags, among them level walks across the
 slope); small hulls on diagonals across the gap
 between the 40- and 45-degree lanes (the engine links them; our stand box lands
-over the gap); and the titan's offset on the 45-degree ramp, where its box
-starts in the slope (the engine writes 0.997, we 0.1).
+over the gap). The titan's offsets on the 45-degree ramp match since placement
+uses the 16-unit slice.
+
+The e1m1 map (`build_e1m1_fixture.py`, local: it is derived from the Quake E1M1
+port in `.local/respawn/quake-e1m1-tf1-fixed`) is a real level: rooms, stairs,
+bridges, a pool and narrow passages, with its doors compiled solid. Nodes sit on
+every floor a grunt fits on, every 64 units (1720 nodes; the grid's floors
+outside the sealed level are left out). Our builder takes 4 min 40 s; TFO built
+its graph in under two minutes. 98.4% of TFO's links match: 3 links are ours
+only (one is a 384-unit stair link TFO gives only the short hulls), 84 TFO's
+only (the step stand check, above), and 43 links differ in hull flags.
+Evidence: `.local/respawn/tf1-ain-gen/e1m1/` (BSP `f3d30cc4...`, TFO's graph
+`3bc95841...`, ours `b6ef7bc6...`; remap `d5ada7cf...`).
 
 In game, TFO (benchmark):
 
@@ -274,6 +308,15 @@ In game, TFO (benchmark):
 - `mp_mrvn_ain_props`: a grunt went around a concrete wall prop by its end and
   back (`tfo-props-grunt`); an atlas walked straight over a jersey barrier on a
   titan-only link and back (`tfo-props-atlas`).
+- `mp_mrvn_ain_e1m1` (9 December 2026, our graph, `e1m1/run-*`): a grunt walked
+  a 1362-unit route down a flight of stairs to a floor 152 lower and back,
+  using the stair link TFO's graph gives only to the short hulls (`grunt-a`);
+  an atlas walked 1812 units up 160 to another floor and back (`atlas-c`). A
+  second grunt route (1981 units, down 128) reached its goal but on the way back
+  stopped at the corner of a sunken pool, 380 units short, in both runs
+  (`grunt-b`, `grunt-b-repeat`). Our grunt links there are the same as TFO's.
+  The control on TFO's own graph shows nothing: on it the grunt never moved
+  (`grunt-b-engine`; TFO-built graphs have universal zones, above).
 
 Checkpoint: 18 November 2026. **Two controlled grunt obstacle fixtures pass in
 both runtimes. Full AI/navigation and Phase 2 release acceptance remain open.**

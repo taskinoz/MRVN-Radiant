@@ -406,7 +406,7 @@ edges.
   - Open items moved to TF1-28.
 - [ ] **TF1-28 AI graph breadth** `[missing]`: not generated: air and climb
   nodes, traverse nodes, cover bits, one-way zone reachability, spectre nodes.
-  Check a large retail-like map. Remaining differences from TFO's builder, after
+  Remaining differences from TFO's builder, after
   the move test was decoded (7 December 2026, RESPAWN_TF1_NAVIGATION.md "Move
   test"): links all match on the door, props and patch fixtures (6 hull flags
   on the patch mound's rim, 2 on a jersey barrier's lip). On the new brush ramp
@@ -416,6 +416,15 @@ edges.
   titan's offset where its box starts inside a 45-degree ramp. Evidence:
   `.local/respawn/tf1-ain-gen/ramp/engine.ain` (TFO-built, sha256 3fd208aa...)
   for `mp_mrvn_ain_ramp.bsp` (f0578c2d...), remap d5ada7cf.
+  - **Large map, 9 December 2026:** a real level, the local Quake E1M1 port, with
+    a node every 64 units on every floor (1720 nodes). 5137 of the 5221 links TFO's
+    builder wrote match (98.4%), 3 are ours only, 43 differ in hull flags, 6 of
+    8600 floor offsets differ. The 84 TFO-only links come from the stand check
+    inside a step, still unresolved (RESPAWN_TF1_NAVIGATION.md). Three rules were
+    fixed on the way: the floor slice placement (also fixed the ramp map's titan
+    offsets), stacked nodes, and edge grazes. Our builder takes 4 min 40 s.
+    Evidence: `.local/respawn/tf1-ain-gen/e1m1/` (BSP f3d30cc4..., TFO's graph
+    3bc95841..., ours b6ef7bc6...), remap d5ada7cf.
   - **Checked in game 7 December 2026, drops on our graph:** in TFO (Core 135,
     Sentry patch) the game's own `GetSpawnPointForStyle` picked the same node
     and yaw on our graph as on the graph TFO built, in all 20 lookups (titan
@@ -449,6 +458,18 @@ edges.
 - [ ] **TF1-27 AI breadth** `[unproven]`: multiple hulls and routes, moving
   obstacles, combat, spectres and titans. Only grunt and atlas routes are
   recorded.
+  - **In game 9 December 2026, routes on a large map (TFO Core 135, Sentry
+    patch, our graph of the 1720-node E1M1 map):** a grunt walked 1362 units down
+    stairs to a floor 152 lower and back, on a stair link TFO's own graph gives
+    only to the short hulls; an atlas walked 1812 units up 160 and back. A second
+    grunt route (1981 units) reached its goal but stopped on the way back at the
+    corner of a sunken pool, 380 units short, in both runs; the graph's links
+    there match TFO's. Open. A control on TFO's own graph is not possible: graphs
+    TFO builds have universal zones and the grunt never moved on one. ARES
+    `navigation_probe` (now without `floor_z` for routes that change floors);
+    evidence `.local/respawn/tf1-ain-gen/e1m1/run-*` (reports 1724b76b... grunt-a,
+    35e9a972... atlas-c, 72763f67... and 673bc3cc... grunt-b), remap
+    d5ada7cf8642d78f5dcc8a645cbae6458a264e05ec9964f2ded100ad8b7f9749.
 
 ---
 

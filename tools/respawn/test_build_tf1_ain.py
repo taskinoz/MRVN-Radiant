@@ -4,7 +4,7 @@ import struct
 import unittest
 
 from build_tf1_ain import (FLOOR_EPSILON, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
-                           generate, ground_move, hull_mask, neighbours, read_graph, serialize)
+                           generate, ground_move, hull_mask, neighbours, place, read_graph, serialize)
 
 
 def world(boxes, contents=1):
@@ -88,6 +88,29 @@ class SweepTests(unittest.TestCase):
         self.assertTrue(ground_move(w, a, b, hull, mask))
         self.assertTrue(ground_move(w, b, a, hull, mask))
 
+    def test_box_grazing_an_edge_is_blocked(self):
+        # A 16-unit box passing a brush corner at exactly 16*sqrt(2): the float32 engine
+        # meets it (e1m1: two diagonals past door frames that TFO did not link).
+        w = world([((0, -100, -50), (100, 0, 50))])
+        hull = ((-16, -16, 0), (16, 16, 32))
+        self.assertLess(w.trace((-30, 2, 0), (-2, 30, 0), *hull)['fraction'], 1.0)
+        self.assertEqual(w.trace((-31, 2, 0), (-3, 30, 0), *hull)['fraction'], 1.0)
+
+    def test_stacked_nodes_need_the_final_height_check(self):
+        w = world([FLOOR])
+        hull = HULLS[0]
+        self.assertFalse(ground_move(w, (0, 0, FLOOR_EPSILON), (0, 0, 144 + FLOOR_EPSILON), hull, hull_mask(*hull[:2])))
+        self.assertTrue(ground_move(w, (0, 0, FLOOR_EPSILON), (0, 0, 10 + FLOOR_EPSILON), hull, hull_mask(*hull[:2])))
+
+    def test_floor_slice_lands_under_a_ceiling_but_not_beside_a_wall(self):
+        # InitGroundNodePosition drops a 16-unit slice of each hull from 1 above the node.
+        w = world([FLOOR, ((-100, -100, 40), (100, 100, 64)), ((300, -100, 0), (400, 100, 200))])
+        points = nodes([(0, 0, 8), (290, 0, 8)])
+        place(points, w, [])
+        self.assertAlmostEqual(points[0]['offsets'][0], -8 + FLOOR_EPSILON)   # head in the ceiling
+        self.assertAlmostEqual(points[1]['offsets'][0], 0.1)                  # side in the wall
+        self.assertAlmostEqual(points[1]['offsets'][1], 20.1)                 # centred hull: plus its lift
+
     def test_non_blocking_contents_are_ignored(self):
         w = world([((0, -64, 0), (32, 64, 128))], contents=0x10000)   # player clip only
         self.assertEqual(w.sweep((-100, 0, 10), (100, 0, 10)), 1.0)    # NPCs walk through it
@@ -137,7 +160,8 @@ class GraphTests(unittest.TestCase):
         self.assertNotEqual(human[1], human[2])
         self.assertEqual(human[2], human[5])               # walks under the 100-unit ceiling
         self.assertEqual(titan[5], ZONE_SOLO)              # a 235-unit titan cannot walk under it
-        self.assertAlmostEqual(graph['nodes'][5]['offsets'][4], 0.1)   # starts in the ceiling: stays at the origin
+        # starts in the ceiling brush but leaves it going down: lands on the floor (TFO, e1m1)
+        self.assertAlmostEqual(graph['nodes'][5]['offsets'][4], 0.0 - 8 + FLOOR_EPSILON)
         self.assertEqual(graph['nodes'][4]['floor'], 256.0)
         self.assertEqual(human[4], ZONE_SOLO)              # the wall top has no walkable way down
 

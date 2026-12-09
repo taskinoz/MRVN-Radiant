@@ -38,7 +38,9 @@ MOVE_HEIGHT_EPSILON = 0.0625  # CheckStep lifts the forward trace by this (serve
 LOCAL_STEP = 16.0     # TestGroundMove's step length
 VISIBILITY_HULL = 1   # InitVisibility traces between GetPosition(HULL_SMALL_CENTERED)
 VISIBILITY_RAISE = 70.0  # then retries with either or both ends this much higher
-FLOOR_SEARCH = 512.0
+FLOOR_SEARCH = 384.0  # InitGroundNodePosition's per-hull drop (server_local 0xda1710)
+FLOOR_BOX = 16.0      # ... with a box this tall, its bottom FLOOR_LIFT above the node (0xda1574)
+FLOOR_LIFT = 1.0
 NEIGHBOUR_DOT = 0.92388  # cos 22.5 degrees
 CLUSTER_RADIUS = 384.0
 CLUSTER_MAX = 12
@@ -59,6 +61,7 @@ BLOCKING = 0x1 | 0x2 | 0x8 | 0x4000 | 0x10000 | 0x20000 | 0x200000
 PROP_CONTENTS = 0x1
 SKY_FLAGS = 0x2 | 0x4          # TEXTURE_DATA flags SURF_SKY2D, SURF_SKY
 DIST_EPSILON = 0.03125
+GRAZE = 1e-5          # a box that only grazes an edge (enter == leave) counts as a hit (float32 engine)
 TRIANGLE_VISIBILITY = True  # visibility rays meet patches (one-sided)
 PRIMITIVE_BRUSH, PRIMITIVE_TRIANGLES = 0x00, 0x40
 ZONE_SOLO, ZONE_INVALID, FIRST_ZONE = 1, 2, 4
@@ -316,7 +319,7 @@ class Collision:
                             result.update(all_solid=True, fraction=0.0, hit_sky=False)
                             return self._finish(result, p0, p1)
                         continue
-                    if enter < leave and enter > -1.0 and enter < result['fraction']:
+                    if enter < leave + GRAZE and enter > -1.0 and enter < result['fraction']:
                         result['fraction'] = max(enter, 0.0)
                         result['hit_sky'] = lead is not None and self.sky[index][lead]
         for fraction, inside, sky in self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi):
@@ -514,26 +517,40 @@ def hull_mask(width, height):
 
 
 def place(nodes, world, warnings):
-    """Per hull, drop the hull's box from the node origin to the floor (InitGroundNodePosition).
+    """Per hull, drop a slice of the hull to the floor (InitGroundNodePosition, server_local
+    0x643250): the hull's width but only FLOOR_BOX tall, its bottom FLOOR_LIFT above the
+    node, swept FLOOR_SEARCH down.
 
-    The stored offset is the box's resting height minus the origin, plus 0.1 and the
-    trace's 0.03125 epsilon, plus the lift of a centred hull. A box that starts in
-    solid stays at the origin (offset 0.1 plus lift) and the node still links: in
-    engine-built graphs titans start in props beside them and walk away over them.
+    The stored offset is the slice's resting height minus the origin, plus 0.1 and the
+    trace's 0.03125 epsilon, plus the lift of a centred hull. A slice that starts in
+    solid (brush, prop or triangle) stays at the origin (offset 0.1 plus lift) and the
+    node still links: in engine-built graphs titans start in props or walls beside them
+    and walk away. Being a slice, it does not meet a low ceiling (e1m1).
+    (Not modelled: the engine first drops a node more than 64 above the floor.)
     """
     for i, node in enumerate(nodes):
         x, y, z = node['origin']
         node['feet'], node['offsets'], node['valid'] = [], [], []
         for w, h, lift, _ in HULLS:
-            t = world.sweep((x, y, z), (x, y, z - FLOOR_SEARCH), (-w, -w, 0.0), (w, w, h), mask=hull_mask(w, h))
-            if t >= 1.0:
+            start, mins, maxs = (x, y, z + FLOOR_LIFT), (-w, -w, 0.0), (w, w, FLOOR_BOX)
+            end = (x, y, start[2] - FLOOR_SEARCH)
+            r = world.trace(start, end, mins, maxs, mask=hull_mask(w, h))
+            # sweep gives the exact contact (trace stops short of brushes, not of triangles)
+            # and also counts a slice that starts touching a triangle as in solid
+            t = world.sweep(start, end, mins, maxs, mask=hull_mask(w, h))
+            if r['start_solid'] or t == 0.0:
+                node['feet'].append(z)
+                node['offsets'].append(lift + 0.1)
+                node['valid'].append(True)
+                continue
+            if r['fraction'] >= 1.0:
                 node['feet'].append(None)
-                node['offsets'].append(lift)
+                node['offsets'].append(r['end'][2] - z + lift + 0.1)
                 node['valid'].append(False)
                 continue
-            foot = z - FLOOR_SEARCH * t
+            foot = start[2] - FLOOR_SEARCH * (t if t < 1.0 else r['fraction'])
             node['feet'].append(foot)
-            node['offsets'].append(foot - z + lift + (0.1 if t == 0.0 else FLOOR_EPSILON))
+            node['offsets'].append(foot - z + lift + FLOOR_EPSILON)
             node['valid'].append(True)
         node['floor'] = node['feet'][0]
         if not any(node['valid']):
@@ -643,8 +660,8 @@ def ground_move(world, start, end, hull, mask):
     dx, dy = end[0] - start[0], end[1] - start[1]
     total = math.hypot(dx, dy)
     steep = (end[2] - start[2]) ** 2 > 0.25 * (dx * dx + dy * dy)
-    if total == 0.0:
-        return True
+    if total == 0.0:            # no steps: only the final height check (stacked nodes fail)
+        return abs(start[2] - end[2]) <= max(0.5 * h, step + 0.1)
     direction = (dx / total, dy / total)
     least = 4.0 if steep else 10.0
     pos, clear, blocked = start, 0.0, False

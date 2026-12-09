@@ -4,11 +4,12 @@ import struct
 import unittest
 
 from build_tf1_ain import (FLOOR_EPSILON, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
-                           generate, ground_move, hull_mask, neighbours, place, read_graph, serialize)
+                           find_nodes, generate, ground_move, hull_mask, neighbours, place, read_graph, serialize)
 
 
-def world(boxes, contents=1):
-    """CM_* records for axial brushes given as (mins, maxs); CONTENTS is one value or one per box."""
+def world(boxes, contents=1, cells=None):
+    """CM_* records for axial brushes given as (mins, maxs); CONTENTS is one value or one per box.
+    CELLS, if given, is CM_GRID_CELLS (the 1x1 grid's cell, then one per BSP model)."""
     per_box = contents if isinstance(contents, (list, tuple)) else [contents] * len(boxes)
     brushes, sets = [], []
     for i, (lo, hi) in enumerate(boxes):
@@ -16,8 +17,11 @@ def world(boxes, contents=1):
         extents = [(b - a) / 2 for a, b in zip(lo, hi)]
         brushes.append((*origin, 0, 0, i, *extents, 0))
         sets.append((0, 1, (i << 8) | i))
-    return Collision({85: [(1.0, 0, 0, 1, 1, 0, 0)], 91: [(c,) for c in per_box], 87: sets, 89: [], 92: brushes,
-                      93: [], 1: []})
+    records = {85: [(1.0, 0, 0, 1, 1, 0, 0)], 91: [(c,) for c in per_box], 87: sets, 89: [], 92: brushes,
+               93: [], 1: []}
+    if cells is not None:
+        records[86] = cells
+    return Collision(records)
 
 
 def slope(angle):
@@ -111,6 +115,14 @@ class SweepTests(unittest.TestCase):
         self.assertAlmostEqual(points[1]['offsets'][0], 0.1)                  # side in the wall
         self.assertAlmostEqual(points[1]['offsets'][1], 20.1)                 # centred hull: plus its lift
 
+    def test_brush_entities_do_not_collide(self):
+        # Geo sets listed only by a brush entity's model cell (retail: map-sized trigger
+        # volumes) are not world collision; the grid's and model 0's cells are.
+        boxes = [((-10, -10, -10), (10, 10, 10)), ((100, -10, -10), (120, 10, 10)), ((-5000, -5000, -5000), (5000, 5000, 5000))]
+        w = world(boxes, cells=[(0, 1), (1, 1), (2, 1)])
+        self.assertEqual(w.world_brushes, 2)
+        self.assertEqual(world(boxes).world_brushes, 3)     # no cell list: every brush
+
     def test_non_blocking_contents_are_ignored(self):
         w = world([((0, -64, 0), (32, 64, 128))], contents=0x10000)   # player clip only
         self.assertEqual(w.sweep((-100, 0, 10), (100, 0, 10)), 1.0)    # NPCs walk through it
@@ -164,6 +176,14 @@ class GraphTests(unittest.TestCase):
         self.assertAlmostEqual(graph['nodes'][5]['offsets'][4], 0.0 - 8 + FLOOR_EPSILON)
         self.assertEqual(graph['nodes'][4]['floor'], 256.0)
         self.assertEqual(human[4], ZONE_SOLO)              # the wall top has no walkable way down
+
+    def test_cover_and_safe_hint_nodes_are_ground_nodes(self):
+        ents = [{'classname': c, 'origin': f'{i} 0 0'} for i, c in enumerate(
+            ['info_node', 'info_node_cover_stand', 'info_node_cover_crouch', 'info_node_cover_left',
+             'info_node_cover_right', 'info_node_safe_hint', 'info_target'])]
+        self.assertEqual([n['origin'][0] for n in find_nodes(ents)], [0, 1, 2, 3, 4, 5])
+        with self.assertRaises(ValueError):
+            find_nodes(ents + [{'classname': 'info_node_air', 'origin': '0 0 0'}])
 
     def test_node_without_floor_warns(self):
         graph = generate(nodes([(0, 0, 8), (5000, 0, 8)]), world([FLOOR]))

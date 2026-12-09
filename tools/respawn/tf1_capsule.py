@@ -144,13 +144,17 @@ def edge_sweep(p0, d, bottom, top, radius, a, b):
     def gap(t):
         x, y, z = p0[0] + d[0] * t, p0[1] + d[1] * t, p0[2] + d[2] * t
         return math.sqrt(segment_segment((x, y, z + bottom), (x, y, z + top), a, b)) - radius
-    return first_contact(gap)
+    return first_contact(gap, math.sqrt(dot(d, d)))
 
 
-def first_contact(gap):
-    """First t in [0, 1] where the convex GAP(t) reaches 0, or None."""
-    if gap(0.0) <= 0.0:
+def first_contact(gap, travel=None):
+    """First t in [0, 1] where the convex GAP(t) reaches 0, or None. The gap shrinks
+    by at most TRAVEL (the distance moved) over the sweep, so a larger start gap is a miss."""
+    start = gap(0.0)
+    if start <= 0.0:
         return 0.0
+    if travel is not None and start > travel:
+        return None
     lo, hi = 0.0, 1.0
     x1, x2 = hi - GOLDEN * (hi - lo), lo + GOLDEN * (hi - lo)
     f1, f2 = gap(x1), gap(x2)
@@ -184,33 +188,7 @@ def vertex_sweep(p0, d, bottom, top, radius, vertex):
         x, y, z = p0[0] + d[0] * t, p0[1] + d[1] * t, p0[2] + d[2] * t
         h = min(max(vertex[2], z + bottom), z + top)
         return math.sqrt((vertex[0] - x) ** 2 + (vertex[1] - y) ** 2 + (vertex[2] - h) ** 2) - radius
-    if gap(0.0) <= 0.0:
-        return 0.0
-    lo, hi = 0.0, 1.0
-    x1, x2 = hi - GOLDEN * (hi - lo), lo + GOLDEN * (hi - lo)
-    f1, f2 = gap(x1), gap(x2)
-    for _ in range(40):
-        if f1 <= 0.0 or f2 <= 0.0:
-            break
-        if f1 < f2:
-            hi, x2, f2 = x2, x1, f1
-            x1 = hi - GOLDEN * (hi - lo)
-            f1 = gap(x1)
-        else:
-            lo, x1, f1 = x1, x2, f2
-            x2 = lo + GOLDEN * (hi - lo)
-            f2 = gap(x2)
-    end = x1 if f1 <= 0.0 else x2 if f2 <= 0.0 else 1.0 if gap(1.0) <= 0.0 else None
-    if end is None:
-        return None
-    lo, hi = 0.0, end
-    for _ in range(40):
-        mid = (lo + hi) / 2
-        if gap(mid) > 0.0:
-            lo = mid
-        else:
-            hi = mid
-    return lo
+    return first_contact(gap, math.sqrt(dot(d, d)))
 
 
 def hull_sweep(p0, p1, bottom, top, radius, tri, plane):

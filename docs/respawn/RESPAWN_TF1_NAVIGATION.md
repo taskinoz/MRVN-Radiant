@@ -7,7 +7,10 @@ from the BSP alone, with no game running. `build_tf1_package.py` runs it when
 a map has `info_node`s and no graph is supplied. `--inspect GRAPH` parses any
 v54 graph and prints its counts. `--models DIR` adds a folder holding
 `models/*.phy` for static props. `--flight-profile JSON` adds the dropship
-flight bits (below). The engine export described below is still there, but it
+flight bits (below). The link tests run in one process per CPU on maps with
+2000 or more candidate links (`--workers N` to change; each worker reloads the
+collision from the BSP, and the links are identical to a single-process run,
+checked on E1M1). The engine export described below is still there, but it
 needs the pinned R1Delta 3.0.5 build.
 
 ### The engine's own builder
@@ -292,11 +295,45 @@ port in `.local/respawn/quake-e1m1-tf1-fixed`) is a real level: rooms, stairs,
 bridges, a pool and narrow passages, with its doors compiled solid. Nodes sit on
 every floor a grunt fits on, every 64 units (1720 nodes; the grid's floors
 outside the sealed level are left out). Our builder takes 4 min 40 s; TFO built
-its graph in under two minutes. 98.4% of TFO's links match: 3 links are ours
-only (one is a 384-unit stair link TFO gives only the short hulls), 84 TFO's
+its graph in under two minutes. 98.4% of TFO's links match: 1 link is ours
+only (it was 3 before the capsule sweeps stopped early when no contact is
+possible; one of those was a 384-unit stair link TFO gives only the short hulls), 84 TFO's
 only (the step stand check, above), and 43 links differ in hull flags.
 Evidence: `.local/respawn/tf1-ain-gen/e1m1/` (BSP `f3d30cc4...`, TFO's graph
 `3bc95841...`, ours `b6ef7bc6...`; remap `d5ada7cf...`).
+
+#### Against a retail graph
+
+Retail `mp_airbase` (in TF1 and TFO) regenerated from its own BSP and props
+(`.local/respawn/tf1-ain-gen/compare_retail.py`, reading the user's TFO
+`assets_dump`; nothing of it is kept in the repository). The retail graph's
+1746 nodes are used as they are, with their order: 124 of them have no entity
+in the BSP (Respawn added them with their own tools). 18,839 brushes, 246,708
+triangles and 14,760 static props; 56 minutes on 15 processes.
+
+| | Count |
+| --- | --- |
+| Retail links | 4659 |
+| Ours | 4518 |
+| Shared | 4510 (96.8% of retail) |
+| Retail only | 149 |
+| Ours only | 8 |
+| Shared links with a hull flag differing | 533 of 22,550 flags |
+| Floor offsets differing | 760 of 8730 (557 by less than 8 units) |
+
+Of the 149 retail-only links, 53 are ones our builder never makes: hull slot 0
+holds 32 or 64 (a move type other than walking; TFO's builder wrote none on any
+fixture), and 9 shared links carry 32 where we have 0. 66 touch a node with no
+entity, 77 join nodes more than 18 units apart in height, and 46 are titan-only.
+Most differing flags are the titan (251). Zones differ on almost every node:
+retail zone numbers come from Respawn's tools, with the extra move types linking
+more nodes together. Retail graphs were not made by the builder in TFO, so this
+measures how close the rules are, not a target to match exactly.
+
+Two builder fixes came out of it. Brush entities' collision cells (map-sized
+trigger volumes on retail maps) were loaded as world, so every node started
+solid; only the grid cells and the world model's cell are world now. The
+`info_node_cover_*` and `info_node_safe_hint` classes are ground nodes too.
 
 In game, TFO (benchmark):
 

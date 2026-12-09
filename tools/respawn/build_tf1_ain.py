@@ -15,9 +15,12 @@ profile from the user's own install). Hints, traverse nodes, cover and fields
 whose meaning is unknown are not generated.
 """
 import argparse
+from concurrent.futures import ProcessPoolExecutor
+import functools
 import io
 import json
 import math
+import os
 from pathlib import Path
 import struct
 import sys
@@ -113,7 +116,17 @@ class Collision:
             table = brush_contents if kind == PRIMITIVE_BRUSH else triangle_contents if kind == PRIMITIVE_TRIANGLES else None
             if table is not None:
                 table[index] = table.get(index, 0) | contents[word & 0xff]
-        for _, count, word in records.get(87, []):
+        # World collision only: the geo sets the XY grid cells and model 0's cell list.
+        # The cells after those belong to brush entities (triggers, out-of-bounds
+        # volumes; retail maps have map-sized ones), which AI traces never meet.
+        sets, cells = records.get(87, []), records.get(86, [])
+        world_sets = range(len(sets))
+        if records.get(85) and cells:
+            grid = records[85][0]
+            world_sets = sorted({k for start, count in cells[:grid[3] * grid[4] + 1]
+                                 for k in range(start, start + count)})
+        for k in world_sets:
+            _, count, word = sets[k]
             if count == 1:
                 note(word)
             elif count > 1:
@@ -494,14 +507,20 @@ def entities(bsp, inventory):
     return [dict((k.casefold(), v) for k, v in pairs) for pairs in result]
 
 
+# Retail graphs make every one of these a ground node (type 2), in entity order (mp_fracture:
+# all 2835 such entities, interleaved). Their cover bits are not generated.
+GROUND_NODE_CLASSES = ('info_node', 'info_node_cover_stand', 'info_node_cover_crouch', 'info_node_cover_left',
+                       'info_node_cover_right', 'info_node_safe_hint')
+
+
 def find_nodes(ents):
     nodes = []
     for ent in ents:
         cls = ent.get('classname', '')
         if not cls.startswith('info_node'):
             continue
-        if cls != 'info_node':
-            raise ValueError(f'unsupported node class {cls}: only ground info_node is generated')
+        if cls not in GROUND_NODE_CLASSES:
+            raise ValueError(f'unsupported node class {cls}: only ground nodes are generated')
         origin = tuple(float(v) for v in ent.get('origin', '0 0 0').split())
         yaw = float((ent.get('angles', '0 0 0').split() + ['0', '0'])[1])
         nodes.append({'origin': origin, 'yaw': yaw})
@@ -748,19 +767,37 @@ def neighbours(nodes, world):
     return rows
 
 
-def build_links(nodes, world):
-    """Link mutual neighbours that some hull can walk between (matches the engine-built graphs)."""
-    links = []
+def _pair_hulls(world, a, b):
+    return [int(a['valid'][h] and b['valid'][h] and walkable(world, a, b, HULLS[h])) for h in range(len(HULLS))]
+
+
+_WORKER = {}
+PARALLEL_PAIRS = 2000   # below this many candidate links, one process is quicker than starting workers
+
+
+def _worker_init(load):
+    _WORKER['world'] = load()
+
+
+def _worker_pairs(chunk):
+    return [_pair_hulls(_WORKER['world'], a, b) for a, b in chunk]
+
+
+def build_links(nodes, world, workers=1, load=None):
+    """Link mutual neighbours that some hull can walk between (matches the engine-built graphs).
+    With WORKERS > 1 and LOAD (a picklable function returning the same collision world),
+    the walk tests run in that many processes; the result is the same."""
     near = neighbours(nodes, world)
-    for i in range(len(nodes)):
-        for j in sorted(near[i]):
-            if j <= i or i not in near[j]:
-                continue
-            hulls = [int(nodes[i]['valid'][h] and nodes[j]['valid'][h] and walkable(world, nodes[i], nodes[j], HULLS[h]))
-                     for h in range(len(HULLS))]
-            if any(hulls):
-                links.append((i, j, hulls))
-    return links
+    pairs = [(i, j) for i in range(len(nodes)) for j in sorted(near[i]) if j > i and i in near[j]]
+    if workers > 1 and load is not None and len(pairs) >= PARALLEL_PAIRS:
+        slim = [{k: n[k] for k in ('origin', 'feet', 'valid') if k in n} for n in nodes]
+        size = max(1, len(pairs) // (workers * 8))
+        chunks = [[(slim[i], slim[j]) for i, j in pairs[k:k + size]] for k in range(0, len(pairs), size)]
+        with ProcessPoolExecutor(workers, initializer=_worker_init, initargs=(load,)) as pool:
+            results = [h for chunk in pool.map(_worker_pairs, chunks) for h in chunk]
+    else:
+        results = [_pair_hulls(world, nodes[i], nodes[j]) for i, j in pairs]
+    return [(i, j, hulls) for (i, j), hulls in zip(pairs, results) if any(hulls)]
 
 
 def zones(nodes, links):
@@ -820,11 +857,11 @@ def clusters(nodes, links):
     return owner, groups, centres, order
 
 
-def generate(nodes, world):
+def generate(nodes, world, workers=1, load=None):
     """Place nodes, link them and group them; returns what serialize() writes."""
     warnings = []
     place(nodes, world, warnings)
-    links = build_links(nodes, world)
+    links = build_links(nodes, world, workers, load)
     zone_table = zones(nodes, links)
     owner, groups, centres, cluster_links = clusters(nodes, links)
     return {'nodes': nodes, 'links': links, 'zones': zone_table, 'owner': owner, 'clusters': groups,
@@ -906,23 +943,37 @@ def read_graph(data):
             'cluster_links': cluster_links, 'trailer': trailer}
 
 
-def build(bsp, model_roots=(), flight_profile=None):
+def load_world(bsp, roots, warnings=None):
+    """The collision world of BSP: world brushes and triangles plus static props, whose
+    .phy is looked up in the pakfile and ROOTS. Returns (world, props)."""
+    bsp = Path(bsp)
+    inventory = inspect(bsp)
+    world = Collision(load_records(bsp, inventory))
+    props, collision = static_props(bsp, inventory, roots)
+    add_props(world, props, collision, [] if warnings is None else warnings)
+    return world, props
+
+
+def load_world_only(bsp, roots):
+    return load_world(bsp, roots)[0]
+
+
+def build(bsp, model_roots=(), flight_profile=None, workers=None):
     """Generate a graph for BSP. Static prop collision comes from each model's .phy,
     looked up in the BSP pakfile, then MODEL_ROOTS, then beside the map (<mod>/ and
     <mod>/assets/ for a BSP in <mod>/maps/). FLIGHT_PROFILE (tf1_flight_profile.py)
-    adds the dropship bits and the titan's exact impact offset to the flight bits."""
+    adds the dropship bits and the titan's exact impact offset to the flight bits.
+    WORKERS processes test the links (default: one per CPU, for maps with many links)."""
     bsp = Path(bsp)
     inventory = inspect(bsp)
     if inventory['version_raw'] != 29:
         raise ValueError('AIN v54 graphs are for v29 (TF1/TFO) maps')
     ents = entities(bsp, inventory)
     nodes = find_nodes(ents)
-    world = Collision(load_records(bsp, inventory))
     roots = list(model_roots) + [bsp.parent.parent, bsp.parent.parent / 'assets']
-    props, collision = static_props(bsp, inventory, roots)
     prop_warnings = []
-    add_props(world, props, collision, prop_warnings)
-    graph = generate(nodes, world)
+    world, props = load_world(bsp, roots, prop_warnings)
+    graph = generate(nodes, world, workers or os.cpu_count() or 1, functools.partial(load_world_only, bsp, roots))
     graph['warnings'][:0] = prop_warnings
     from tf1_flight import Analysis
     points = [dict(e, origin=tuple(float(v) for v in e.get('origin', '0 0 0').split())) for e in ents
@@ -952,6 +1003,7 @@ def main():
     parser.add_argument('--models', type=Path, action='append', default=[], metavar='DIR',
                         help='folder holding models/*.phy for static props (repeatable); the BSP pakfile, '
                              '<mod>/ and <mod>/assets/ beside a <mod>/maps/ BSP are always searched')
+    parser.add_argument('--workers', type=int, help='processes for the link tests (default: one per CPU)')
     args = parser.parse_args()
     if args.inspect:
         g = read_graph(args.inspect.read_bytes())
@@ -963,7 +1015,7 @@ def main():
     if args.bsp is None:
         parser.error('give a BSP to generate from, or --inspect AIN')
     profile = json.loads(args.flight_profile.read_text()) if args.flight_profile else None
-    data, report = build(args.bsp, args.models, profile)
+    data, report = build(args.bsp, args.models, profile, args.workers)
     output = args.output or args.bsp.parent / 'graphs' / (args.bsp.stem + '.ain')
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open('wb' if args.force else 'xb') as stream:

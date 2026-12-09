@@ -418,13 +418,22 @@ edges.
   for `mp_mrvn_ain_ramp.bsp` (f0578c2d...), remap d5ada7cf.
   - **Large map, 9 December 2026:** a real level, the local Quake E1M1 port, with
     a node every 64 units on every floor (1720 nodes). 5137 of the 5221 links TFO's
-    builder wrote match (98.4%), 3 are ours only, 43 differ in hull flags, 6 of
+    builder wrote match (98.4%), 1 is ours only, 43 differ in hull flags, 6 of
     8600 floor offsets differ. The 84 TFO-only links come from the stand check
     inside a step, still unresolved (RESPAWN_TF1_NAVIGATION.md). Three rules were
     fixed on the way: the floor slice placement (also fixed the ramp map's titan
     offsets), stacked nodes, and edge grazes. Our builder takes 4 min 40 s.
     Evidence: `.local/respawn/tf1-ain-gen/e1m1/` (BSP f3d30cc4..., TFO's graph
     3bc95841..., ours b6ef7bc6...), remap d5ada7cf.
+  - **Against a retail graph, 9 December 2026 (offline):** retail `mp_airbase`
+    regenerated from its own BSP and props with the retail graph's 1746 nodes.
+    4510 of the 4659 retail links match (96.8%), 8 are ours only. Of the 149
+    retail-only links, 53 use move types our builder never makes (32/64 in hull
+    slot 0) and 66 touch nodes Respawn added without an entity. Fixed on the way:
+    brush entities' collision cells no longer count as world, and cover and
+    safe-hint nodes are ground nodes. Not checked in game; retail graphs come
+    from Respawn's tools, not TFO's builder. Evidence:
+    `.local/respawn/tf1-ain-gen/retail/mp_airbase-result.json`.
   - **Checked in game 7 December 2026, drops on our graph:** in TFO (Core 135,
     Sentry patch) the game's own `GetSpawnPointForStyle` picked the same node
     and yaw on our graph as on the graph TFO built, in all 20 lookups (titan

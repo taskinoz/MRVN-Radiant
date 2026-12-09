@@ -432,8 +432,11 @@ edges.
     slot 0) and 66 touch nodes Respawn added without an entity. Fixed on the way:
     brush entities' collision cells no longer count as world, and cover and
     safe-hint nodes are ground nodes. Not checked in game; retail graphs come
-    from Respawn's tools, not TFO's builder. Evidence:
-    `.local/respawn/tf1-ain-gen/retail/mp_airbase-result.json`.
+    from Respawn's tools, not TFO's builder. `mp_boneyard` (mostly triangle
+    terrain): 5482 of 5609 retail links match (97.7%), 41 ours only, 51 of the
+    127 retail-only links are the 32/64 move types; 30% of floor offsets differ,
+    85% of them ours higher, 91% by less than 8 units. Evidence:
+    `.local/respawn/tf1-ain-gen/retail/mp_airbase-result.json`, `mp_boneyard-result.json`.
   - **Checked in game 7 December 2026, drops on our graph:** in TFO (Core 135,
     Sentry patch) the game's own `GetSpawnPointForStyle` picked the same node
     and yaw on our graph as on the graph TFO built, in all 20 lookups (titan

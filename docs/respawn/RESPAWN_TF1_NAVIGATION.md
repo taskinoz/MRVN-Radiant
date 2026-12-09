@@ -304,28 +304,35 @@ Evidence: `.local/respawn/tf1-ain-gen/e1m1/` (BSP `f3d30cc4...`, TFO's graph
 
 #### Against a retail graph
 
-Retail `mp_airbase` (in TF1 and TFO) regenerated from its own BSP and props
-(`.local/respawn/tf1-ain-gen/compare_retail.py`, reading the user's TFO
-`assets_dump`; nothing of it is kept in the repository). The retail graph's
-1746 nodes are used as they are, with their order: 124 of them have no entity
-in the BSP (Respawn added them with their own tools). 18,839 brushes, 246,708
-triangles and 14,760 static props; 56 minutes on 15 processes.
+Retail `mp_airbase` and `mp_boneyard` (both in TF1 and TFO) regenerated from
+their own BSPs and props (`.local/respawn/tf1-ain-gen/compare_retail.py`,
+reading the user's TFO `assets_dump`; nothing of it is kept in the repository).
+The retail graphs' nodes are used as they are, with their order; some have no
+entity in the BSP (Respawn added them with their own tools).
 
-| | Count |
-| --- | --- |
-| Retail links | 4659 |
-| Ours | 4518 |
-| Shared | 4510 (96.8% of retail) |
-| Retail only | 149 |
-| Ours only | 8 |
-| Shared links with a hull flag differing | 533 of 22,550 flags |
-| Floor offsets differing | 760 of 8730 (557 by less than 8 units) |
+| | mp_airbase | mp_boneyard |
+| --- | --- | --- |
+| Nodes (without an entity) | 1746 (124) | 1979 (122) |
+| Collision | 18,839 brushes, 246,708 triangles, 14,760 props | 13,203 brushes, 573,886 triangles, 9187 props |
+| Time | 56 min, 15 processes | 82 min, 16 processes |
+| Retail links | 4659 | 5609 |
+| Ours | 4518 | 5523 |
+| Shared | 4510 (96.8% of retail) | 5482 (97.7%) |
+| Retail only | 149 | 127 |
+| Ours only | 8 | 41 |
+| Hull flags differing on shared links | 533 of 22,550 | 918 of 27,410 |
+| Floor offsets differing | 760 of 8730 (557 under 8 units) | 2977 of 9895 (2703 under 8 units) |
 
-Of the 149 retail-only links, 53 are ones our builder never makes: hull slot 0
-holds 32 or 64 (a move type other than walking; TFO's builder wrote none on any
-fixture), and 9 shared links carry 32 where we have 0. 66 touch a node with no
-entity, 77 join nodes more than 18 units apart in height, and 46 are titan-only.
-Most differing flags are the titan (251). Zones differ on almost every node:
+Retail-only links our builder never makes: hull slot 0 holds 32 or 64 (a move
+type other than walking; TFO's builder wrote none on any fixture): 53 on
+airbase, 51 on boneyard, and about 10 shared links per map carry 32 where we
+have 0. Of the rest, about half touch a node with no entity, and most join
+nodes more than 18 units apart in height (airbase 77, boneyard 98). Most
+differing flags are the titan's (airbase 251, boneyard 299) and on boneyard
+hull 2's (294). Boneyard's floor offsets differ on 30% of node-hull pairs,
+ours higher in 85% of them, 91% by less than 8 units; the map is mostly
+triangle terrain, so the triangle resting rule (a capsule rests above a slope)
+may not be what Respawn's tools used (not checked). Zones differ on most nodes:
 retail zone numbers come from Respawn's tools, with the extra move types linking
 more nodes together. Retail graphs were not made by the builder in TFO, so this
 measures how close the rules are, not a target to match exactly.

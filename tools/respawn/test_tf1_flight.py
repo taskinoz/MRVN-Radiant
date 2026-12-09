@@ -1,6 +1,7 @@
 """Synthetic tests for TF1 triangle collision (tf1_capsule), flight bits (tf1_flight) and
 the flight profile parser; no game data needed. The expected numbers are the rules
 measured against TFO-built graphs (docs/respawn/RESPAWN_TF1_NAVIGATION.md)."""
+import math
 import unittest
 
 import tf1_capsule
@@ -64,6 +65,19 @@ class CapsuleTests(unittest.TestCase):
         self.assertTrue(face_accepts((-7.0, 50.0, 0.0), tri, normal, 16.0))       # 7 past an edge
         self.assertFalse(face_accepts((-9.0, 50.0, 0.0), tri, normal, 16.0))      # 9 past it
         self.assertFalse(face_accepts((-3.0, -3.0, 0.0), tri, normal, 16.0))      # a vertex region
+
+    def test_bevel_plane_stops_the_reach_past_a_ridge(self):
+        # A flat triangle whose x = 0 edge is a ridge: the neighbour beyond it slopes
+        # down at 45 degrees, and its plane is this triangle's bevel.
+        tri = ((0.0, 0.0, 0.0), (0.0, 100.0, 0.0), (100.0, 0.0, 0.0))
+        normal, _ = front_plane(tri)
+        s = math.sqrt(0.5)
+        ridge = ((-s, 0.0, s), 0.0)
+        self.assertTrue(face_accepts((-7.0, 50.0, 0.0), tri, normal, 16.0))
+        self.assertFalse(face_accepts((-7.0, 50.0, 0.0), tri, normal, 16.0, [ridge]))
+        self.assertTrue(face_accepts((20.0, 20.0, 0.0), tri, normal, 16.0, [ridge]))     # inside: bevels unused
+        # A neighbour sloping up (a valley) does not stop it.
+        self.assertTrue(face_accepts((-7.0, 50.0, 0.0), tri, normal, 16.0, [((s, 0.0, s), 0.0)]))
 
     def test_vertex_contact_is_exact(self):
         w = world([])

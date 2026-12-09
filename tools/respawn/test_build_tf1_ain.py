@@ -115,6 +115,15 @@ class SweepTests(unittest.TestCase):
         self.assertAlmostEqual(points[1]['offsets'][0], 0.1)                  # side in the wall
         self.assertAlmostEqual(points[1]['offsets'][1], 20.1)                 # centred hull: plus its lift
 
+    def test_floor_slice_ignores_titan_clip(self):
+        # Placement traces with 0x2400B for every hull: a titan inside titan clip
+        # (0x200000, in its move mask) still drops to the floor (retail mp_boneyard).
+        w = world([FLOOR, ((-200, -200, 0), (200, 200, 64))], contents=[1, 0x300000])
+        points = nodes([(0, 0, 8)])
+        place(points, w, [])
+        self.assertAlmostEqual(points[0]['offsets'][4], -8 + FLOOR_EPSILON)
+        self.assertTrue(w.sweep((0, 0, 9), (0, 0, -100), (-60, -60, 0), (60, 60, 16), mask=hull_mask(*HULLS[4][:2])) == 0.0)
+
     def test_brush_entities_do_not_collide(self):
         # Geo sets listed only by a brush entity's model cell (retail: map-sized trigger
         # volumes) are not world collision; the grid's and model 0's cells are.

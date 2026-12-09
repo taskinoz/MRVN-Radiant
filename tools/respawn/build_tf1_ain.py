@@ -31,6 +31,7 @@ from game_lump import decode_sprp_v12, parse_directory
 from inspect_bsp import inspect
 from tf1_capsule import front_plane, hull_sweep, segment_hits_triangle
 from tf1_navigation_crc import calculate
+from tricoll import decode_bevel_lists, triangle_indices
 from validate_records import load_records
 
 VERSION = 54
@@ -44,6 +45,7 @@ VISIBILITY_RAISE = 70.0  # then retries with either or both ends this much highe
 FLOOR_SEARCH = 384.0  # InitGroundNodePosition's per-hull drop (server_local 0xda1710)
 FLOOR_BOX = 16.0      # ... with a box this tall, its bottom FLOOR_LIFT above the node (0xda1574)
 FLOOR_LIFT = 1.0
+FLOOR_MASK = 0x2400B  # ... for every hull: no titan clip (0x200000), so titans land on the floor under it
 NEIGHBOUR_DOT = 0.92388  # cos 22.5 degrees
 CLUSTER_RADIUS = 384.0
 CLUSTER_MAX = 12
@@ -170,24 +172,29 @@ class Collision:
                 self.grid.setdefault(cell, []).append(index)
         self.tris, self.tri_grid = [], {}
         headers, words, vertices = records.get(69, []), records.get(66, []), records.get(3, [])
+
+        def corners(h, k):
+            header = headers[h]
+            return [tuple(vertices[header[6] + v]) for v in triangle_indices(words[header[7] + k][0])]
+        bevel_lists = decode_bevel_lists(records, 29) if records.get(96) else {}
         for h, content in sorted(triangle_contents.items()):
             if not content & BLOCKING or h >= len(headers):
                 continue
             header = headers[h]
-            texture, count, first_vertex, first_triangle = header[2], header[4], header[6], header[7]
+            texture, count = header[2], header[4]
             sky = texture < len(flags) and bool(flags[texture] & SKY_FLAGS)
-            for (word,) in words[first_triangle:first_triangle + count]:
-                a = word & 0x3ff
-                corners = [tuple(vertices[first_vertex + v]) for v in (a, a + ((word >> 10) & 0x7f), a + ((word >> 17) & 0x7f))]
-                self.add_triangle(corners, content, sky)
+            for k in range(count):
+                bevels = [p for p in (front_plane(corners(*t)) for t in bevel_lists.get((h, k), ())) if p is not None]
+                self.add_triangle(corners(h, k), content, sky, bevels)
         self.world_brushes = len(self.brushes)
 
     @property
     def triangles(self):
         return len(self.tris)
 
-    def add_triangle(self, corners, contents, sky=False):
-        """Add one collision triangle; it collides from its front only."""
+    def add_triangle(self, corners, contents, sky=False, bevels=()):
+        """Add one collision triangle; it collides from its front only. BEVELS are the
+        planes of the triangles the BSP lists as its bevels (see face_accepts)."""
         corners = tuple(tuple(c) for c in corners)
         plane = front_plane(corners)
         if plane is None:
@@ -195,7 +202,7 @@ class Collision:
         lo = tuple(min(c[k] for c in corners) for k in range(3))
         hi = tuple(max(c[k] for c in corners) for k in range(3))
         index = len(self.tris)
-        self.tris.append((corners, lo, hi, contents, sky, plane))
+        self.tris.append((corners, lo, hi, contents, sky, plane, tuple(bevels)))
         for cell in self._cells(lo, hi):
             self.tri_grid.setdefault(cell, []).append(index)
 
@@ -213,7 +220,7 @@ class Collision:
                 if index in seen:
                     continue
                 seen.add(index)
-                tri, tlo, thi, contents, sky, plane = self.tris[index]
+                tri, tlo, thi, contents, sky, plane, bevels = self.tris[index]
                 if not contents & mask or any(thi[k] < lo[k] - radius or tlo[k] > hi[k] + radius for k in range(3)):
                     continue
                 if point:
@@ -224,7 +231,7 @@ class Collision:
                     if t is not None:
                         yield max(t - DIST_EPSILON / along, 0.0), False, sky
                     continue
-                hit = hull_sweep(p0, p1, bottom, top, radius, tri, plane)
+                hit = hull_sweep(p0, p1, bottom, top, radius, tri, plane, bevels)
                 if hit is not None:
                     yield hit[0], hit[1], sky
 
@@ -538,7 +545,8 @@ def hull_mask(width, height):
 def place(nodes, world, warnings):
     """Per hull, drop a slice of the hull to the floor (InitGroundNodePosition, server_local
     0x643250): the hull's width but only FLOOR_BOX tall, its bottom FLOOR_LIFT above the
-    node, swept FLOOR_SEARCH down.
+    node, swept FLOOR_SEARCH down with mask FLOOR_MASK (every hull; the move masks
+    differ: a titan's includes titan clip, which retail mp_boneyard's graph ignores here).
 
     The stored offset is the slice's resting height minus the origin, plus 0.1 and the
     trace's 0.03125 epsilon, plus the lift of a centred hull. A slice that starts in
@@ -553,10 +561,10 @@ def place(nodes, world, warnings):
         for w, h, lift, _ in HULLS:
             start, mins, maxs = (x, y, z + FLOOR_LIFT), (-w, -w, 0.0), (w, w, FLOOR_BOX)
             end = (x, y, start[2] - FLOOR_SEARCH)
-            r = world.trace(start, end, mins, maxs, mask=hull_mask(w, h))
+            r = world.trace(start, end, mins, maxs, mask=FLOOR_MASK)
             # sweep gives the exact contact (trace stops short of brushes, not of triangles)
             # and also counts a slice that starts touching a triangle as in solid
-            t = world.sweep(start, end, mins, maxs, mask=hull_mask(w, h))
+            t = world.sweep(start, end, mins, maxs, mask=FLOOR_MASK)
             if r['start_solid'] or t == 0.0:
                 node['feet'].append(z)
                 node['offsets'].append(lift + 0.1)

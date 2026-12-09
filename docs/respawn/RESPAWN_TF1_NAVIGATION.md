@@ -92,7 +92,9 @@ function addresses are RVAs in TFO's `server_local.dll`.
   that is a miss, in TFO's float32 a hit (e1m1: diagonals past door frames).
 - Placement (`InitGroundNodePosition`, 0x643250), per hull: a slice of the hull,
   its width but only 16 units tall, bottom 1 unit above the node origin, drops
-  up to 384 units. Offset = resting height - origin + 0.13125 (0.1 plus the
+  up to 384 units, with mask 0x2400B for every hull (no titan clip, 0x200000,
+  which the titan's move mask has: on retail mp_boneyard titans standing in
+  titan clip rest on the floor under it). Offset = resting height - origin + 0.13125 (0.1 plus the
   trace's 0.03125 epsilon), plus 20 or 38 for the centred hulls. A slice that
   starts in solid (brush, prop or triangle) keeps offset 0.1 (plus lift), and
   the node still links: titans stand in low props or walls and walk away. Being
@@ -191,6 +193,17 @@ the 165 x 5 resting heights TFO wrote (`tf1_capsule.py`):
   r). Past a vertex it does not count; the vertex and the edge lines are then
   hit as exact spheres. On a convex ridge a hull therefore rests on the face
   plane, at the apex of a mound on the vertex.
+- **Bevels cut the reach.** Each triangle lists bevels in the BSP
+  (`TRICOLL_BEVEL_INDICES`: other triangles, usually neighbours across a convex
+  edge). Past an edge, the face contact does not count if the capsule's sphere
+  would be more than 0.002 in front of any bevel's plane; the edge sphere
+  sweep decides instead. Found on retail mp_boneyard, whose terrain lists
+  2,783,614 bevel references: differing floor offsets fell from 2,977 to 1,025.
+  On remap's patch fixture (34 references) TFO's heights still all match, and
+  its flags and flight bits got closer (6 to 1, 22 to 13). The half-radius
+  reach above is what is left at edges without a bevel that cuts it. With no
+  tolerance the patch fixture loses 2 heights; 0.002 to 1 unit keeps them,
+  and larger values lose retail ones.
 - **Starting overlap.** A hull overlapping a triangle from behind (its axis
   projects inside the triangle) is start-solid. From the front it is a hit at
   once, unless the hull moves away from the face (titans under a roof).
@@ -264,7 +277,7 @@ Generated graphs against the graphs TFO's builder wrote for the same BSPs
 | `mp_ares_nav_b19c8107` | 14 / 14 | 0 | 0 |
 | `mp_mrvn_ain_door` (doorway, 70 nodes) | 216 / 216 | 0 | 0 |
 | `mp_mrvn_ain_props` (8 retail props, 70 nodes) | 213 / 213 | 2 | 1 (0.06 units) |
-| `mp_mrvn_ain_patch` (patches, sky shell, 165 nodes) | 581 / 581 | 6 | 0 |
+| `mp_mrvn_ain_patch` (patches, sky shell, 165 nodes) | 581 / 581 | 1 | 0 |
 | `mp_mrvn_ain_ramp` (brush ramps and stairs, 441 nodes) | 1714 / 1713 | 36 | 0 |
 | `mp_mrvn_ain_e1m1` (a Quake level, 1720 nodes) | 5138 / 5221 (5137 shared) | 43 | 6 of 8600 |
 
@@ -277,7 +290,8 @@ on the steep lip of a jersey barrier.
 
 The patch map (`build_patch_fixture.py`) has a sealed sky shell, a 192-unit
 patch mound, a curved patch wall, a patch awning and a brush roof. Resting
-heights and links all match; 6 hull flags differ on the mound's rim.
+heights and links all match; 1 hull flag differs on the mound's rim (6 before
+triangle bevels cut the edge reach, December 2026), and 13 flight bits.
 
 The ramp map (`build_ramp_fixture.py`) has seven 256-unit lanes with 32-unit
 gaps: brush ramps of 15, 30, 40, 45 and 50 degrees up to a platform, and stairs
@@ -314,33 +328,43 @@ entity in the BSP (Respawn added them with their own tools).
 | --- | --- | --- |
 | Nodes (without an entity) | 1746 (124) | 1979 (122) |
 | Collision | 18,839 brushes, 246,708 triangles, 14,760 props | 13,203 brushes, 573,886 triangles, 9187 props |
-| Time | 56 min, 15 processes | 82 min, 16 processes |
+| Time | 55 min, 16 processes | 83 min, 16 processes |
 | Retail links | 4659 | 5609 |
-| Ours | 4518 | 5523 |
+| Ours | 4519 | 5522 |
 | Shared | 4510 (96.8% of retail) | 5482 (97.7%) |
 | Retail only | 149 | 127 |
-| Ours only | 8 | 41 |
-| Hull flags differing on shared links | 533 of 22,550 | 918 of 27,410 |
-| Floor offsets differing | 760 of 8730 (557 under 8 units) | 2977 of 9895 (2703 under 8 units) |
+| Ours only | 9 | 40 |
+| Hull flags differing on shared links | 520 of 22,550 (533 before the bevel rule) | 891 of 27,410 (918) |
+| Floor offsets differing | 400 of 8730 (760 before the bevel rule and placement mask) | 836 of 9895 (2977) |
 
 Retail-only links our builder never makes: hull slot 0 holds 32 or 64 (a move
 type other than walking; TFO's builder wrote none on any fixture): 53 on
 airbase, 51 on boneyard, and about 10 shared links per map carry 32 where we
 have 0. Of the rest, about half touch a node with no entity, and most join
 nodes more than 18 units apart in height (airbase 77, boneyard 98). Most
-differing flags are the titan's (airbase 251, boneyard 299) and on boneyard
-hull 2's (294). Boneyard's floor offsets differ on 30% of node-hull pairs,
-ours higher in 85% of them, 91% by less than 8 units; the map is mostly
-triangle terrain, so the triangle resting rule (a capsule rests above a slope)
-may not be what Respawn's tools used (not checked). Zones differ on most nodes:
+differing flags are the titan's (airbase 253, boneyard 302) and on boneyard
+hull 2's (278).
+
+Floor offsets: retail mp_boneyard's graph was built from this exact BSP (its
+entity CRC matches). Before the bevel rule (Triangle collision, above) 2,977
+offsets differed, 2,655 of them on terrain triangles, ours higher in 85%: our
+hull rested on the face plane reaching past a ridge, where retail's stops. The
+bevel rule brought that to 1,025 and the 0x2400B placement mask (titans in
+titan clip) to 836: 731 of them by less than 8 units, ours mostly lower now.
+536 of those are not affected by the bevel rule (209 are on brushes or props);
+in 183 retail lies between the heights with and without the bevel rule, so
+the cut is not yet exact. Zones differ on most nodes:
 retail zone numbers come from Respawn's tools, with the extra move types linking
 more nodes together. Retail graphs were not made by the builder in TFO, so this
 measures how close the rules are, not a target to match exactly.
 
-Two builder fixes came out of it. Brush entities' collision cells (map-sized
+Builder fixes that came out of it: brush entities' collision cells (map-sized
 trigger volumes on retail maps) were loaded as world, so every node started
 solid; only the grid cells and the world model's cell are world now. The
 `info_node_cover_*` and `info_node_safe_hint` classes are ground nodes too.
+Triangle bevels cut the edge reach, and placement uses mask 0x2400B (both
+above). TFO's fixture graphs are unchanged by all of them, except the patch
+fixture's flags and flight bits, which got closer.
 
 In game, TFO (benchmark):
 

@@ -10,6 +10,7 @@ import math
 
 EDGES = True
 EDGE_REACH = 0.5      # a face contact past an edge counts up to this share of the radius (TFO accepted 0.469, rejected 0.600)
+BEVEL_SLACK = 0.002   # ... unless the hull is further than this in front of one of the triangle's bevel planes
 GAP = 0.01            # TFO's resting heights on triangles sit 0.006-0.012 units clear
 GOLDEN = (math.sqrt(5.0) - 1.0) / 2.0
 
@@ -117,10 +118,15 @@ def front_plane(tri):
     return n, dot(n, tri[0])
 
 
-def face_accepts(point, tri, normal, radius):
+def face_accepts(point, tri, normal, radius, bevels=()):
     """Whether a contact POINT on the face plane counts: inside the triangle, or past
-    one edge, within that edge's span and at most RADIUS from it (TFO resolves edges
-    conservatively and vertices exactly)."""
+    one edge, within that edge's span and at most EDGE_REACH * RADIUS from it (TFO
+    resolves edges conservatively and vertices exactly). Past an edge, the hull's
+    sphere (RADIUS above POINT) must also not be in front of any of BEVELS, the planes
+    of the triangles the BSP lists as this one's bevels (TRICOLL_BEVEL_INDICES): on
+    retail terrain the contact then stops at the ridge, while a triangle without
+    bevels keeps the full reach."""
+    past = False
     for i in range(3):
         a, b = tri[i], tri[(i + 1) % 3]
         edge = sub(b, a)
@@ -135,7 +141,12 @@ def face_accepts(point, tri, normal, radius):
             return False                   # a vertex region
         if out / math.sqrt(dot(outward, outward)) > radius * EDGE_REACH:
             return False
+        past = True
         # Past an edge but within the strip: still check the other edges' vertex regions.
+    if past and bevels:
+        centre = tuple(point[k] + normal[k] * (radius + GAP) for k in range(3))
+        if any(dot(n, centre) - d > radius + GAP + BEVEL_SLACK for n, d in bevels):
+            return False
     return True
 
 
@@ -191,10 +202,10 @@ def vertex_sweep(p0, d, bottom, top, radius, vertex):
     return first_contact(gap, math.sqrt(dot(d, d)))
 
 
-def hull_sweep(p0, p1, bottom, top, radius, tri, plane):
+def hull_sweep(p0, p1, bottom, top, radius, tri, plane, bevels=()):
     """Sweep a vertical capsule (axis BOTTOM..TOP above the moving point, RADIUS) from
-    P0 to P1 against one-sided triangle TRI with front PLANE, as TFO's builder does.
-    Returns (fraction, started_inside) or None."""
+    P0 to P1 against one-sided triangle TRI with front PLANE and bevel planes BEVELS,
+    as TFO's builder does. Returns (fraction, started_inside) or None."""
     normal, dist = plane
     d = sub(p1, p0)
     # Never within RADIUS of the plane, on one side throughout: no contact.
@@ -229,7 +240,7 @@ def hull_sweep(p0, p1, bottom, top, radius, tri, plane):
                 q = (q0[0] + d[0] * t, q0[1] + d[1] * t, q0[2] + d[2] * t)
                 contact = (q[0] - normal[0] * (radius + GAP), q[1] - normal[1] * (radius + GAP),
                            q[2] - normal[2] * (radius + GAP))
-                if face_accepts(contact, tri, normal, radius):
+                if face_accepts(contact, tri, normal, radius, bevels):
                     best = t
     for vertex in tri:
         t = vertex_sweep(p0, d, bottom, top, radius, vertex)

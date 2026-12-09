@@ -433,10 +433,17 @@ edges.
     brush entities' collision cells no longer count as world, and cover and
     safe-hint nodes are ground nodes. Not checked in game; retail graphs come
     from Respawn's tools, not TFO's builder. `mp_boneyard` (mostly triangle
-    terrain): 5482 of 5609 retail links match (97.7%), 41 ours only, 51 of the
-    127 retail-only links are the 32/64 move types; 30% of floor offsets differ,
-    85% of them ours higher, 91% by less than 8 units. Evidence:
-    `.local/respawn/tf1-ain-gen/retail/mp_airbase-result.json`, `mp_boneyard-result.json`.
+    terrain): 5482 of 5609 retail links match (97.7%), 51 of the 127
+    retail-only links are the 32/64 move types.
+  - **Floor heights against retail, 10 December 2026 (offline):** two rules
+    found on mp_boneyard. Triangle bevels (`TRICOLL_BEVEL_INDICES`) cut the
+    half-radius reach past a triangle edge, and placement traces with mask
+    0x2400B for every hull, so titans in titan clip rest on the floor. Floor
+    offsets differing: mp_boneyard 2977 to 836 of 9895, mp_airbase 760 to 400
+    of 8730; links unchanged. TFO's fixture graphs are unchanged, except the
+    patch fixture, which got closer (flags 6 to 1, flight bits 22 to 13). Not
+    checked in game. Evidence: `.local/respawn/tf1-ain-gen/retail/` (results
+    before each change in `pre-bevel/` and `bevel/`).
   - **Checked in game 7 December 2026, drops on our graph:** in TFO (Core 135,
     Sentry patch) the game's own `GetSpawnPointForStyle` picked the same node
     and yaw on our graph as on the graph TFO built, in all 20 lookups (titan
@@ -454,7 +461,8 @@ edges.
     match the graph TFO built (`.local/respawn/tf1-ain-gen/tfo-patch-engine`).
     The dropship, titan hotdrop and drop pod bits (`tf1_flight.py`) match TFO's
     bit for bit on the door and props fixtures; on the patch fixture the pod
-    bits match and 22 others differ (of 1,058 the engine set), at the mound. The
+    bits match and 13 others differ (22 before triangle bevels, 10 December
+    2026; of 1,058 the engine set), at the mound. The
     dropship bits need a flight profile captured from the user's own install
     (ARES `flight_profile`, `tf1_flight_profile.py`); it stays local.
   - **Done 7 December 2026, props and engine rules:** static props block

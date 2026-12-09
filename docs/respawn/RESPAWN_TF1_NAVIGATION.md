@@ -355,8 +355,25 @@ titan clip) to 836: 731 of them by less than 8 units, ours mostly lower now.
 in 183 retail lies between the heights with and without the bevel rule, so
 the cut is not yet exact. Zones differ on most nodes:
 retail zone numbers come from Respawn's tools, with the extra move types linking
-more nodes together. Retail graphs were not made by the builder in TFO, so this
-measures how close the rules are, not a target to match exactly.
+more nodes together.
+
+TFO's own builder on the retail maps (`ai_ainRebuildOnMapStart 1` on a copy of the
+retail BSP and `.ent` files, about 3 minutes per map; the graph has only the entity
+nodes, in retail's order, with the same CRC):
+
+| | mp_airbase | mp_boneyard |
+| --- | --- | --- |
+| Floor offsets differing from retail | 0 of 8110 | 0 of 9285 |
+| Links engine / retail (entity nodes only) | 4226 / 4043 | 5198 / 5074 |
+| Engine only / retail only | 196 / 13 | 143 / 19 |
+| Hull flags differing on shared links | 2 | 1 |
+| Floor offsets differing, ours against the engine | 380 | 792 |
+
+So Respawn built these graphs with this builder; every floor offset where ours differs
+from retail, the engine gives retail's value. Between entity nodes, retail has no 32/64
+links; those all touch the nodes Respawn added. The engine-only links are probably
+removed because of those added nodes (untested). The engine's rebuild of a retail map
+is now the reference for floor heights and links.
 
 Builder fixes that came out of it: brush entities' collision cells (map-sized
 trigger volumes on retail maps) were loaded as world, so every node started

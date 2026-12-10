@@ -29,7 +29,7 @@ import zipfile
 from entity_text import parse_entities, parse_partition
 from game_lump import decode_sprp_v12, parse_directory
 from inspect_bsp import inspect
-from tf1_capsule import front_plane, hull_sweep, segment_hits_triangle
+from tf1_capsule import front_plane, hull_sweep, segment_hits_triangle, solid_drop, solid_sweep
 from tf1_navigation_crc import calculate
 from tricoll import decode_bevel_lists, triangle_indices
 from validate_records import load_records
@@ -68,6 +68,7 @@ SKY_FLAGS = 0x2 | 0x4          # TEXTURE_DATA flags SURF_SKY2D, SURF_SKY
 DIST_EPSILON = 0.03125
 GRAZE = 1e-5          # a box that only grazes an edge (enter == leave) counts as a hit (float32 engine)
 TRIANGLE_VISIBILITY = True  # visibility rays meet patches (one-sided)
+ENGINE_TRIANGLES = True     # hulls meet triangles as engine.dll's triangle solid (False: the older capsule model)
 PRIMITIVE_BRUSH, PRIMITIVE_TRIANGLES = 0x00, 0x40
 ZONE_SOLO, ZONE_INVALID, FIRST_ZONE = 1, 2, 4
 NODE_GROUND = 2
@@ -136,6 +137,7 @@ class Collision:
                 for (prim,) in records[89][start:start + count]:
                     note(prim)
         self.brushes, self.contents, self.sky = [], [], []
+        self.stops = {}     # piece index -> trace stop distance, where it is not DIST_EPSILON (props)
 
         def sky_of(prop):
             texture = prop & 0x1ff
@@ -231,11 +233,22 @@ class Collision:
                     if t is not None:
                         yield max(t - DIST_EPSILON / along, 0.0), False, sky
                     continue
+                if ENGINE_TRIANGLES:
+                    # The trace box as engine.dll holds it: centre, x half width, half height.
+                    centre = tuple(p0[k] + (mins[k] + maxs[k]) / 2 for k in range(3))
+                    delta = tuple(p1[k] - p0[k] for k in range(3))
+                    hit = solid_sweep(centre, delta, (maxs[0] - mins[0]) / 2, (maxs[2] - mins[2]) / 2,
+                                      tri, plane, bevels)
+                    if hit is not None:
+                        fraction, inside, all_solid = hit
+                        # Starting inside sets start-solid; the fraction drops only if it never leaves.
+                        yield (0.0 if all_solid else 1.0) if inside else fraction, inside, sky
+                    continue
                 hit = hull_sweep(p0, p1, bottom, top, radius, tri, plane, bevels)
                 if hit is not None:
                     yield hit[0], hit[1], sky
 
-    def add_convex(self, points, planes, edges=(), contents=PROP_CONTENTS, sky=None):
+    def add_convex(self, points, planes, edges=(), contents=PROP_CONTENTS, sky=None, stop=DIST_EPSILON):
         """Add a convex piece (static props): its points, outward planes and edges.
 
         A box sweep against face planes alone reports contact near edges where
@@ -266,6 +279,8 @@ class Collision:
         index = len(self.brushes)
         self.brushes.append((lo, hi, bevels + faces))
         self.contents.append(contents)
+        if stop != DIST_EPSILON:
+            self.stops[index] = stop
         self.sky.append([False] * len(bevels) + (list(sky) if sky else [False] * len(faces)))
         for cell in self._cells(lo, hi):
             self.grid.setdefault(cell, []).append(index)
@@ -276,7 +291,7 @@ class Collision:
             for y in range(math.floor(lo[1] / c), math.floor(hi[1] / c) + 1):
                 yield x, y
 
-    def sweep(self, p0, p1, mins=(0.0, 0.0, 0.0), maxs=(0.0, 0.0, 0.0), props=True, mask=MOVE_MASK):
+    def sweep(self, p0, p1, mins=(0.0, 0.0, 0.0), maxs=(0.0, 0.0, 0.0), props=True, mask=MOVE_MASK, triangles=True):
         """Return the fraction of p0->p1 a box travels before touching a brush in MASK (or a prop)."""
         lo = [min(p0[k], p1[k]) + mins[k] for k in range(3)]
         hi = [max(p0[k], p1[k]) + maxs[k] for k in range(3)]
@@ -290,17 +305,19 @@ class Collision:
                 if any(bhi[k] < lo[k] or blo[k] > hi[k] for k in range(3)):
                     continue
                 best = min(best, self._clip(planes, p0, p1, mins, maxs, self.rounded and index < self.world_brushes))
-        if props or TRIANGLE_VISIBILITY:
+        if triangles and (props or TRIANGLE_VISIBILITY):
             for fraction, _, _ in self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi):
                 best = min(best, fraction)
         return best
 
-    def trace(self, p0, p1, mins=(0.0, 0.0, 0.0), maxs=(0.0, 0.0, 0.0), mask=MOVE_MASK):
+    def trace(self, p0, p1, mins=(0.0, 0.0, 0.0), maxs=(0.0, 0.0, 0.0), mask=MOVE_MASK, triangles=True,
+              brushes=True, props=True):
         """A Source-style trace: fraction, end, start_solid, all_solid and hit_sky.
 
         As in the engine's clip, a box that starts in a piece and leaves it only
         sets start_solid; one that never leaves it sets all_solid and fraction 0.
-        Hits stop DIST_EPSILON short along the plane.
+        Hits stop DIST_EPSILON short along the plane (a prop: its scale / 32).
+        BRUSHES and PROPS leave out the world's brushes or the props.
         """
         lo = [min(p0[k], p1[k]) + mins[k] - 1.0 for k in range(3)]
         hi = [max(p0[k], p1[k]) + maxs[k] + 1.0 for k in range(3)]
@@ -310,11 +327,14 @@ class Collision:
             for index in self.grid.get(cell, ()):
                 if index in seen or not self.contents[index] & mask:
                     continue
+                if not (props if index >= self.world_brushes else brushes):
+                    continue
                 seen.add(index)
                 blo, bhi, planes = self.brushes[index]
                 if any(bhi[k] < lo[k] or blo[k] > hi[k] for k in range(3)):
                     continue
                 enter, leave, lead = -1.0, 1.0, None
+                stop = self.stops.get(index, DIST_EPSILON) if index >= self.world_brushes else DIST_EPSILON
                 start_out = end_out = False
                 for side, (n, d) in enumerate(planes):
                     d = d - (reach(n, mins, maxs) if self.rounded and index < self.world_brushes else box_reach(n, mins, maxs))
@@ -322,16 +342,16 @@ class Collision:
                     b = sum(n[k] * p1[k] for k in range(3)) - d
                     start_out |= a > 0
                     end_out |= b > 0
-                    if a > 0 and (b >= DIST_EPSILON or b >= a):
+                    if a > 0 and (b >= stop or b >= a):
                         break               # entirely in front of this plane
                     if a <= 0 and b <= 0:
                         continue
                     if a > b:
-                        f = (a - DIST_EPSILON) / (a - b)
+                        f = (a - stop) / (a - b)
                         if f > enter:
                             enter, lead = f, side
                     else:
-                        leave = min(leave, (a + DIST_EPSILON) / (a - b))
+                        leave = min(leave, (a + stop) / (a - b))
                 else:
                     if not start_out:
                         result['start_solid'] = True
@@ -342,11 +362,34 @@ class Collision:
                     if enter < leave + GRAZE and enter > -1.0 and enter < result['fraction']:
                         result['fraction'] = max(enter, 0.0)
                         result['hit_sky'] = lead is not None and self.sky[index][lead]
-        for fraction, inside, sky in self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi):
+        for fraction, inside, sky in (self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi) if triangles else ()):
             result['start_solid'] |= inside
             if fraction < result['fraction']:
                 result['fraction'], result['hit_sky'] = fraction, sky
         return self._finish(result, p0, p1)
+
+    def drop_on_triangles(self, centre, drop, radius, half_height, mask):
+        """engine.dll's vertical hull trace against the triangles (tf1_capsule.solid_drop):
+        the fraction of DROP where the box (half width RADIUS, half height HALF_HEIGHT,
+        centred on CENTRE) stops, 0.0 if it starts inside one, None if it meets none."""
+        x, y, z = centre
+        lo = (x - radius, y - radius, z - half_height - drop)
+        hi = (x + radius, y + radius, z + half_height)
+        best, hit, seen = 1.0, None, set()
+        for cell in self._cells(lo, hi):
+            for index in self.tri_grid.get(cell, ()):
+                if index in seen:
+                    continue
+                seen.add(index)
+                tri, tlo, thi, contents, sky, plane, bevels = self.tris[index]
+                if not contents & mask or any(thi[k] < lo[k] or tlo[k] > hi[k] for k in range(3)):
+                    continue
+                t = solid_drop(centre, drop, radius, half_height, tri, plane, bevels, best)
+                if t is not None and (hit is None or t < best):
+                    best, hit = t, t
+                    if t == 0.0:
+                        return 0.0
+        return hit
 
     @staticmethod
     def _finish(result, p0, p1):
@@ -441,7 +484,11 @@ def angle_matrix(pitch, yaw, roll):
 
 
 def static_props(bsp, inventory, model_roots):
-    """Solid static props as (model, origin, angles, scale), and each model's PHY pieces (None: not found)."""
+    """Solid static props as (model, origin, angles, scale, contents), and each model's PHY
+    pieces (None: not found). A placement's last two words give its collision contents:
+    when the second is set (retail: always 0x200400B) the first replaces CONTENTS_SOLID.
+    TFO's own rebuild of retail mp_boneyard rests on a prop only if those contents meet
+    the trace mask (0x480000 and 0x400000 props never; 0x680000 titans only)."""
     with bsp.open('rb') as stream:
         def payload(index):
             entry = inventory['lumps'][index]
@@ -479,16 +526,17 @@ def static_props(bsp, inventory, model_roots):
         if model not in collision:
             data = read(model[:-4] + '.phy') if model.endswith('.mdl') else None
             collision[model] = phy_pieces(data) if data else None
-        props.append((model, prop[0:3], prop[3:6], prop[28] or 1.0))
+        props.append((model, prop[0:3], prop[3:6], prop[28] or 1.0, prop[29] if prop[30] else PROP_CONTENTS))
     return props, collision
 
 
 def add_props(world, props, collision, warnings):
     for model in sorted({m for m, *_ in props if collision[m] is None}):
         warnings.append(f'{model}: no .phy found; its placements do not block links')
-    for model, origin, angles, scale in props:
+    for model, origin, angles, scale, *rest in props:
         if not collision[model]:
             continue
+        contents = rest[0] if rest else PROP_CONTENTS
         m = angle_matrix(*angles)
         for points, planes, edges in collision[model]:
             moved = [tuple(sum(m[r][k] * q[k] for k in range(3)) * scale + origin[r] for r in range(3)) for q in points]
@@ -496,7 +544,9 @@ def add_props(world, props, collision, warnings):
             for n, d in planes:
                 wn = tuple(sum(m[r][k] * n[k] for k in range(3)) for r in range(3))
                 turned.append((wn, d * scale + sum(wn[k] * origin[k] for k in range(3))))
-            world.add_convex(moved, turned, edges)
+            # The engine traces a prop in its own space, so it stops 1/32 short there:
+            # SCALE / 32 in the world (retail mp_boneyard's scaled props, December 2026).
+            world.add_convex(moved, turned, edges, contents, stop=DIST_EPSILON * scale)
 
 
 def entities(bsp, inventory):
@@ -549,7 +599,12 @@ def place(nodes, world, warnings):
     differ: a titan's includes titan clip, which retail mp_boneyard's graph ignores here).
 
     The stored offset is the slice's resting height minus the origin, plus 0.1 and the
-    trace's 0.03125 epsilon, plus the lift of a centred hull. A slice that starts in
+    trace's 0.03125 epsilon, plus the lift of a centred hull. A prop stops the slice
+    scale/32 short along its plane (VPhysics traces it unscaled), and only props whose
+    contents meet the mask count (static_props). On triangles the slice
+    meets engine.dll's triangle solid (tf1_capsule.solid_drop), which stops the trace
+    0.03125 short along the face normal; every floor offset on triangles of retail
+    mp_boneyard then matches TFO's rebuild but one. A slice that starts in
     solid (brush, prop or triangle) stays at the origin (offset 0.1 plus lift) and the
     node still links: in engine-built graphs titans start in props or walls beside them
     and walk away. Being a slice, it does not meet a low ceiling (e1m1).
@@ -561,21 +616,31 @@ def place(nodes, world, warnings):
         for w, h, lift, _ in HULLS:
             start, mins, maxs = (x, y, z + FLOOR_LIFT), (-w, -w, 0.0), (w, w, FLOOR_BOX)
             end = (x, y, start[2] - FLOOR_SEARCH)
-            r = world.trace(start, end, mins, maxs, mask=FLOOR_MASK)
-            # sweep gives the exact contact (trace stops short of brushes, not of triangles)
-            # and also counts a slice that starts touching a triangle as in solid
-            t = world.sweep(start, end, mins, maxs, mask=FLOOR_MASK)
-            if r['start_solid'] or t == 0.0:
+            # Brushes: sweep gives the exact contact; trace gives the start-solid flag.
+            r = world.trace(start, end, mins, maxs, mask=FLOOR_MASK, triangles=False)
+            t = world.sweep(start, end, mins, maxs, props=False, mask=FLOOR_MASK, triangles=False)
+            # Props: VPhysics stops scale / 32 short along the plane, as the trace does.
+            pt = world.trace(start, end, mins, maxs, mask=FLOOR_MASK, triangles=False, brushes=False)
+            # Triangles: the engine's own solid, which already stops 1/32 short.
+            tt = world.drop_on_triangles((x, y, start[2] + FLOOR_BOX / 2), FLOOR_SEARCH, w, FLOOR_BOX / 2, FLOOR_MASK)
+            if r['start_solid'] or t == 0.0 or tt == 0.0:
                 node['feet'].append(z)
                 node['offsets'].append(lift + 0.1)
                 node['valid'].append(True)
                 continue
-            if r['fraction'] >= 1.0:
+            feet = []
+            if t < 1.0:
+                feet.append((start[2] - FLOOR_SEARCH * t, FLOOR_EPSILON))
+            if tt is not None:
+                feet.append((start[2] - FLOOR_SEARCH * tt, FLOOR_EPSILON - 0.03125))
+            if pt['fraction'] < 1.0:
+                feet.append((pt['end'][2], FLOOR_EPSILON - 0.03125))
+            if not feet:
                 node['feet'].append(None)
                 node['offsets'].append(r['end'][2] - z + lift + 0.1)
                 node['valid'].append(False)
                 continue
-            foot = start[2] - FLOOR_SEARCH * (t if t < 1.0 else r['fraction'])
+            foot = max(f + epsilon for f, epsilon in feet) - FLOOR_EPSILON
             node['feet'].append(foot)
             node['offsets'].append(foot - z + lift + FLOOR_EPSILON)
             node['valid'].append(True)

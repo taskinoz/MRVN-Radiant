@@ -28,8 +28,21 @@ def cross(a, b):
 
 
 def closest_on_triangle(p, a, b, c):
-    """Closest point to P on triangle ABC (Ericson, Real-Time Collision Detection 5.1.5)."""
+    """Closest point to P on triangle ABC (Ericson, Real-Time Collision Detection 5.1.5).
+    A degenerate triangle (a wall seen from above) is treated as its three edges."""
     ab, ac, ap = sub(b, a), sub(c, a), sub(p, a)
+    n = cross(ab, ac)
+    if dot(n, n) <= 1e-12:
+        best = None
+        for s, e in ((a, b), (b, c), (c, a)):
+            d = sub(e, s)
+            length = dot(d, d)
+            t = min(max(dot(sub(p, s), d) / length, 0.0), 1.0) if length > 1e-12 else 0.0
+            q = (s[0] + t * d[0], s[1] + t * d[1], s[2] + t * d[2])
+            gap = sub(p, q)
+            if best is None or dot(gap, gap) < best[0]:
+                best = (dot(gap, gap), q)
+        return best[1]
     d1, d2 = dot(ab, ap), dot(ac, ap)
     if d1 <= 0 and d2 <= 0:
         return a
@@ -252,6 +265,225 @@ def hull_sweep(p0, p1, bottom, top, radius, tri, plane, bevels=()):
             if t is not None and (best is None or t < best):
                 best = t
     return None if best is None else (best, False)
+
+
+SOLID_EPSILON = 1e-4    # engine.dll's plane tolerance in the triangle clip
+SOLID_DIST = 0.03125    # ... and how far short of a plane an entering trace stops
+
+
+class _Clip:
+    """Cyrus-Beck clip with fractions kept as numerator / denominator, as engine.dll does."""
+
+    def __init__(self, best):
+        self.enter = (0.0, -1.0)
+        self.leave = (best + 1.1920929e-07, 1.0)
+        self.start_out = False
+
+    def plane(self, inside, motion):
+        """INSIDE: expansion minus the start's distance (positive: behind the plane);
+        MOTION: the plane normal dotted with the sweep. False: no contact."""
+        if motion >= -SOLID_EPSILON:
+            if inside <= SOLID_EPSILON:
+                return False
+            if motion * self.leave[0] > inside * self.leave[1]:
+                self.leave = (inside, motion)
+        elif inside <= -SOLID_EPSILON:
+            self.start_out = True
+            num = inside + SOLID_DIST
+            if motion * self.enter[0] < num * self.enter[1]:
+                self.enter = (num, motion)
+        return True
+
+    def open(self):
+        return self.leave[1] * self.enter[0] > self.enter[1] * self.leave[0]
+
+
+def _xy_near(c, tri, r):
+    """Whether C's XY is within R of triangle TRI's XY outline (engine.dll's test before a
+    vertical sweep)."""
+    e0, e1, e2 = sub(tri[1], tri[0]), sub(tri[2], tri[1]), sub(tri[0], tri[2])
+    area = e2[0] * e1[1] - e1[0] * e2[1] + e0[1] * e1[0] - e0[0] * e1[1] + e0[0] * e2[1] - e0[1] * e2[0]
+    sign = 1.0 if area >= 0.0 else -1.0
+    r2 = r * r
+    inside = True
+    for i in range(3):
+        a, b = tri[i], tri[(i + 1) % 3]
+        rx, ry = c[0] - a[0], c[1] - a[1]
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        side = (ry * ex - rx * ey) * sign
+        if side <= 0.0:
+            continue
+        inside = False
+        along = rx * ex + ry * ey
+        if along > 0.0:
+            length2 = ex * ex + ey * ey
+            if along >= length2:
+                if (rx - ex) ** 2 + (ry - ey) ** 2 < r2:
+                    return True
+            elif side * side < length2 * r2:
+                return True
+        elif rx * rx + ry * ry < r2:
+            return True
+    return inside
+
+
+def _xy_interval(c, d, tri, r):
+    """engine.dll 0x2b5ec0 for a sweep that moves in XY: the times along C + t D when C's
+    XY is within R of triangle TRI's XY outline, entering at R + SOLID_DIST (along the
+    edge normal or from the vertex) and leaving at R. Returns (enter, leave, started_out),
+    enter None when the start is within R, or None if the disc never reaches it."""
+    def dist2(t):
+        p = (c[0] + d[0] * t, c[1] + d[1] * t, 0.0)
+        q = closest_on_triangle(p, *[(v[0], v[1], 0.0) for v in tri])
+        return (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2
+
+    def crossing(radius, first):
+        """First (or last) t where the XY distance equals RADIUS, solved per feature."""
+        r2 = radius * radius
+        dd = d[0] * d[0] + d[1] * d[1]
+        found = []
+        for i in range(3):
+            a, b = tri[i], tri[(i + 1) % 3]
+            ex, ey = b[0] - a[0], b[1] - a[1]
+            length = math.hypot(ex, ey)
+            # vertex circle
+            rx, ry = c[0] - a[0], c[1] - a[1]
+            bq = rx * d[0] + ry * d[1]
+            disc = bq * bq - dd * (rx * rx + ry * ry - r2)
+            if disc >= 0.0:
+                root = math.sqrt(disc)
+                for t in ((-bq - root) / dd, (-bq + root) / dd):
+                    found.append(t)
+            if length < 1e-9:
+                continue
+            nx, ny = ey / length, -ex / length      # either side; both lines are tried
+            for s in (1.0, -1.0):
+                h0 = s * (rx * nx + ry * ny)
+                v = s * (d[0] * nx + d[1] * ny)
+                if abs(v) < 1e-12:
+                    continue
+                t = (radius - h0) / v
+                px, py = rx + d[0] * t, ry + d[1] * t
+                along = (px * ex + py * ey) / (length * length)
+                if 0.0 <= along <= 1.0:
+                    found.append(t)
+        good = [t for t in found if abs(math.sqrt(dist2(t)) - radius) < 1e-3]
+        if not good:
+            return None
+        return min(good) if first else max(good)
+
+    start = math.sqrt(dist2(0.0))
+    leave = crossing(r, False)
+    if leave is None:
+        return None
+    if start <= r:
+        return None, leave, False
+    enter = crossing(r + SOLID_DIST, True)
+    if enter is None:
+        enter = crossing(r, True)
+    if enter is None:
+        return None
+    return enter, leave, True
+
+
+def solid_sweep(c, d, r, ez, tri, plane, bevels=(), best=1.0):
+    """TFO engine.dll's hull trace against one collision triangle (RVA 0x2b66e0), for the
+    sweep of a box centred on C (half width R, half height EZ) by D. See solid_drop; a
+    sweep that moves in XY replaces the XY test with _xy_interval. Returns (fraction,
+    started_inside, all_solid) or None."""
+    normal, dist = plane
+    clip = _Clip(best)
+    cap = ez - r
+    expand = r + abs(normal[2]) * cap
+    height = dot(normal, c) - dist
+    motion = dot(normal, d)
+    if motion < -SOLID_EPSILON:
+        ok = clip.plane(height + expand, -motion) and clip.plane(expand - height, motion)
+    elif motion > SOLID_EPSILON:
+        ok = clip.plane(expand - height, motion) and clip.plane(expand + height, -motion)
+    else:
+        ok = abs(height) - SOLID_EPSILON < expand
+    if not ok or not clip.open():
+        return None
+    if d[0] == 0.0 and d[1] == 0.0:
+        if not _xy_near(c, tri, r):
+            return None
+    else:
+        span = _xy_interval(c, d, tri, r)
+        if span is None:
+            return None
+        enter, leave, out = span
+        if leave * clip.leave[1] < clip.leave[0]:
+            clip.leave = (leave, 1.0)
+        if out:
+            clip.start_out = True
+            if enter > clip.enter[0] / clip.enter[1]:
+                clip.enter = (-enter, -1.0)
+        if not clip.open():
+            return None
+    for i in range(3):
+        a = tri[i]
+        m = cross(normal, sub(tri[(i + 1) % 3], a))
+        length = math.sqrt(dot(m, m)) + 1.17549435e-38
+        m = (m[0] / length, m[1] / length, m[2] / length)
+        if not clip.plane(math.hypot(m[0], m[1]) * r + abs(m[2]) * ez - dot(m, sub(c, a)), dot(m, d)):
+            return None
+    top = max(v[2] for v in tri) + ez
+    bottom = min(v[2] for v in tri) - ez
+    if not clip.plane(top - c[2], d[2]) or not clip.plane(c[2] - bottom, -d[2]) or not clip.open():
+        return None
+    for n, dd in bevels:
+        if not clip.plane(r + abs(n[2]) * cap - (dot(n, c) - dd), dot(n, d)):
+            return None
+    if not clip.open():
+        return None
+    if clip.start_out:
+        return clip.enter[0] / clip.enter[1], False, False
+    return 0.0, True, clip.leave[0] >= clip.leave[1]
+
+
+def solid_drop(c, drop, r, ez, tri, plane, bevels=(), best=1.0):
+    """TFO engine.dll's hull trace against one collision triangle (RVA 0x2b66e0, bevels
+    0x2b5080), for a vertical sweep from centre C down by DROP. The hull is the trace
+    box: half width R, half height EZ. The triangle is a convex solid: its face as a
+    two-sided slab expanded by R + |nz| (EZ - R), three edge planes (each through an edge,
+    perpendicular to the face) expanded as a cylinder, R |m_xy| + EZ |mz|, the slab of
+    its height +/- EZ, and the planes of its bevel triangles, expanded like the face.
+    Returns the fraction where the trace stops (SOLID_DIST short of the entering plane),
+    0.0 if it starts inside, or None."""
+    if not _xy_near(c, tri, r):
+        return None
+    normal, dist = plane
+    clip = _Clip(best)
+    cap = ez - r
+    expand = r + abs(normal[2]) * cap
+    height = dot(normal, c) - dist
+    motion = -normal[2] * drop
+    if motion < -SOLID_EPSILON:
+        ok = clip.plane(height + expand, -motion) and clip.plane(expand - height, motion)
+    elif motion > SOLID_EPSILON:
+        ok = clip.plane(expand - height, motion) and clip.plane(expand + height, -motion)
+    else:
+        ok = abs(height) - SOLID_EPSILON < expand
+    if not ok or not clip.open():
+        return None
+    for i in range(3):
+        a = tri[i]
+        m = cross(normal, sub(tri[(i + 1) % 3], a))
+        length = math.sqrt(dot(m, m)) + 1.17549435e-38
+        m = (m[0] / length, m[1] / length, m[2] / length)
+        if not clip.plane(math.hypot(m[0], m[1]) * r + abs(m[2]) * ez - dot(m, sub(c, a)), -m[2] * drop):
+            return None
+    top = max(v[2] for v in tri) + ez
+    bottom = min(v[2] for v in tri) - ez
+    if not clip.plane(top - c[2], -drop) or not clip.plane(c[2] - bottom, drop) or not clip.open():
+        return None
+    for n, d in bevels:
+        if not clip.plane(r + abs(n[2]) * cap - (dot(n, c) - d), -n[2] * drop):
+            return None
+    if not clip.open():
+        return None
+    return clip.enter[0] / clip.enter[1] if clip.start_out else 0.0
 
 
 def closest_to_axis(p, bottom, top, tri):

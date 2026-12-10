@@ -444,6 +444,16 @@ edges.
     patch fixture, which got closer (flags 6 to 1, flight bits 22 to 13). Not
     checked in game. Evidence: `.local/respawn/tf1-ain-gen/retail/` (results
     before each change in `pre-bevel/` and `bevel/`).
+  - **Against TFO's own rebuild of the retail maps, 10 December 2026 (offline):**
+    TFO's builder (`ai_ainRebuildOnMapStart 1`) gives every retail floor offset of
+    mp_boneyard and mp_airbase, so its rebuild is now the reference. With
+    engine.dll's triangle solid (face slab, cylinder edges, 1/32 pull-back) and the
+    prop rules (contents from the placement, stop scale/32), links shared: mp_boneyard
+    5164 of 5198 (99.3%, 35 ours only), mp_airbase 4180 of 4226 (98.9%, 12 ours
+    only); floor offsets differing 792 to 10 of 9285 and 380 to 2 of 8110; hull
+    flags differing 579 and 187. Not checked in game. Evidence:
+    `.local/respawn/tf1-ain-gen/retail/engine/` and `boneyard-engine.log`,
+    `airbase-engine.log`.
   - **Checked in game 7 December 2026, drops on our graph:** in TFO (Core 135,
     Sentry patch) the game's own `GetSpawnPointForStyle` picked the same node
     and yaw on our graph as on the graph TFO built, in all 20 lookups (titan

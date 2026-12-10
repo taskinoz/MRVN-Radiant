@@ -30,13 +30,14 @@ class CapsuleTests(unittest.TestCase):
     def test_hull_rests_on_a_slope_as_a_capsule(self):
         w = slope_world()
         t = w.sweep((0.0, -600.0, 200.0), (0.0, -600.0, -300.0), *HUMAN)
-        # A box would stand 16 * 0.75 = 12 above the slope; TFO's 16-radius capsule 16 * (1.25 - 1).
-        self.assertAlmostEqual(200.0 - 500.0 * t, 16.0 * 0.25 + tf1_capsule.GAP / 0.8, places=3)
+        # A box would stand 16 * 0.75 = 12 above the slope; TFO's 16-radius capsule 16 * (1.25 - 1),
+        # then 1/32 short along the face normal.
+        self.assertAlmostEqual(200.0 - 500.0 * t, 16.0 * 0.25 + tf1_capsule.SOLID_DIST / 0.8, places=3)
 
     def test_low_hull_is_a_sphere_at_its_feet(self):
         w = slope_world()
         t = w.sweep((0.0, -600.0, 200.0), (0.0, -600.0, -300.0), (-64.0, -64.0, 0.0), (64.0, 64.0, 97.0))
-        self.assertAlmostEqual(200.0 - 500.0 * t, 64.0 * 0.25 + tf1_capsule.GAP / 0.8, places=3)
+        self.assertAlmostEqual(200.0 - 500.0 * t, 64.0 * 0.25 + tf1_capsule.SOLID_DIST / 0.8, places=3)
 
     def test_triangles_collide_from_the_front_only(self):
         w = slope_world()
@@ -79,12 +80,29 @@ class CapsuleTests(unittest.TestCase):
         # A neighbour sloping up (a valley) does not stop it.
         self.assertTrue(face_accepts((-7.0, 50.0, 0.0), tri, normal, 16.0, [((s, 0.0, s), 0.0)]))
 
-    def test_vertex_contact_is_exact(self):
+    def test_a_peak_stops_the_hull_at_its_height(self):
         w = world([])
-        # A triangle whose highest point is a vertex at (0, 0, 50), falling away steeply.
+        # A triangle whose highest point is a vertex at (0, 0, 50), falling away steeply:
+        # the triangle solid's height slab stops the box 1/32 above it.
         w.add_triangle(facing(((0.0, 0.0, 50.0), (-200.0, 300.0, -400.0), (-200.0, -300.0, -400.0))), 1)
         t = w.sweep((0.0, 0.0, 200.0), (0.0, 0.0, 0.0), *HUMAN)
-        self.assertAlmostEqual(200.0 - 200.0 * t, 50.0, places=2)
+        self.assertAlmostEqual(200.0 - 200.0 * t, 50.0 + tf1_capsule.SOLID_DIST, places=4)
+
+    def test_the_edge_planes_hold_a_hull_as_a_cylinder(self):
+        # The same peak, as engine.dll's edge planes see it: a hull that hangs past the
+        # peak by its full width still lands on it (a sphere would slide off and sink).
+        w = world([])
+        w.add_triangle(facing(((0.0, 0.0, 50.0), (200.0, 300.0, -400.0), (200.0, -300.0, -400.0))), 1)
+        t = w.sweep((-15.0, 0.0, 200.0), (-15.0, 0.0, 0.0), *HUMAN)
+        self.assertAlmostEqual(200.0 - 200.0 * t, 50.0 + tf1_capsule.SOLID_DIST, places=4)
+
+    def test_a_wall_seen_from_above_is_its_edges(self):
+        # A vertical triangle projects to a line in XY; retail maps have them.
+        q = tf1_capsule.closest_on_triangle((5.0, 3.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (10.0, 0.0, 0.0))
+        self.assertEqual(q, (5.0, 0.0, 0.0))
+        w = world([])
+        w.add_triangle(facing(((0.0, 0.0, 0.0), (0.0, 0.0, 64.0), (64.0, 0.0, 0.0))), 1)
+        w.sweep((-40.0, -30.0, 32.0), (40.0, 30.0, 32.0), *HUMAN)
 
 
 def analysis(points, w):

@@ -213,6 +213,43 @@ remap writes a patch as its raw control net for drawing and collision; a 3x3
 patch is 8 triangles, so a mound's peak is its control point. The rules above
 describe what the engine does with whatever triangles the BSP holds.
 
+#### The engine's triangle solid (10 December 2026)
+
+The capsule above fits the patch fixture, but not retail terrain. TFO's
+`engine.dll` (sha256 39e2a1c8…62ad1) traces a hull against a triangle as a
+convex solid, and the builder now does the same (`tf1_capsule.solid_sweep` and
+`solid_drop`; `ENGINE_TRIANGLES` in `build_tf1_ain.py`). Functions by RVA:
+hull trace dispatch table 0x61e678 (per primitive type: brush, none, triangle;
+the type is the word's top 3 bits), triangle hull trace 0x2b7be0 → 0x2b66e0,
+bevel planes 0x2b5080, point inside the bevels 0x2b4de0, the swept disc in XY
+0x2b5ec0. The box becomes a centre (start + (mins + maxs) / 2), a half width r
+and a half height ez (server_local 0x33c820 fills them in the ray).
+
+- **The face** is a slab, two-sided, pushed out by r + |n_z| (ez - r).
+  The normal is (v2 - v1) x (v1 - v0).
+- **Each edge** gives a plane along the normal x edge direction m, pushed out by
+  r |m_xy| + ez |m_z|: the hull is a vertical cylinder against an edge.
+- **The z extent** of the triangle, pushed out by ez.
+- **The bevels** listed in the BSP, pushed out as the face.
+- **A sweep that moves in XY** also clips the disc of radius r against the
+  triangle's outline in XY; a vertical sweep only needs the centre within r of it.
+- Clipping is Cyrus-Beck with epsilon 1e-4. The entry is pulled back 1/32 along
+  the plane that stopped it (in XY: the edge normal, or radially from a vertex).
+  A start inside sets start-solid, and the fraction is 0 only if the hull never
+  leaves the solid.
+
+On retail mp_boneyard the floor offsets on triangles then match TFO's rebuild
+in 6455 of 6456 cases. The capsule rules stay for the scripted flight traces,
+which were measured against them.
+
+Static props are traced through VPhysics, in the prop's own space: a hit stops
+1/32 short there, which is scale / 32 in the world (the cement slabs at scale 2.2
+rest 0.04 higher). A placement's last two words (sprp v12) set its contents:
+when the second is set (retail: always 0x200400B) the first replaces
+CONTENTS_SOLID. Only contents that meet the trace mask block: 0x400000 and
+0x480000 props, and those with contents 0, never hold a node up, 0x680000 only titans, 0x4A0000, 0x4B0000 and
+0x6A0000 every hull. On mp_boneyard 2,360 of its 9,187 props are ignored that way.
+
 ### Flight bits
 
 `tf1_flight.py` ports the analyses TFO's scripts run on every new graph
@@ -276,7 +313,7 @@ Generated graphs against the graphs TFO's builder wrote for the same BSPs
 | `mp_ares_nav_64d4ee22` (pillar) | 14 / 14 | 0 | 0 |
 | `mp_ares_nav_b19c8107` | 14 / 14 | 0 | 0 |
 | `mp_mrvn_ain_door` (doorway, 70 nodes) | 216 / 216 | 0 | 0 |
-| `mp_mrvn_ain_props` (8 retail props, 70 nodes) | 213 / 213 | 2 | 1 (0.06 units) |
+| `mp_mrvn_ain_props` (8 retail props, 70 nodes) | 213 / 213 | 2 | 0 (1 before the prop stop distance, 0.06 units) |
 | `mp_mrvn_ain_patch` (patches, sky shell, 165 nodes) | 581 / 581 | 1 | 0 |
 | `mp_mrvn_ain_ramp` (brush ramps and stairs, 441 nodes) | 1714 / 1713 | 36 | 0 |
 | `mp_mrvn_ain_e1m1` (a Quake level, 1720 nodes) | 5138 / 5221 (5137 shared) | 43 | 6 of 8600 |
@@ -374,6 +411,21 @@ from retail, the engine gives retail's value. Between entity nodes, retail has n
 links; those all touch the nodes Respawn added. The engine-only links are probably
 removed because of those added nodes (untested). The engine's rebuild of a retail map
 is now the reference for floor heights and links.
+
+Ours against TFO's rebuild, after the engine's triangle solid and the prop rules
+(Triangle collision, above; `compare_retail.py MAP --engine`, 10 December 2026):
+
+| | mp_airbase | mp_boneyard |
+| --- | --- | --- |
+| Links ours / engine | 4192 / 4226 | 5199 / 5198 |
+| Shared | 4180 (98.9%) | 5164 (99.3%) |
+| Ours only / engine only | 12 / 46 | 35 / 34 |
+| Hull flags differing on shared links | 187 of 20,900 | 579 of 25,820 |
+| Floor offsets differing | 2 of 8110 (380 before) | 10 of 9285 (792 before) |
+| Time, 16 processes | 8 min | 16 min |
+
+The remaining floor offsets are mostly on props. Zones still differ everywhere:
+the engine writes universal zones.
 
 Builder fixes that came out of it: brush entities' collision cells (map-sized
 trigger volumes on retail maps) were loaded as world, so every node started

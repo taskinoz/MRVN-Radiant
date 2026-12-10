@@ -465,12 +465,14 @@ edges.
     `trigger_indoor_area` brush, exact on 4 retail maps). Also the engine's brush
     reach for flat boxes and snapped prop planes. Built from the BSP alone:
     mp_airbase equals retail in all 1746 node positions, floor offsets, node flags,
-    per-node ids, hints and CRC, and shares 4628 of 4659 links (99.3%; 16 ours
-    only, all 62 traverse links); mp_boneyard has 27 node positions and 34 flags
+    per-node ids, hints and CRC, and shares 4628 of 4659 links (99.3%; 8 ours
+    only after the solid climb below, all 62 traverse links); mp_boneyard has 27 node positions and 34 flags
     differing (unmatched traverse offsets; flag 0x4000000) and shares 5554 of
-    5609 links (99.0%; 45 ours only, 61 of 61 traverse links). Open: flag 0x4000000; titans on
-    nodes in titan clip (6 airbase nodes TFO leaves without titan links);
-    small-hull stair links TFO refuses. Evidence: `.local/respawn/tf1-ain-gen/traverse/`.
+    5609 links (99.0%; 45 ours only, 61 of 61 traverse links). Closed 11 December
+    2026: titans in titan clip under a ceiling (`CheckStep` keeps a first climb that
+    starts solid after a start-solid move; 32 mp_airbase links, all to retail's value,
+    none on mp_boneyard or the fixtures). Open: flag 0x4000000; small-hull stair
+    links TFO refuses (our hull rests on prop tread edges). Evidence: `.local/respawn/tf1-ain-gen/traverse/`.
   - **Checked in game 7 December 2026, drops on our graph:** in TFO (Core 135,
     Sentry patch) the game's own `GetSpawnPointForStyle` picked the same node
     and yaw on our graph as on the graph TFO built, in all 20 lookups (titan

@@ -138,6 +138,19 @@ class SweepTests(unittest.TestCase):
         self.assertAlmostEqual(points[0]['offsets'][4], -8 + FLOOR_EPSILON)
         self.assertTrue(w.sweep((0, 0, 9), (0, 0, -100), (-60, -60, 0), (60, 60, 16), mask=hull_mask(*HULLS[4][:2])) == 0.0)
 
+    def test_titan_in_titan_clip_cannot_climb_into_a_ceiling(self):
+        # Retail mp_airbase nodes 25 and 27: the titan stands in an 8-unit titan clip slab.
+        # Its move starts solid, so it climbs a full step; where that meets the ceiling the
+        # engine keeps the solid trace instead of halving the climb, and the walk fails.
+        slab, ceiling = ((-400, -400, 0), (400, 400, 8)), ((-400, -400, 300), (400, 400, 320))
+        titan = HULLS[4]
+        start, end = (-100.0, 0.0, FLOOR_EPSILON), (100.0, 0.0, FLOOR_EPSILON)
+        open_room = world([FLOOR, slab], contents=[1, 0x300000])
+        self.assertTrue(ground_move(open_room, start, end, titan, hull_mask(*titan[:2])))
+        low = world([FLOOR, slab, ceiling], contents=[1, 0x300000, 1])
+        self.assertFalse(ground_move(low, start, end, titan, hull_mask(*titan[:2])))
+        self.assertTrue(ground_move(low, start, end, HULLS[0], hull_mask(*HULLS[0][:2])))
+
     def test_brush_entities_do_not_collide(self):
         # Geo sets listed only by a brush entity's model cell (retail: map-sized trigger
         # volumes) are not world collision; the grid's and model 0's cells are.

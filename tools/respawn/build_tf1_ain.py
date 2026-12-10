@@ -773,6 +773,11 @@ def _step_up(world, t, pos, goal, direction, size, hull, mask, steep):
     retry = False
     for _ in range(3):
         f = world.trace(pos, end, mins, maxs, mask)
+        if f['start_solid'] and f['fraction'] < 1.0 and t['start_solid'] and not retry:
+            # 0x625c08: after a start-solid move, a first climb that starts solid too and hits
+            # is kept as it is (0x625c27), so the step ends where it began (titans in titan
+            # clip under a ceiling: mp_airbase nodes 25 and 27, 32 links)
+            return True, f['end'], True
         if not f['start_solid'] and (f['fraction'] > 0.01 or math.dist(f['end'], pos) ** 2 >= 1.0):
             if steep:
                 if not retry:

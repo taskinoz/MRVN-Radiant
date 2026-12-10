@@ -474,11 +474,21 @@ mp_airbase graph checked in game below (built before the node drop and the
 indoor flag) equals TFO's rebuild in CRC, revision, hints, per-node ids and
 node flags; the builder now also writes the indoor flag, which TFO's leaves 0.
 
-Still open against the rebuild: a titan whose node lies in titan clip (an 8-unit
-slab on the floor at mp_airbase nodes 25 and 27): placement ignores titan clip and
-the move mask does not, so TFO gives these 6 nodes no titan links while our
-climb leaves the slab; and small-hull links across stairs that TFO refuses
-(mp_airbase 21-33, 21-896), cause unknown.
+Titans in titan clip (closed 11 December 2026): at mp_airbase nodes 25 and 27 the
+titan stands in an 8-unit titan clip slab, so its first move starts solid and the
+climb in `CheckStep` (0x6251e0) lifts it a full step (80). There the forward trace
+starts solid again, in the ceiling 864 up. When the move it climbs from started
+solid, the engine keeps that first climb's trace as it is (0x625c08 to 0x625c27)
+instead of halving the climb: the step ends where it began and the link fails.
+Node 29 in the same slab has no ceiling over it and keeps its links. The rule
+changed 32 mp_airbase links, every one to retail's value, and no mp_boneyard link
+or fixture link; retail marks the titan zone of 25 and 27 as "doesn't fit" (2).
+
+Still open against the rebuild: small-hull links across stairs that TFO refuses
+while keeping the titan's (mp_airbase 19-22 to 896-902, 122 and 126 to 879 and
+880). On 879-880 our human hull, going down a short flight of prop stairs, rests on
+a tread edge 14 units above the floor the narrower stand box finds; the ground
+check (0x625f00) or the stair props' collision is the likely difference.
 
 #### Retail graphs from the BSP alone
 
@@ -507,7 +517,8 @@ type's offsets and move value from the retail graphs in the user's own TFO
 builder writes TFO's graph: entity nodes only.
 
 Built from each BSP with the profile and compared with retail
-(`compare_retail_full.py`, 10 December 2026):
+(`compare_retail_full.py`, 10 December 2026; mp_airbase rebuilt 11 December with the
+solid climb above, which changes no mp_boneyard link):
 
 | | mp_airbase | mp_boneyard |
 | --- | --- | --- |
@@ -516,12 +527,12 @@ Built from each BSP with the profile and compared with retail
 | Floor offsets differing | 0 of 8730 | 17 of 9895 |
 | Node flags differing | 0 | 34 |
 | Per-node ids, hints, entity CRC | equal | equal |
-| Links ours / retail | 4644 / 4659 | 5599 / 5609 |
+| Links ours / retail | 4636 / 4659 | 5599 / 5609 |
 | Shared | 4628 (99.3%) | 5554 (99.0%) |
-| Ours only / retail only | 16 / 31 | 45 / 55 |
+| Ours only / retail only | 8 / 31 | 45 / 55 |
 | Traverse links matched | 62 of 62 | 61 of 61 |
-| Hull flags differing on shared links | 205 of 23140 | 572 of 27770 |
-| Time, 16 processes | 14 min | 19 min |
+| Hull flags differing on shared links | 181 of 23140 | 572 of 27770 |
+| Time, 16 processes | 10 min | 19 min |
 
 mp_boneyard's node differences are the traverse nodes that do not fit the profile
 and node 1568; its flag differences are the 0x4000000 nodes.

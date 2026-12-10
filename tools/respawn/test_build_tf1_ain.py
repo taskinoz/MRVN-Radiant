@@ -3,8 +3,10 @@ import math
 import struct
 import unittest
 
+from build_tf1_ain import traverse_nodes as find_traverse_nodes  # noqa: E402
 from build_tf1_ain import (FLOOR_EPSILON, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
-                           find_nodes, generate, ground_move, hull_mask, neighbours, place, read_graph, serialize)
+                           brush_volumes, inside_volumes, find_nodes, find_traverses, generate, ground_move, hull_mask, neighbours, place, reach, read_graph,
+                           serialize)
 
 
 def world(boxes, contents=1, cells=None):
@@ -108,12 +110,24 @@ class SweepTests(unittest.TestCase):
 
     def test_floor_slice_lands_under_a_ceiling_but_not_beside_a_wall(self):
         # InitGroundNodePosition drops a 16-unit slice of each hull from 1 above the node.
-        w = world([FLOOR, ((-100, -100, 40), (100, 100, 64)), ((300, -100, 0), (400, 100, 200))])
+        # (The ceiling is thin: the human hull's drop leaves it before reaching the floor.)
+        w = world([FLOOR, ((-100, -100, 76), (100, 100, 90)), ((300, -100, 0), (400, 100, 200))])
         points = nodes([(0, 0, 8), (290, 0, 8)])
         place(points, w, [])
         self.assertAlmostEqual(points[0]['offsets'][0], -8 + FLOOR_EPSILON)   # head in the ceiling
         self.assertAlmostEqual(points[1]['offsets'][0], 0.1)                  # side in the wall
         self.assertAlmostEqual(points[1]['offsets'][1], 20.1)                 # centred hull: plus its lift
+
+    def test_wide_slice_reaches_no_higher_than_its_top(self):
+        # A titan's slice is 120 wide and 16 tall. As a sphere it reached 120 up and
+        # started in sloped brushes above retail nodes; engine.dll pushes a plane out by
+        # r + |n_z| (ez - r) from the centre, which stops at the box's top and bottom.
+        slice_mins, slice_maxs = (-60, -60, 0), (60, 60, 16)
+        self.assertAlmostEqual(reach((0, 0, -1), slice_mins, slice_maxs), -16)
+        self.assertAlmostEqual(reach((0, 0, 1), slice_mins, slice_maxs), 0)
+        self.assertAlmostEqual(reach((0.6, 0, -0.8), slice_mins, slice_maxs), -0.8 * 8 - 60 + 0.8 * 52)
+        # A tall hull is still a capsule: on a 0.8 slope it reaches r / 0.8 - r further down.
+        self.assertAlmostEqual(reach((0.6, 0, 0.8), (-16, -16, 0), (16, 16, 72)), 0.8 * 36 - 16 - 0.8 * 20)
 
     def test_floor_slice_ignores_titan_clip(self):
         # Placement traces with 0x2400B for every hull: a titan inside titan clip
@@ -193,6 +207,72 @@ class GraphTests(unittest.TestCase):
         self.assertEqual([n['origin'][0] for n in find_nodes(ents)], [0, 1, 2, 3, 4, 5])
         with self.assertRaises(ValueError):
             find_nodes(ents + [{'classname': 'info_node_air', 'origin': '0 0 0'}])
+
+    def test_nodeid_spectre_flag_and_traverses_are_written_as_tfo_does(self):
+        # TFO's rebuild of retail mp_boneyard: per-node table = nodeid, spawnflag
+        # 0x100000 -> node flag 0x2000000, one record per traverse entity.
+        ents = [{'classname': 'info_node', 'origin': '0 0 1', 'nodeid': '1'},
+                {'classname': 'info_node', 'origin': '64 0 1', 'nodeid': '1', 'spawnflags': '1048576'},
+                {'classname': 'traverse', 'origin': '-94 -532 168', 'angles': '0 19.5 0', 'traversetype': '2'}]
+        points = find_nodes(ents)
+        graph = generate(points, world([FLOOR]))
+        graph['hints'] = find_traverses(ents)
+        g = read_graph(serialize(1, 2, graph))
+        self.assertEqual(list(g['per_node']), [1, 1])
+        self.assertEqual([n[10] for n in g['nodes']], [0, 0x2000000])
+        self.assertEqual(g['hints'], [(-94.0, -532.0, 168.0, 19.5, 2)])
+
+    def test_traverse_profile_adds_a_node_pair_on_the_floor(self):
+        # Retail graphs: start and end node per traverse, in the entity's frame, dropped
+        # to the floor, and one human link with the type's move value (32 for types 0-7).
+        w = world([((-64, -64, -32), (32, 64, 64)), ((32, -64, -32), (256, 64, 0))])
+        profile = {'types': {'2': {'start': [4, 0], 'end': [100, 0], 'start_yaw': 0, 'end_yaw': 0, 'move': 32}}}
+        warnings = []
+        added, pairs = find_traverse_nodes(find_traverses(
+            [{'classname': 'traverse', 'origin': '0 0 64', 'angles': '0 0 0', 'traversetype': '2'},
+             {'classname': 'traverse', 'origin': '0 0 64', 'angles': '0 0 0', 'traversetype': '99'}]),
+            profile, w, 2, warnings)
+        # 1/32 above the floor, as retail's (0.03 above).
+        self.assertEqual([n['origin'] for n in added], [(4, 0, 64.03125), (100, 0, 0.03125)])
+        self.assertEqual([(n['nodeid'], n['flags']) for n in added], [(2, 0x800000), (3, 0x1000000)])
+        self.assertEqual(pairs, [(0, 1, [32, 0, 0, 0, 0])])
+        self.assertEqual(len(warnings), 1)
+        graph = generate(nodes([(-32, 0, 65), (200, 0, 1)]) + added, w, extra_links=[(2, 3, [32, 0, 0, 0, 0])])
+        self.assertIn((2, 3, [32, 0, 0, 0, 0]), graph['links'])
+
+    def test_indoor_area_brushes_contain_nodes(self):
+        # Retail node flag 0x80000: inside a trigger_indoor_area brush (17 retail maps).
+        # Cells: the 1x1 grid's, model 0's, then brush model 1's.
+        records = {85: [(1.0, 0, 0, 1, 1, 0, 0)], 86: [(0, 1), (0, 1), (1, 1)], 87: [(0, 1, 0), (0, 1, 1 << 8)], 89: [],
+                   92: [(0, 0, 0, 0, 0, 0, 512, 512, 8, 0), (0, 0, 64, 0, 0, 0, 100, 100, 64, 0)], 93: [], 1: []}
+        ents = [{'classname': 'trigger_indoor_area', 'model': '*1', 'origin': '50 0 0'},
+                {'classname': 'trigger_multiple', 'model': '*0'}]
+        volumes = brush_volumes(records, ents, 'trigger_indoor_area')
+        self.assertEqual(len(volumes), 1)
+        self.assertTrue(inside_volumes((140, 0, 1), volumes))     # moved by the entity's origin
+        self.assertFalse(inside_volumes((-60, 0, 1), volumes))
+        self.assertFalse(inside_volumes((0, 0, 140), volumes))
+
+    def test_node_high_above_the_floor_drops_to_half_a_step_above_it(self):
+        # InitGroundNodePosition: more than 64 above the floor, the node moves to 9 above
+        # the human hull's landing (retail and TFO-built graphs; human offset then -8.9).
+        w = world([FLOOR])
+        high, low = nodes([(0, 0, 100), (200, 0, 60)])
+        place([high, low], w, [])
+        self.assertAlmostEqual(high['origin'][2], 0.03125 + 9.0, places=4)
+        self.assertAlmostEqual(high['offsets'][0], -8.9, places=3)
+        self.assertEqual(low['origin'][2], 60)
+
+    def test_node_drop_leaves_the_brush_it_starts_in_before_landing(self):
+        # Retail mp_airbase: a node in a titan clip brush with a plate inside it lands on
+        # the floor below both; a trace that starts only in the plate's neighbour stops.
+        w = world([FLOOR, ((-128, -128, 272), (128, 128, 288)), ((-100, -100, 282), (100, 100, 286))],
+                  [1, 0x230000, 0x10000008])
+        node = nodes([(0, 0, 286)])[0]
+        place([node], w, [])
+        self.assertAlmostEqual(node['origin'][2], 0.03125 + 9.0, places=4)
+        t = w.trace((0, 0, 286.1), (0, 0, -100), (-16, -16, 0), (16, 16, 72), mask=0x2400B)
+        self.assertAlmostEqual(t['end'][2], 286.03125, places=3)
 
     def test_node_without_floor_warns(self):
         graph = generate(nodes([(0, 0, 8), (5000, 0, 8)]), world([FLOOR]))

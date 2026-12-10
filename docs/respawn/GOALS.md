@@ -405,7 +405,8 @@ edges.
     delay, then wandered off and died (`r1-grunt`).
   - Open items moved to TF1-28.
 - [ ] **TF1-28 AI graph breadth** `[missing]`: not generated: air and climb
-  nodes, traverse nodes, cover bits, one-way zone reachability, spectre nodes.
+  nodes, cover bits, one-way zone reachability, retail's node flag 0x4000000.
+  Traverse node pairs need a profile measured from the user's retail graphs.
   Remaining differences from TFO's builder, after
   the move test was decoded (7 December 2026, RESPAWN_TF1_NAVIGATION.md "Move
   test"): links all match on the door, props and patch fixtures (6 hull flags
@@ -454,6 +455,22 @@ edges.
     flags differing 579 and 187. Not checked in game. Evidence:
     `.local/respawn/tf1-ain-gen/retail/engine/` and `boneyard-engine.log`,
     `airbase-engine.log`.
+  - **Retail graphs from the BSP alone, 10 December 2026 (offline):** what TFO's
+    builder writes and we did not: traverse hints, `nodeid` as the per-node
+    table, the spectre flag; and the node drop (`ai_max_node_drop`: a node more
+    than 64 above its floor moves to 9 above it). What Respawn's tools added:
+    a start/end node pair and link per `traverse` entity
+    (`tf1_traverse_profile.py`, `--traverse-profile`; the profile is measured from
+    the user's own retail graphs and stays local) and the indoor flag (inside a
+    `trigger_indoor_area` brush, exact on 4 retail maps). Also the engine's brush
+    reach for flat boxes and snapped prop planes. Built from the BSP alone:
+    mp_airbase equals retail in all 1746 node positions, floor offsets, node flags,
+    per-node ids, hints and CRC, and shares 4628 of 4659 links (99.3%; 16 ours
+    only, all 62 traverse links); mp_boneyard has 27 node positions and 34 flags
+    differing (unmatched traverse offsets; flag 0x4000000) and shares 5554 of
+    5609 links (99.0%; 45 ours only, 61 of 61 traverse links). Open: flag 0x4000000; titans on
+    nodes in titan clip (6 airbase nodes TFO leaves without titan links);
+    small-hull stair links TFO refuses. Evidence: `.local/respawn/tf1-ain-gen/traverse/`.
   - **Checked in game 7 December 2026, drops on our graph:** in TFO (Core 135,
     Sentry patch) the game's own `GetSpawnPointForStyle` picked the same node
     and yaw on our graph as on the graph TFO built, in all 20 lookups (titan
@@ -500,6 +517,15 @@ edges.
     evidence `.local/respawn/tf1-ain-gen/e1m1/run-*` (reports 1724b76b... grunt-a,
     35e9a972... atlas-c, 72763f67... and 673bc3cc... grunt-b), remap
     d5ada7cf8642d78f5dcc8a645cbae6458a264e05ec9964f2ded100ad8b7f9749.
+  - **In game 10 December 2026, a retail map on our graph (TFO Core 135, Sentry
+    patch, retail mp_airbase with our graph of its 1622 entity nodes, built
+    before the node drop and the indoor flag; equal to TFO's own rebuild in CRC,
+    hints, per-node ids and node flags):** an atlas walked an 1800-unit route
+    and back, ending 22 from the goal and 1 from the start (`atlas-2`). A grunt
+    walked 1454 units up a stairwell (442 up) to the goal in both runs and came
+    back to the start, but between the legs wandered about 650 units off instead
+    of holding the goal, so both runs fail the hold check (`grunt`, `grunt-2`).
+    Open. Evidence `.local/respawn/tf1-ain-gen/retail/ingame/run-mp_airbase-*`.
 
 ---
 

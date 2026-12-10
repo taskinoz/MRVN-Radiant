@@ -129,6 +129,16 @@ class FlightTests(unittest.TestCase):
         # Any hull's link leaves the start node; after that only human links.
         self.assertEqual(a.neighbour_nodes(0), [0, 1, 2, 4])
 
+    def test_dropship_rules_skip_spectre_nodes(self):
+        # mp/_goblin_dropship.nut: no zipline target on an IsSpectreNode node (flag 0x2000000).
+        floor = world([((-512, -512, -32), (512, 512, 0))])
+        nodes = [{'origin': (0.0, 0.0, 0.0), 'offsets': [0.0] * 5},
+                 {'origin': (64.0, 0.0, 0.0), 'offsets': [0.0] * 5, 'flags': 0x2000000}]
+        a = Analysis(nodes, [(0, 1, [1] * 5)], floor, [], None)
+        self.assertEqual(list(a.deploy_nodes((0.0, 0.0, 300.0), (90.0, 0.0, 0.0))), [0])
+        a.nodes[0]['flags'] = 0x2000000
+        self.assertIsNone(a.deploy_nodes((0.0, 0.0, 300.0), (90.0, 0.0, 0.0)))
+
 
 class ProfileTests(unittest.TestCase):
     EVENTS = [

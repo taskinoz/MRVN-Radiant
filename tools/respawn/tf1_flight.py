@@ -14,8 +14,9 @@ rest (hull sizes, masks, distances) are the scripts' constants. Native node quer
 were matched against the engine: GetNeighborNodes walks links breadth first (any
 hull from the start node, the asked hull after), GetNearestNodeToPos is the node
 nearest in the horizontal plane. With these the bits matched TFO's own graphs bit for
-bit on two test maps (one with static props). Spectre nodes, which the dropship rules
-skip, are not generated, so that test is left out.
+bit on two test maps (one with static props). Spectre nodes (node flag 0x2000000) are
+skipped as the dropship scripts skip IsSpectreNode (not yet compared on a map that has
+them).
 """
 import math
 
@@ -30,6 +31,7 @@ SAFE_TITANFALL_DISTANCE, SAFE_TITANFALL_DISTANCE_CTF = 125.0, 270.0
 WORLD_LIMIT = 16000.0
 # Masks the scripts name (contents bits that only entities carry do not matter here).
 NPCWORLDSTATIC = 0x2000B
+SPECTRE_NODE = 0x2000000
 EDGE_MASK = 0x220400B | 0x201400B | 0x200400B | 0x202400B   # titan, player, solid and NPC solid
 SOLDIER = ((-16.0, -16.0, 0.0), (16.0, 16.0, 72.0))
 # Without a captured profile: the titan and drop pod analyses from the scripts'
@@ -220,9 +222,15 @@ class Analysis:
         if result['fraction'] >= 1.0:
             return None
         node = self.nearest_node(result['end'])
-        if node == -1:
+        if node == -1 or self.spectre(node):
             return None
-        return {n: {'origin': self.pos[n][HULL_HUMAN], 'node': n} for n in self.neighbour_nodes(node) + [node]}
+        return {n: {'origin': self.pos[n][HULL_HUMAN], 'node': n}
+                for n in self.neighbour_nodes(node) + [node] if not self.spectre(n)}
+
+    def spectre(self, node):
+        # mp/_goblin_dropship.nut skips IsSpectreNode nodes: spawnflag 0x100000 in the
+        # map, node flag 0x2000000 in the graph (build_tf1_ain.NODE_SPECTRE).
+        return bool(self.nodes[node].get('flags', 0) & SPECTRE_NODE)
 
     def hook_origin(self, origin, node_origin, attach_origin):
         drop = sub(node_origin, origin)

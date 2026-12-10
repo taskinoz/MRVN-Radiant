@@ -46,6 +46,8 @@ FLOOR_SEARCH = 384.0  # InitGroundNodePosition's per-hull drop (server_local 0xd
 FLOOR_BOX = 16.0      # ... with a box this tall, its bottom FLOOR_LIFT above the node (0xda1574)
 FLOOR_LIFT = 1.0
 FLOOR_MASK = 0x2400B  # ... for every hull: no titan clip (0x200000), so titans land on the floor under it
+NODE_DROP = 2048.0    # first, the human hull drops this far from the node (ai_max_node_drop's default)
+NODE_DROP_HEIGHT = 64.0  # ... and a node more than this above its floor moves to half a step above it (0xda161c)
 NEIGHBOUR_DOT = 0.92388  # cos 22.5 degrees
 CLUSTER_RADIUS = 384.0
 CLUSTER_MAX = 12
@@ -66,12 +68,17 @@ BLOCKING = 0x1 | 0x2 | 0x8 | 0x4000 | 0x10000 | 0x20000 | 0x200000
 PROP_CONTENTS = 0x1
 SKY_FLAGS = 0x2 | 0x4          # TEXTURE_DATA flags SURF_SKY2D, SURF_SKY
 DIST_EPSILON = 0.03125
+SNAP_NORMAL = 1e-5      # prop plane normal components smaller than this are rounding: zero
 GRAZE = 1e-5          # a box that only grazes an edge (enter == leave) counts as a hit (float32 engine)
 TRIANGLE_VISIBILITY = True  # visibility rays meet patches (one-sided)
 ENGINE_TRIANGLES = True     # hulls meet triangles as engine.dll's triangle solid (False: the older capsule model)
 PRIMITIVE_BRUSH, PRIMITIVE_TRIANGLES = 0x00, 0x40
 ZONE_SOLO, ZONE_INVALID, FIRST_ZONE = 1, 2, 4
 NODE_GROUND = 2
+NODE_SPECTRE, SF_NODE_SPECTRE = 0x2000000, 0x100000   # node flag, and the spawnflag it comes from
+NODE_TRAVERSE_START, NODE_TRAVERSE_END = 0x800000, 0x1000000   # retail traverse node pairs
+TRAVERSE_DROP = 32.0   # traverse nodes drop a flat human-wide box from this far above the entity
+NODE_INDOOR = 0x80000  # retail: the node lies inside a trigger_indoor_area brush (TFO's builder leaves it 0)
 NODE_TAIL = '<Bi5h5Bhh8B'  # after origin, yaw and 5 hull floor offsets (9 floats)
 
 
@@ -81,17 +88,18 @@ def box_reach(n, mins, maxs):
 
 
 def reach(n, mins, maxs):
-    """The same for TFO's AI hulls, which meet world brushes as vertical capsules of
-    the box's half-width (tf1_capsule). Against an axial plane that is the box, but
-    on a slope a box would rest on its corner while the engine's hull rests
-    w * (sec(angle) - 1) above the floor under its centre (ramp fixture, December
-    2026). A flat box (CheckStandPosition's) becomes a sphere resting at its bottom."""
+    """The same for TFO's AI hulls. engine.dll pushes a plane out by r + |n_z| (ez - r)
+    from the box centre (half width r, half height ez; the face of its triangle solid,
+    tf1_capsule.solid_sweep). Against an axial plane that is the box. For a hull taller
+    than wide it is a vertical capsule: on a slope the hull rests w * (sec(angle) - 1)
+    above the floor under its centre where a box would rest on its corner (ramp fixture,
+    December 2026). A box lower than it is wide (the placement slice) is not a sphere:
+    it reaches no higher than its top (retail floor offsets under low brushes)."""
     if not any(mins) and not any(maxs):
         return 0.0
     radius = max(maxs[0], maxs[1], -mins[0], -mins[1])
-    bottom = mins[2] + radius
-    top = max(bottom, maxs[2] - radius)
-    return min(n[2] * bottom, n[2] * top) - radius
+    centre, half = (mins[2] + maxs[2]) / 2, (maxs[2] - mins[2]) / 2
+    return n[2] * centre - radius - abs(n[2]) * (half - radius)
 
 
 class Collision:
@@ -311,18 +319,20 @@ class Collision:
         return best
 
     def trace(self, p0, p1, mins=(0.0, 0.0, 0.0), maxs=(0.0, 0.0, 0.0), mask=MOVE_MASK, triangles=True,
-              brushes=True, props=True):
+              brushes=True, props=True, leave_solid=False):
         """A Source-style trace: fraction, end, start_solid, all_solid and hit_sky.
 
         As in the engine's clip, a box that starts in a piece and leaves it only
         sets start_solid; one that never leaves it sets all_solid and fraction 0.
         Hits stop DIST_EPSILON short along the plane (a prop: its scale / 32).
-        BRUSHES and PROPS leave out the world's brushes or the props.
+        BRUSHES and PROPS leave out the world's brushes or the props. LEAVE_SOLID: a box
+        whose start point lies inside world brushes meets nothing until it has left them
+        (the node drop: 4 retail nodes inside titan clip fall through grates within it).
         """
         lo = [min(p0[k], p1[k]) + mins[k] - 1.0 for k in range(3)]
         hi = [max(p0[k], p1[k]) + maxs[k] + 1.0 for k in range(3)]
         result = {'fraction': 1.0, 'start_solid': False, 'all_solid': False, 'hit_sky': False}
-        seen = set()
+        seen, hits, left = set(), [], 0.0
         for cell in self._cells(lo, hi):
             for index in self.grid.get(cell, ()):
                 if index in seen or not self.contents[index] & mask:
@@ -358,13 +368,17 @@ class Collision:
                         if not end_out:
                             result.update(all_solid=True, fraction=0.0, hit_sky=False)
                             return self._finish(result, p0, p1)
+                        if leave_solid and index < self.world_brushes and all(
+                                sum(n[k] * p0[k] for k in range(3)) <= d for n, d in planes):
+                            left = max(left, leave)
                         continue
-                    if enter < leave + GRAZE and enter > -1.0 and enter < result['fraction']:
-                        result['fraction'] = max(enter, 0.0)
-                        result['hit_sky'] = lead is not None and self.sky[index][lead]
+                    if enter < leave + GRAZE and enter > -1.0 and enter < 1.0:
+                        hits.append((max(enter, 0.0), lead is not None and self.sky[index][lead]))
         for fraction, inside, sky in (self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi) if triangles else ()):
             result['start_solid'] |= inside
-            if fraction < result['fraction']:
+            hits.append((fraction, sky))
+        for fraction, sky in hits:
+            if left <= fraction < result['fraction']:
                 result['fraction'], result['hit_sky'] = fraction, sky
         return self._finish(result, p0, p1)
 
@@ -543,6 +557,15 @@ def add_props(world, props, collision, warnings):
             turned = []
             for n, d in planes:
                 wn = tuple(sum(m[r][k] * n[k] for k in range(3)) for r in range(3))
+                if any(0.0 < abs(c) < SNAP_NORMAL for c in wn):
+                    # Rounding leaves a vertical face tilted by 1e-8; a hull sliding up
+                    # beside it would then enter it at once (retail mp_airbase's stair
+                    # treads, which TFO's builder climbs).
+                    wn = tuple(0.0 if abs(c) < SNAP_NORMAL else c for c in wn)
+                    length = math.sqrt(sum(c * c for c in wn))
+                    wn = tuple(c / length for c in wn)
+                    turned.append((wn, max(sum(wn[k] * q[k] for k in range(3)) for q in moved)))
+                    continue
                 turned.append((wn, d * scale + sum(wn[k] * origin[k] for k in range(3))))
             # The engine traces a prop in its own space, so it stops 1/32 short there:
             # SCALE / 32 in the world (retail mp_boneyard's scaled props, December 2026).
@@ -580,12 +603,61 @@ def find_nodes(ents):
             raise ValueError(f'unsupported node class {cls}: only ground nodes are generated')
         origin = tuple(float(v) for v in ent.get('origin', '0 0 0').split())
         yaw = float((ent.get('angles', '0 0 0').split() + ['0', '0'])[1])
-        nodes.append({'origin': origin, 'yaw': yaw})
+        # TFO's builder writes the entity's nodeid in the per-node table (retail: 1) and
+        # turns spawnflag 0x100000 (spectre nodes) into node flag 0x2000000 (retail
+        # mp_boneyard, rebuilt by TFO, December 2026).
+        flags = NODE_SPECTRE if int(ent.get('spawnflags', '0') or 0) & SF_NODE_SPECTRE else 0
+        nodes.append({'origin': origin, 'yaw': yaw, 'nodeid': int(ent.get('nodeid', '0') or 0), 'flags': flags})
     if not nodes:
         raise ValueError('map has no info_node entities')
     if len(nodes) > 32767:
         raise ValueError('more than 32767 nodes')
     return nodes
+
+
+def find_traverses(ents):
+    """The graph's traverse records, as TFO's builder writes them: each `traverse`
+    entity's origin, yaw and traversetype, in entity order (retail graphs list the same)."""
+    out = []
+    for ent in ents:
+        if ent.get('classname') != 'traverse':
+            continue
+        x, y, z = (float(v) for v in ent.get('origin', '0 0 0').split())
+        yaw = float((ent.get('angles', '0 0 0').split() + ['0', '0'])[1])
+        out.append((x, y, z, yaw, int(ent.get('traversetype', '0') or 0)))
+    if len(out) > 32767:
+        raise ValueError('more than 32767 traverse entities')
+    return out
+
+
+def traverse_nodes(traverses, profile, world, first_nodeid, warnings):
+    """The start and end node of each traverse, as retail graphs hold them after the entity
+    nodes (TFO's builder makes none): offsets per traversetype in the entity's frame from
+    PROFILE (tf1_traverse_profile.py, measured from the user's own retail graphs), each
+    node on the floor under it (a flat box as wide as the human hull dropped from
+    TRAVERSE_DROP above the entity; 242 of 246 retail nodes on mp_airbase and mp_boneyard),
+    and one link between them for the human hull with the profile's move value.
+    Returns (nodes, links) with link indices relative to the first new node."""
+    out, links = [], []
+    nodeid = first_nodeid
+    for x, y, z, yaw, kind in traverses:
+        spec = profile['types'].get(str(kind))
+        if spec is None:
+            warnings.append(f'traverse type {kind} at {x:g} {y:g} {z:g}: not in the traverse profile; no nodes')
+            continue
+        c, n = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        for (forward, left), turn, flag in ((spec['start'], spec['start_yaw'], NODE_TRAVERSE_START),
+                                            (spec['end'], spec['end_yaw'], NODE_TRAVERSE_END)):
+            px, py = x + forward * c - left * n, y + forward * n + left * c
+            top = z + TRAVERSE_DROP
+            t = world.trace((px, py, top), (px, py, top - 2048.0), (-16.0, -16.0, 0.0), (16.0, 16.0, 0.0), MOVE_MASK)
+            if t['fraction'] >= 1.0:
+                warnings.append(f'traverse at {x:g} {y:g} {z:g}: no floor under its node at {px:g} {py:g}')
+            out.append({'origin': (px, py, t['end'][2] if t['fraction'] < 1.0 else z),
+                        'yaw': yaw + turn, 'nodeid': nodeid, 'flags': flag})
+            nodeid += 1
+        links.append((len(out) - 2, len(out) - 1, [spec['move'], 0, 0, 0, 0]))
+    return out, links
 
 
 def hull_mask(width, height):
@@ -608,10 +680,23 @@ def place(nodes, world, warnings):
     solid (brush, prop or triangle) stays at the origin (offset 0.1 plus lift) and the
     node still links: in engine-built graphs titans start in props or walls beside them
     and walk away. Being a slice, it does not meet a low ceiling (e1m1).
-    (Not modelled: the engine first drops a node more than 64 above the floor.)
+    First the whole human hull drops NODE_DROP from 0.1 above the node (mask 0x2400B; a
+    piece it starts in does not stop it, nor anything else until it leaves a world
+    brush that holds the node's own point: 4 retail nodes inside titan clip fall
+    through the grates in it). If the floor is more than NODE_DROP_HEIGHT
+    below, the node itself moves to half the human step (9) above the trace's end:
+    retail and TFO-built graphs hold that height, not the entity's (35 nodes on
+    mp_airbase and mp_boneyard). Only the AIN keeps the moved node.
     """
+    w0, h0, _, step0 = HULLS[0]
     for i, node in enumerate(nodes):
         x, y, z = node['origin']
+        top = z + 0.1
+        drop = world.trace((x, y, top), (x, y, top - NODE_DROP), (-w0, -w0, 0.0), (w0, w0, h0), mask=FLOOR_MASK,
+                           leave_solid=True)
+        if top - drop['end'][2] > NODE_DROP_HEIGHT:
+            z = drop['end'][2] + step0 / 2
+            node['origin'] = (x, y, z)
         node['feet'], node['offsets'], node['valid'] = [], [], []
         for w, h, lift, _ in HULLS:
             start, mins, maxs = (x, y, z + FLOOR_LIFT), (-w, -w, 0.0), (w, w, FLOOR_BOX)
@@ -930,11 +1015,19 @@ def clusters(nodes, links):
     return owner, groups, centres, order
 
 
-def generate(nodes, world, workers=1, load=None):
-    """Place nodes, link them and group them; returns what serialize() writes."""
+def generate(nodes, world, workers=1, load=None, extra_links=()):
+    """Place nodes, link them and group them; returns what serialize() writes. EXTRA_LINKS
+    (i, j, hulls) replace any walk link between the same nodes (retail traverse links hold
+    only the move value: 123 of 123 on mp_airbase and mp_boneyard)."""
     warnings = []
     place(nodes, world, warnings)
     links = build_links(nodes, world, workers, load)
+    if extra_links:
+        merged = {(i, j): list(h) for i, j, h in links}
+        for i, j, hulls in extra_links:
+            key = (min(i, j), max(i, j))
+            merged[key] = list(hulls)
+        links = [(i, j, merged[(i, j)]) for i, j in sorted(merged)]
     zone_table = zones(nodes, links)
     owner, groups, centres, cluster_links = clusters(nodes, links)
     return {'nodes': nodes, 'links': links, 'zones': zone_table, 'owner': owner, 'clusters': groups,
@@ -948,14 +1041,17 @@ def serialize(revision, crc, graph):
         out += struct.pack('<9f', *node['origin'], node['yaw'], *node['offsets'])
         # Unknown bytes as TFO's own builder writes them (CAI_Node's constructor sets 10;
         # TFORevive's graphs agree), and no cover bits.
-        out += struct.pack(NODE_TAIL, NODE_GROUND, 0, *(zone_table[h][0][i] for h in range(len(HULLS))),
+        out += struct.pack(NODE_TAIL, NODE_GROUND, node.get('flags', 0), *(zone_table[h][0][i] for h in range(len(HULLS))),
                            10, 10, 10, 10, 10, owner[i], -1,
                            *graph.get('script_bits', [0] * len(nodes))[i].to_bytes(8, 'little'))
     out += struct.pack('<I', len(graph['links']))
     for i, j, hulls in graph['links']:
         out += struct.pack('<hhB5B', i, j, 0, *hulls)
-    out += struct.pack('<%di' % len(nodes), *([0] * len(nodes)))
-    out += struct.pack('<h', 0)                     # hint records
+    out += struct.pack('<%di' % len(nodes), *(node.get('nodeid', 0) for node in nodes))
+    hints = graph.get('hints', ())
+    out += struct.pack('<h', len(hints))            # traverse records
+    for hint in hints:
+        out += struct.pack('<4fi', *hint)
     for _, count in zone_table:                     # zone reachability: each zone reaches itself
         bits = count * count
         words = (bits + 31) // 32
@@ -1027,16 +1123,59 @@ def load_world(bsp, roots, warnings=None):
     return world, props
 
 
+def brush_volumes(records, ents, classname):
+    """The convex brushes of every CLASSNAME brush entity, as plane lists (normal, d) in world
+    space; a point is inside one when n.p <= d for every plane. Brush model k's collision is
+    the cell after the XY grid cells and model 0's (one cell per model)."""
+    if not records.get(85) or not records.get(86):
+        return []
+    grid = records[85][0]
+    base, first = grid[6], grid[3] * grid[4]
+    cells, sets = records[86], records.get(87, [])
+    volumes = []
+    for ent in ents:
+        model = ent.get('model', '')
+        if ent.get('classname') != classname or not model.startswith('*') or first + int(model[1:]) >= len(cells):
+            continue
+        origin = [float(v) for v in ent.get('origin', '0 0 0').split()]
+        start, count = cells[first + int(model[1:])]
+        for k in range(start, start + count):
+            _, n, word = sets[k]
+            words = [word] if n == 1 else [p for (p,) in records[89][(word >> 8) & 0xffff:((word >> 8) & 0xffff) + n]]
+            for prim in words:
+                if prim >> 24 != PRIMITIVE_BRUSH:
+                    continue
+                b = records[92][(prim >> 8) & 0xffff]
+                planes = []
+                for axis in range(3):
+                    for sign in (1, -1):
+                        normal = [0.0, 0.0, 0.0]
+                        normal[axis] = float(sign)
+                        planes.append((tuple(normal), sign * b[axis] + b[axis + 6]))
+                for j in range(b[4]):
+                    offset = b[9] + j
+                    p = records[1][base + offset - records[93][offset][0]]
+                    planes.append((tuple(p[:3]), p[3]))
+                volumes.append([(nv, d + sum(nv[a] * origin[a] for a in range(3))) for nv, d in planes])
+    return volumes
+
+
+def inside_volumes(point, volumes):
+    return any(all(sum(nv[a] * point[a] for a in range(3)) <= d for nv, d in v) for v in volumes)
+
+
 def load_world_only(bsp, roots):
     return load_world(bsp, roots)[0]
 
 
-def build(bsp, model_roots=(), flight_profile=None, workers=None):
+def build(bsp, model_roots=(), flight_profile=None, workers=None, traverse_profile=None):
     """Generate a graph for BSP. Static prop collision comes from each model's .phy,
     looked up in the BSP pakfile, then MODEL_ROOTS, then beside the map (<mod>/ and
     <mod>/assets/ for a BSP in <mod>/maps/). FLIGHT_PROFILE (tf1_flight_profile.py)
     adds the dropship bits and the titan's exact impact offset to the flight bits.
-    WORKERS processes test the links (default: one per CPU, for maps with many links)."""
+    WORKERS processes test the links (default: one per CPU, for maps with many links).
+    TRAVERSE_PROFILE (tf1_traverse_profile.py) adds each traverse's node pair as retail
+    graphs have them; without it the graph holds the entity nodes only, as TFO builds it."""
     bsp = Path(bsp)
     inventory = inspect(bsp)
     if inventory['version_raw'] != 29:
@@ -1046,7 +1185,23 @@ def build(bsp, model_roots=(), flight_profile=None, workers=None):
     roots = list(model_roots) + [bsp.parent.parent, bsp.parent.parent / 'assets']
     prop_warnings = []
     world, props = load_world(bsp, roots, prop_warnings)
-    graph = generate(nodes, world, workers or os.cpu_count() or 1, functools.partial(load_world_only, bsp, roots))
+    traverses = find_traverses(ents)
+    extra_links = []
+    if traverse_profile is not None:
+        first = len(nodes)
+        added, pairs = traverse_nodes(traverses, traverse_profile, world,
+                                      max((n['nodeid'] for n in nodes), default=0) + 1, prop_warnings)
+        nodes += added
+        if len(nodes) > 32767:
+            raise ValueError('more than 32767 nodes with the traverse nodes')
+        extra_links = [(first + i, first + j, hulls) for i, j, hulls in pairs]
+    graph = generate(nodes, world, workers or os.cpu_count() or 1, functools.partial(load_world_only, bsp, roots),
+                     extra_links)
+    indoor = brush_volumes(load_records(bsp, inventory), ents, 'trigger_indoor_area')
+    for node in nodes:      # placed, as retail tests them
+        if inside_volumes(node['origin'], indoor):
+            node['flags'] = node.get('flags', 0) | NODE_INDOOR
+    graph['hints'] = traverses
     graph['warnings'][:0] = prop_warnings
     from tf1_flight import Analysis
     points = [dict(e, origin=tuple(float(v) for v in e.get('origin', '0 0 0').split())) for e in ents
@@ -1073,6 +1228,9 @@ def main():
     parser.add_argument('--inspect', type=Path, metavar='AIN', help='parse a graph and print its counts')
     parser.add_argument('--flight-profile', type=Path, metavar='JSON',
                         help='profile from tf1_flight_profile.py (game-derived; keep it local)')
+    parser.add_argument('--traverse-profile', type=Path, metavar='JSON',
+                        help='profile from tf1_traverse_profile.py (game-derived; keep it local): '
+                             'adds traverse node pairs as retail graphs have them')
     parser.add_argument('--models', type=Path, action='append', default=[], metavar='DIR',
                         help='folder holding models/*.phy for static props (repeatable); the BSP pakfile, '
                              '<mod>/ and <mod>/assets/ beside a <mod>/maps/ BSP are always searched')
@@ -1088,7 +1246,8 @@ def main():
     if args.bsp is None:
         parser.error('give a BSP to generate from, or --inspect AIN')
     profile = json.loads(args.flight_profile.read_text()) if args.flight_profile else None
-    data, report = build(args.bsp, args.models, profile, args.workers)
+    traverse = json.loads(args.traverse_profile.read_text()) if args.traverse_profile else None
+    data, report = build(args.bsp, args.models, profile, args.workers, traverse)
     output = args.output or args.bsp.parent / 'graphs' / (args.bsp.stem + '.ain')
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open('wb' if args.force else 'xb') as stream:

@@ -133,8 +133,13 @@ function addresses are RVAs in TFO's `server_local.dll`.
   `info_node_cover_*` and `info_node_safe_hint` nodes of the retail maps differ from
   plain nodes in no graph byte (checked on mp_boneyard and mp_haven), and no retail
   map has air or climb nodes (all 17 graphs: type 2 only; no `info_node_air` or
-  `info_node_climb` entity in any retail BSP). Retail's unknown bytes (0-10) are not
-  link counts; still unexplained.
+  `info_node_climb` entity in any retail BSP). Retail's unknown bytes are one per
+  hull: slots 1-3 always hold 10, slots 0 (human) and 4 (titan) hold 0-10 and
+  stay within about 1 of each other; nodes without links hold 0. They measure how
+  enclosed the node is: 10 minus its mean clear distance over 32 directions
+  (capped at 736 units, scaled to 10) matches 61 of mp_box's 81 nodes, and a
+  count of blocked directions 36. Not exact, so the builder writes 10, as TFO's
+  builder does.
 
 ### Move test
 
@@ -191,11 +196,18 @@ Decoded but not modelled (10 December 2026):
   the lower end; the step fails if it meets nothing. With the hull's own bounds
   it changed nothing against TFO's rebuild of retail mp_airbase; a ray added 41
   differences there, a half-size box 11.
-- **The ground check** (0x625f00) asks the ground entity `CanStandOn` (not the
-  NPC's own), then applies the 0.707 normal limit only to a landing more than
-  half a step up (world ground) or with the caller's flag 0x400, then
-  `CheckStandPosition` (0x629370), which fails only on a miss or `CanStandOn`
-  and has no start-solid test.
+- **The ground check** (0x625f00, called once per step from CheckStep at
+  0x62707e unless the caller's flags hold 0x140) asks the ground entity
+  `CanStandOn` (not the NPC's own), then applies the 0.707 normal limit to a
+  landing more than half a step above the step's start (CheckStep's arguments:
+  start at +0, step height at +0xc) when the ground is a static prop (world
+  entity with trace +0x68 above 0) or a physics prop, or with the caller's flag
+  0x400; then `CheckStandPosition` (0x629370), which fails only on a miss or
+  `CanStandOn` and has no start-solid test. Not modelled: applied to static
+  props it loses three titan links TFO's builder makes on the props fixture
+  (the titan stepping onto tetrapod barriers, whose faces under it have normal
+  z 0.18-0.33), so in TFO it does not fire for those props, or the engine
+  reports a different normal there.
 - The trace nudge for planes facing slightly down.
 
 ### Triangle collision
@@ -346,9 +358,12 @@ Details that decided bits:
 - The dropship rules skip spectre nodes (`IsSpectreNode`, flag 0x2000000) only
   as the deploy node and its neighbours (`mp/_goblin_dropship.nut` lines 211 and
   229); a spectre node can still carry dropship bits from another node's
-  analysis, as retail mp_boneyard node 426 does. `tf1_flight.py` does the same;
-  its bits on a map with spectre nodes are not yet compared with retail (a run
-  around mp_boneyard's three spectre nodes did not finish in 30 minutes).
+  analysis, as retail mp_boneyard node 426 does. `tf1_flight.py` does the same.
+  On retail mp_boneyard's graph, at the 24 analysed nodes within 300 units of its
+  three spectre nodes, the skip changes 4 nodes' dropship bits: 3 to retail's
+  value, 1 away from it (18 bits differ from retail with it, 20 without). 11 of
+  the 24 nodes differ from retail either way, so the dropship analysis is not
+  exact on this map.
 
 | Fixture | Strafe | Vertical | Titan | Pod |
 | --- | --- | --- | --- | --- |
@@ -509,17 +524,20 @@ or fixture link; retail marks the titan zone of 25 and 27 as "doesn't fit" (2).
 Still open against the rebuild: small-hull links across stairs that TFO refuses
 while keeping the titan's (mp_airbase 19-22 to 896-902, 122 and 126 to 879 and
 880). On 879-880 our human hull, going down a short flight of prop stairs, rests on
-a tread edge 14 units above the floor the narrower stand box finds; the stair
-props' collision is the likely difference.
+a tread edge 14 units above the floor the narrower stand box finds. All 11
+human-hull links of mp_airbase that TFO refuses and we make cross a
+`beam_metal_hinge_imc_01` prop (a 20 by 30 beam tilted 0.76 degrees, its top about
+11 units above the floor), against 4% of the links we agree on; 7 of them also
+cross `stairs_imc01_single`. The beam's collision is loaded as the model holds it
+(one box), and on 122-879 neither walk ends on a prop, so the ground check
+(Move test, above) is not what refuses it.
 
-The ground check at the end of a walk (0x625f00, called from TestGroundMove at
-0x62707e): when the last step's floor is a static prop more than half a step
-above the start, its normal must have z 0.707 or more. The builder does this
-now (12 December 2026). It changes no fixture link and none of the stair links
-above, but brings mp_airbase closer to the rebuild: 4216 links against 4226, 7
-ours only, 17 engine only, 162 hull flags differing on shared links (from 4222,
-13, 17 and 187). On mp_boneyard: 5208 against 5198, 32 and 22, 525 flags (from 5211, 35, 22
-and 538).
+The ground check, tried both ways (12 December 2026): once on the last step of a
+walk, it brought mp_airbase from 170 to 162 hull flags differing against the
+rebuild and mp_boneyard from 538 to 525, with no fixture change; but the code
+runs it on every step. Run on every step, it fixed 10 of 128 differing hull
+slots in an mp_airbase sample and broke none of 500, but lost three titan links
+on the props fixture. Neither is in the builder.
 
 #### Retail graphs from the BSP alone
 
@@ -529,8 +547,10 @@ Retail is TFO's builder plus what Respawn's tools added
 - **Traverse node pairs.** After the entity nodes, one start node (flag 0x800000)
   and one end node (0x1000000) per `traverse` entity, in entity order. Each sits
   at a per-type offset in the entity's frame (the animation's root motion), with
-  a flat human-wide box dropped from 32 above the entity to the floor; the node
-  rests 1/32 above it (124 of 124 on mp_airbase, 118 of 122 on mp_boneyard).
+  the human hull's placement slice (16 tall) dropped from 32 above the entity to
+  the floor, triangles met as engine.dll's solid; the node rests 1/32 above it
+  (124 of 124 on mp_airbase, 122 of 122 on mp_boneyard; a flat box missed 4 on
+  mp_boneyard's terrain and a ledge).
   Their per-node ids continue from the largest `nodeid`. One link joins them, with
   the move value in hull slot 0 (32 for types 0 to 6, 64 for 7 and up)
   and 0 in the others; it replaces any walk link (123 of 123 retail traverse links
@@ -557,28 +577,30 @@ type's offsets and move value from the retail graphs in the user's own TFO
 builder writes TFO's graph: entity nodes only.
 
 Built from each BSP with the profile and compared with retail
-(`compare_retail_full.py`, 12 December 2026, with every rule above):
+(`compare_retail_full.py`, 12 December 2026, with every rule above; in brackets,
+10 December):
 
 | | mp_airbase | mp_boneyard |
 | --- | --- | --- |
 | Nodes ours / retail | 1746 / 1746 | 1979 / 1979 |
-| Node positions differing | 0 | 4 (27 on 10 December) |
-| Floor offsets differing | 0 of 8730 | 16 of 9895 (17) |
+| Node positions differing | 0 | 0 (27) |
+| Floor offsets differing | 0 of 8730 | 6 of 9895 (17) |
 | Node flags differing | 11 (0) | 0 (34) |
 | Per-node ids, hints, entity CRC | equal | equal |
-| Links ours / retail | 4635 / 4659 | 5602 / 5609 |
+| Links ours / retail | 4636 / 4659 | 5602 / 5609 |
 | Shared | 4628 (99.3%) | 5567 (99.3%; 5554) |
-| Ours only / retail only | 7 / 31 | 35 / 42 (45 / 55) |
+| Ours only / retail only | 8 / 31 | 35 / 42 (45 / 55) |
 | Traverse links matched | 62 of 62 | 61 of 61 |
-| Hull flags differing on shared links | 172 of 23140 (181) | 558 of 27835 (572) |
-| Zones equal, hulls 0-4 | 1746, 1746, 1463, 1746, 1744 | 1978, 1955, 1607, 1978, 1936 |
+| Hull flags differing on shared links | 181 of 23140 | 572 of 27835 |
+| Zones equal, hulls 0-4 | 1746, 1746, 1463, 1746, 1743 | 1978, 1954, 1607, 1978, 1935 |
 | Zone tables equal, hulls 0-4 | all but hull 2 | hulls 0 and 3 |
-| Time, 16 processes | 14 min | 27 min |
+| Time, 16 processes | 12 min | 23 min |
 
-mp_boneyard's node differences are four traverse nodes whose height does not fit
-the profile (1862, 1866, 1919, 1967); mp_airbase's flag differences are the 11
-roof nodes the 0x4000000 rule adds. The zones differ only where the links do:
-from retail's own links the builder's zones are exact.
+mp_airbase's flag differences are the 11 roof nodes the 0x4000000 rule adds.
+The zones differ only where the links do: from retail's own links the builder's
+zones are exact. Against TFO's rebuild (entity nodes only): mp_airbase 4217 links
+against 4226, 4209 shared, 170 hull flags differing; mp_boneyard 5211 against
+5198, 5176 shared, 538 flags, 3 floor offsets.
 
 In game (TFO Core 135, Sentry patch, 10 December 2026), on retail mp_airbase with
 our graph of its entity nodes (the game reported 1622 nodes; built before the

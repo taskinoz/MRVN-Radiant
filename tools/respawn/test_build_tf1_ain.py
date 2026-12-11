@@ -4,7 +4,7 @@ import struct
 import unittest
 
 from build_tf1_ain import traverse_nodes as find_traverse_nodes  # noqa: E402
-from build_tf1_ain import (FLOOR_EPSILON, FLOOR_MASK, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
+from build_tf1_ain import (FLOOR_EPSILON, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
                            brush_volumes, inside_volumes, find_nodes, find_traverses, generate, ground_move, hull_mask, neighbours, place, reach, read_graph,
                            serialize, titanless_areas, traverse_tilts, zones)
 
@@ -340,20 +340,6 @@ class GraphTests(unittest.TestCase):
             node = nodes([(0, 0, 300)])[0]
             place([node], w, [])
             self.assertAlmostEqual(node['origin'][2], want, places=3)
-
-    def test_walk_ending_on_a_steep_prop_face_fails(self):
-        # server_local 0x625f00: a walk that ends on a prop face more than half a step up
-        # must find it walkable (normal z 0.707); the same face as world geometry passes.
-        w = world([FLOOR])
-        add_props(w, [('models/m.mdl', (80.0, 0.0, -60.0), (40.0, 0.0, 0.0), 1.0)],
-                  {'models/m.mdl': [cube_piece(40.0)]}, [])
-        floor = w.trace((76, 0, 200), (76, 0, -10), (-16, -16, 0), (16, 16, 72), FLOOR_MASK)
-        self.assertLess(floor['normal'][2], 0.707)
-        end = (76.0, 0.0, floor['end'][2] + 0.03125)
-        self.assertFalse(ground_move(w, (0.0, 0.0, 0.03125), end, HULLS[0], FLOOR_MASK))
-        real = w.trace
-        w.trace = lambda *a, **k: {**real(*a, **k), 'prop': False}
-        self.assertTrue(ground_move(w, (0.0, 0.0, 0.03125), end, HULLS[0], FLOOR_MASK))
 
     def test_node_without_floor_warns(self):
         graph = generate(nodes([(0, 0, 8), (5000, 0, 8)]), world([FLOOR]))

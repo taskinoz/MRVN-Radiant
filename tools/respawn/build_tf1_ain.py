@@ -640,14 +640,29 @@ def traverse_tilts(ents):
             for ent in ents if ent.get('classname') == 'traverse']
 
 
+def _slice_floor(world, top, depth):
+    """Where the human hull's FLOOR_BOX-tall slice, dropped DEPTH from TOP, comes to rest:
+    brushes and props by the box trace, triangles by engine.dll's solid. None if nothing."""
+    w = HULLS[0][0]
+    t = world.trace(top, (top[0], top[1], top[2] - depth), (-w, -w, 0.0), (w, w, FLOOR_BOX), FLOOR_MASK,
+                    triangles=False)
+    best = t['end'][2] if t['fraction'] < 1.0 else None
+    tt = world.drop_on_triangles((top[0], top[1], top[2] + FLOOR_BOX / 2), depth, w, FLOOR_BOX / 2, FLOOR_MASK)
+    if tt is not None and tt < 1.0:
+        z = top[2] - depth * tt
+        best = z if best is None else max(best, z)
+    return best
+
+
 def traverse_nodes(traverses, profile, world, first_nodeid, warnings, tilts=None):
     """The start and end node of each traverse, as retail graphs hold them after the entity
     nodes (TFO's builder makes none): offsets per traversetype in the entity's frame from
     PROFILE (tf1_traverse_profile.py, measured from the user's own retail graphs), turned
     by the entity's yaw and its pitch and roll (TILTS; retail mp_boneyard's 14 tilted
     traverses, the up offset included, to 0.005 units), each
-    node on the floor under it (a flat box as wide as the human hull dropped from
-    TRAVERSE_DROP above the entity; 242 of 246 retail nodes on mp_airbase and mp_boneyard),
+    node on the floor under it (the human hull's placement slice, FLOOR_BOX tall,
+    dropped from TRAVERSE_DROP above the entity, meeting triangles as engine.dll's
+    solid; all 246 retail nodes on mp_airbase and mp_boneyard),
     and one link between them for the human hull with the profile's move value.
     Returns (nodes, links): links are (start, end, hulls, traversetype), indices relative
     to the first new node."""
@@ -664,11 +679,10 @@ def traverse_nodes(traverses, profile, world, first_nodeid, warnings, tilts=None
                                 ('end', spec['end_yaw'], NODE_TRAVERSE_END)):
             offset = (*spec[key], spec.get(f'{key}_up', 0.0))
             px, py = (x + sum(m[0][k] * offset[k] for k in range(3)), y + sum(m[1][k] * offset[k] for k in range(3)))
-            top = z + TRAVERSE_DROP
-            t = world.trace((px, py, top), (px, py, top - 2048.0), (-16.0, -16.0, 0.0), (16.0, 16.0, 0.0), MOVE_MASK)
-            if t['fraction'] >= 1.0:
+            floor = _slice_floor(world, (px, py, z + TRAVERSE_DROP), 2048.0)
+            if floor is None:
                 warnings.append(f'traverse at {x:g} {y:g} {z:g}: no floor under its node at {px:g} {py:g}')
-            out.append({'origin': (px, py, t['end'][2] if t['fraction'] < 1.0 else z),
+            out.append({'origin': (px, py, z if floor is None else floor),
                         'yaw': yaw + turn, 'nodeid': nodeid, 'flags': flag})
             nodeid += 1
         links.append((len(out) - 2, len(out) - 1, [spec['move'], 0, 0, 0, 0], kind))
@@ -822,8 +836,15 @@ def _step_up(world, t, pos, goal, direction, size, hull, mask, steep):
 
 def _check_step(world, start, direction, size, hull, mask, steep):
     """CAI_MoveProbe::CheckStep (server_local 0x626730): one step of SIZE along
-    DIRECTION from START (feet). Returns (end, blocked, ground): END is None if
-    the step failed outright; GROUND is the trace down to the step's floor."""
+    DIRECTION from START (feet). Returns (end, blocked); END is None if the step
+    failed outright.
+
+    Not modelled: the ground check (0x625f00, called at 0x62707e), which refuses a
+    floor more than half a step above START with normal z below 0.707 when it is a
+    static prop (world entity, trace +0x68 > 0) or a physics prop. Applied to
+    static props it loses three titan links TFO's builder makes on the props
+    fixture, so in TFO it does not fire for them.
+    """
     w, h, _, step = hull
     mins, maxs = (-w, -w, 0.0), (w, w, h)
     drop = 2.0 if steep else 1.0      # GetStepDownMultiplier (0x635d00) for the builder's NPC
@@ -835,13 +856,15 @@ def _check_step(world, start, direction, size, hull, mask, steep):
         climbed = True
         ok, goal, blocked = _step_up(world, t, pos, goal, direction, size, hull, mask, steep)
         if not ok:
-            return None, True, None
+            return None, True
     bottom = start[2] - step * drop - MOVE_HEIGHT_EPSILON - (step * drop if climbed else 0.0)
     down = world.trace(goal, (goal[0], goal[1], bottom), mins, maxs, mask)
-    if down['fraction'] >= 1.0 or not stand(world, down['end'], hull, mask, drop):
-        return None, True, None
+    if down['fraction'] >= 1.0:
+        return None, True
     land = down['end']
-    return (land[0], land[1], land[2] + MOVE_HEIGHT_EPSILON), blocked, down
+    if not stand(world, land, hull, mask, drop):
+        return None, True
+    return (land[0], land[1], land[2] + MOVE_HEIGHT_EPSILON), blocked
 
 
 def ground_move(world, start, end, hull, mask):
@@ -852,10 +875,6 @@ def ground_move(world, start, end, hull, mask):
     steep link); a clean step counts in full even if a climb cut it short, so on
     steep slopes the walker can fall behind. The last step must be clean and the
     walk must end within max(h/2, step + 0.1) of END's height.
-
-    Then the ground check (0x625f00): if the last step's floor is a prop more
-    than half a step above START, its surface must be walkable (normal z 0.707
-    or more). It refuses small-hull links that end on a stair tread's edge.
 
     A link is steep when its rise squared exceeds a quarter of its run squared
     (ComputeConnection sets NPC flag 0x10): then down traces reach two steps,
@@ -872,7 +891,7 @@ def ground_move(world, start, end, hull, mask):
     pos, clear, blocked = start, 0.0, False
     while total - clear >= 0.001:
         size = min(LOCAL_STEP, total - clear)
-        land, blocked, ground = _check_step(world, pos, direction, size, hull, mask, steep)
+        land, blocked = _check_step(world, pos, direction, size, hull, mask, steep)
         if land is None:
             return False
         moved = math.hypot(land[0] - pos[0], land[1] - pos[1]) if blocked else size
@@ -881,9 +900,6 @@ def ground_move(world, start, end, hull, mask):
         clear += moved
         pos = land
     if blocked or abs(pos[2] - end[2]) > max(0.5 * h, step + 0.1):
-        return False
-    if ground['prop'] and ground['end'][2] - start[2] > 0.5 * step and (
-            ground['normal'] is None or ground['normal'][2] < 0.707):
         return False
     return True
 

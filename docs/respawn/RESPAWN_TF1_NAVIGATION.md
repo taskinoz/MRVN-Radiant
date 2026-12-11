@@ -44,11 +44,11 @@ Decoded from the 17 retail TF1 graphs and the engine-built fixture graphs.
 | Block | Layout | Notes |
 | --- | --- | --- |
 | Header | `int version (54), int map revision, uint entity CRC, int node count` | CRC as in `tf1_navigation_crc.py` |
-| Node (68 bytes) | `float x, y, z, yaw; float floor offset[5]; u8 type; int flags; short zone[5]; u8 unknown[5]; short cluster; short unknown (-1); u8 extra[8]` | type 2 = ground (every retail node). Zones start at 4; 1 = no link for that hull, 2 = hull doesn't fit, 3 = universal. Offsets: see placement below. Unknown bytes: `CAI_Node`'s constructor sets 10; retail has 0-10 in slots 0 and 4. `extra` holds cover and flight-path bits. Flags: 0x80000 inside a `trigger_indoor_area` brush (retail only), 0x800000 / 0x1000000 traverse start / end (retail only), 0x2000000 spectre node (spawnflag 0x100000), 0x4000000 unknown (retail only; below) |
+| Node (68 bytes) | `float x, y, z, yaw; float floor offset[5]; u8 type; int flags; short zone[5]; u8 unknown[5]; short cluster; short unknown (-1); u8 extra[8]` | type 2 = ground (every retail node). Zones start at 4; 1 = no link for that hull, 2 = hull doesn't fit, 3 = universal. Offsets: see placement below. Unknown bytes: `CAI_Node`'s constructor sets 10; retail has 0-10 in slots 0 and 4. `extra` holds the flight-path bits, one byte per script analysis. Flags: 0x80000 inside a `trigger_indoor_area` brush (retail only), 0x800000 / 0x1000000 traverse start / end (retail only), 0x2000000 spectre node (spawnflag 0x100000), 0x4000000 a walk area no titan reaches (retail only; fitted, below) |
 | Links | `int count; {short a, b; u8 0; u8 hull[5]}` | a < b, sorted. 1 = that hull may use it (retail also uses 32/64 in slot 0). Retail lengths stop at 720 units; at most 14 links per node |
 | Per node | `int[node count]` | each node entity's `nodeid` key (every retail entity has 1); Respawn's traverse nodes count on from the largest |
 | Traverse hints | `short count; {float x, y, z, yaw; int type}` | one per `traverse` entity, in entity order (TFO's builder writes them too); retail 0-242 records |
-| Zones | per hull: `int zones; short bits (zones^2); short words; uint bitset[words]` | zone-to-zone reachability; the identity matrix unless links are one-way |
+| Zones | per hull: `int zones; short bits (zones^2); short words; uint bitset[words]` | zone-to-zone reachability, bit `a * zones + b`: zone a reaches b; the identity plus one-way traverses (rules below) |
 | Clusters | `int count; {int index; u8 0; float centre[3]; int n; short node[n]; int m; short link[m]; u8 unknown}` | centre = mean of the member nodes; `link` indexes the cluster links; last byte 0 when TFO builds it |
 | Cluster links | `int count; {short a, b; float distance; u8 [3]}` | distance between cluster centres; mostly `0 1 1`; listed in discovery order |
 | Trailer | `int 19` | the vscript `AIN_REV` (`_consts.nut`) |
@@ -115,13 +115,26 @@ function addresses are RVAs in TFO's `server_local.dll`.
   for the rest of its turn even after it has itself been removed.
 - Links: mutual neighbours. A hull may use a link if both nodes have a floor for
   it, it can stand at both, and it walks both ways (Move test, below).
-- Zones are connected components per hull, with the identity reachability matrix.
-  (Graphs TFO's builder writes give every node zone 3, universal, and empty zone
-  tables; retail graphs and R1Delta's have real zones, which these match.)
+- Zones, as Respawn's tools wrote them (graphs TFO's builder writes give every node
+  zone 3, universal, and empty zone tables). Per hull, walk links join zones,
+  numbered from 4 in node order. A traverse of type 4 or 5 does not join zones: it
+  lets the start's zone reach the end's in the reachability table, for every hull,
+  closed over chains. Other traverse types join zones, for the human hull only.
+  From retail's own links this rebuilds the zones and zone tables of all 17 retail
+  graphs, every hull, byte for byte (11 December 2026). A node with no link for a
+  hull gets 1, or 2 ("doesn't fit") when the whole hull, raised by its step height
+  above the node's resting height for that hull, starts in solid (hull move mask).
+  On mp_airbase and mp_boneyard that matches retail on all but 8 of 18,625
+  node-hull slots.
 - Clusters: grouped breadth-first over links, up to 12 nodes within 384 units
   of the seed.
 - Unknown node bytes 10, cluster tail 0 (as TFO writes them); flight-path bits
-  as below, no cover bits; per-node ints 0.
+  as below; per-node ints 0. Retail graphs hold no cover bits: the
+  `info_node_cover_*` and `info_node_safe_hint` nodes of the retail maps differ from
+  plain nodes in no graph byte (checked on mp_boneyard and mp_haven), and no retail
+  map has air or climb nodes (all 17 graphs: type 2 only; no `info_node_air` or
+  `info_node_climb` entity in any retail BSP). Retail's unknown bytes (0-10) are not
+  link counts; still unexplained.
 
 ### Move test
 
@@ -286,10 +299,17 @@ Found on retail mp_airbase and mp_boneyard against TFO's own rebuild:
   Unsnapped, stair treads (`stairs_imc01_single.mdl`) blocked climbs at
   fraction 0.
 
+- **A node inside props.** When the drop starts solid and a trace against props
+  alone starts solid too, the node drops again with props ignored. mp_boneyard
+  node 1568 sits inside pipe props above a catwalk of floor-panel props; retail
+  puts it on the ground below (187.98), and so does this rule. Ignoring props on
+  every drop moved 9 other nodes; it changes no node on mp_fracture,
+  mp_sandtrap, mp_angel_city or mp_haven.
+
 Placing the entity nodes of both maps from their BSPs then gives TFO's (and
-retail's) position for every node but one (mp_boneyard 1568), and floor offsets
-differ on 0 of 8110 (mp_airbase) and 6 of 9285 (mp_boneyard, 5 of them that
-node's). Before the brush reach 10 and 2 differed, on the rebuild's own node
+retail's) position for every entity node (before node 1568's rule, all but
+that one; floor offsets then differed on 0 of 8110 on mp_airbase and 6 of 9285
+on mp_boneyard, 5 of them that node's). Before the brush reach 10 and 2 differed, on the rebuild's own node
 positions. TFO's fixture graphs are unchanged.
 
 ### Flight bits
@@ -323,9 +343,12 @@ Details that decided bits:
   order: any hull's link from the start node, then only human links (70 of 70).
 - `EdgeTraceDropPoint` uses Squirrel's `abs`, which converts to an integer: each
   corner's height difference is truncated before the 48 / 96 tests.
-- The dropship rules skip spectre nodes (`IsSpectreNode`); the graph marks them
-  with flag 0x2000000, and `tf1_flight.py` skips them too (not yet compared on a
-  map that has them).
+- The dropship rules skip spectre nodes (`IsSpectreNode`, flag 0x2000000) only
+  as the deploy node and its neighbours (`mp/_goblin_dropship.nut` lines 211 and
+  229); a spectre node can still carry dropship bits from another node's
+  analysis, as retail mp_boneyard node 426 does. `tf1_flight.py` does the same;
+  its bits on a map with spectre nodes are not yet compared with retail (a run
+  around mp_boneyard's three spectre nodes did not finish in 30 minutes).
 
 | Fixture | Strafe | Vertical | Titan | Pod |
 | --- | --- | --- | --- | --- |
@@ -434,9 +457,8 @@ bevel rule brought that to 1,025 and the 0x2400B placement mask (titans in
 titan clip) to 836: 731 of them by less than 8 units, ours mostly lower now.
 536 of those are not affected by the bevel rule (209 are on brushes or props);
 in 183 retail lies between the heights with and without the bevel rule, so
-the cut is not yet exact. Zones differ on most nodes:
-retail zone numbers come from Respawn's tools, with the extra move types linking
-more nodes together.
+the cut is not yet exact. Zones differed on most nodes then; the zone rule
+(above) has since been decoded from retail.
 
 TFO's own builder on the retail maps (`ai_ainRebuildOnMapStart 1` on a copy of the
 retail BSP and `.ent` files, about 3 minutes per map; the graph has only the entity
@@ -469,7 +491,7 @@ the brush reach and prop plane rules came after, and the node drop after that):
 | Floor offsets differing | 0 of 8110 (380 before the triangle solid) | 3 of 9285 (792) |
 | Time, 16 processes | 8 min | 16 min |
 
-Zones still differ everywhere: the engine writes universal zones. The
+Zones differ everywhere here: the engine writes universal zones. The
 mp_airbase graph checked in game below (built before the node drop and the
 indoor flag) equals TFO's rebuild in CRC, revision, hints, per-node ids and
 node flags; the builder now also writes the indoor flag, which TFO's leaves 0.
@@ -487,8 +509,17 @@ or fixture link; retail marks the titan zone of 25 and 27 as "doesn't fit" (2).
 Still open against the rebuild: small-hull links across stairs that TFO refuses
 while keeping the titan's (mp_airbase 19-22 to 896-902, 122 and 126 to 879 and
 880). On 879-880 our human hull, going down a short flight of prop stairs, rests on
-a tread edge 14 units above the floor the narrower stand box finds; the ground
-check (0x625f00) or the stair props' collision is the likely difference.
+a tread edge 14 units above the floor the narrower stand box finds; the stair
+props' collision is the likely difference.
+
+The ground check at the end of a walk (0x625f00, called from TestGroundMove at
+0x62707e): when the last step's floor is a static prop more than half a step
+above the start, its normal must have z 0.707 or more. The builder does this
+now (12 December 2026). It changes no fixture link and none of the stair links
+above, but brings mp_airbase closer to the rebuild: 4216 links against 4226, 7
+ours only, 17 engine only, 162 hull flags differing on shared links (from 4222,
+13, 17 and 187). On mp_boneyard: 5208 against 5198, 32 and 22, 525 flags (from 5211, 35, 22
+and 538).
 
 #### Retail graphs from the BSP alone
 
@@ -507,9 +538,18 @@ Retail is TFO's builder plus what Respawn's tools added
 - **Indoor nodes.** Flag 0x80000 marks a node, placed, inside a
   `trigger_indoor_area` brush: every node of mp_airbase, mp_boneyard, mp_haven
   and mp_npe (6,327). The builder always writes it; TFO's builder leaves it 0.
-- **Not reproduced:** flag 0x4000000 (34 nodes on mp_boneyard, up to 431 on
-  other maps). It marks outdoor nodes high above the titan's ground that no
-  titan fits, but no height, brush or hint volume separates them yet.
+- **Tilted traverses.** The node offsets turn with the entity's full pitch, yaw
+  and roll, plus a lift along the entity's up axis per type and end (residual
+  under 0.005 units); the profile measures the lift from tilted examples.
+- **Walk areas no titan reaches (flag 0x4000000, fitted).** Not decoded; the
+  server tests it on `CAI_Node` +0x58 at run time only (four sites in
+  server_local, none in a builder). The rule that fits: a set of nodes joined by
+  human walk links where no node has a titan zone, and that a traverse of move
+  value 64 (a long drop) leaves. On retail's own links it gives 1,926 of 1,966
+  flagged nodes of the 17 retail graphs plus 111 extra, and is exact on 13
+  maps, mp_boneyard among them. On mp_airbase it also marks 11 roof nodes that
+  retail leaves (825, 826, 1372-1378, 1621, 1714). Height alone, or zones alone,
+  missed more than 1,000.
 
 `tf1_traverse_profile.py --dump ASSETS_DUMP --output profile.json` measures each
 type's offsets and move value from the retail graphs in the user's own TFO
@@ -517,25 +557,28 @@ type's offsets and move value from the retail graphs in the user's own TFO
 builder writes TFO's graph: entity nodes only.
 
 Built from each BSP with the profile and compared with retail
-(`compare_retail_full.py`, 10 December 2026; mp_airbase rebuilt 11 December with the
-solid climb above, which changes no mp_boneyard link):
+(`compare_retail_full.py`, 12 December 2026, with every rule above):
 
 | | mp_airbase | mp_boneyard |
 | --- | --- | --- |
 | Nodes ours / retail | 1746 / 1746 | 1979 / 1979 |
-| Node positions differing | 0 | 27 |
-| Floor offsets differing | 0 of 8730 | 17 of 9895 |
-| Node flags differing | 0 | 34 |
+| Node positions differing | 0 | 4 (27 on 10 December) |
+| Floor offsets differing | 0 of 8730 | 16 of 9895 (17) |
+| Node flags differing | 11 (0) | 0 (34) |
 | Per-node ids, hints, entity CRC | equal | equal |
-| Links ours / retail | 4636 / 4659 | 5599 / 5609 |
-| Shared | 4628 (99.3%) | 5554 (99.0%) |
-| Ours only / retail only | 8 / 31 | 45 / 55 |
+| Links ours / retail | 4635 / 4659 | 5602 / 5609 |
+| Shared | 4628 (99.3%) | 5567 (99.3%; 5554) |
+| Ours only / retail only | 7 / 31 | 35 / 42 (45 / 55) |
 | Traverse links matched | 62 of 62 | 61 of 61 |
-| Hull flags differing on shared links | 181 of 23140 | 572 of 27770 |
-| Time, 16 processes | 10 min | 19 min |
+| Hull flags differing on shared links | 172 of 23140 (181) | 558 of 27835 (572) |
+| Zones equal, hulls 0-4 | 1746, 1746, 1463, 1746, 1744 | 1978, 1955, 1607, 1978, 1936 |
+| Zone tables equal, hulls 0-4 | all but hull 2 | hulls 0 and 3 |
+| Time, 16 processes | 14 min | 27 min |
 
-mp_boneyard's node differences are the traverse nodes that do not fit the profile
-and node 1568; its flag differences are the 0x4000000 nodes.
+mp_boneyard's node differences are four traverse nodes whose height does not fit
+the profile (1862, 1866, 1919, 1967); mp_airbase's flag differences are the 11
+roof nodes the 0x4000000 rule adds. The zones differ only where the links do:
+from retail's own links the builder's zones are exact.
 
 In game (TFO Core 135, Sentry patch, 10 December 2026), on retail mp_airbase with
 our graph of its entity nodes (the game reported 1622 nodes; built before the
@@ -547,6 +590,12 @@ node drop, which moves 6 of them):
   the goal in both runs, then wandered off about 650 units instead of holding
   it, so both runs fail the hold check; it came back to the start
   (`run-mp_airbase-grunt`, `-grunt-2`).
+- the same grunt route with retail's own graph (11 December 2026,
+  `run-mp_airbase-grunt-retailgraph`) does the same: it reaches the goal, holds
+  about 10 seconds, wanders about 1,500 units and dies. With our full graph
+  (traverse nodes included, `run-mp_airbase-grunt-oursfull`) it reaches both
+  ends and holds at the start. Leaving the goal is the game's grunt AI, not the
+  graph.
 
 Evidence: `.local/respawn/tf1-ain-gen/retail/ingame/` and `traverse/`.
 

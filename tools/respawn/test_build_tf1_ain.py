@@ -4,9 +4,9 @@ import struct
 import unittest
 
 from build_tf1_ain import traverse_nodes as find_traverse_nodes  # noqa: E402
-from build_tf1_ain import (FLOOR_EPSILON, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
+from build_tf1_ain import (FLOOR_EPSILON, FLOOR_MASK, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
                            brush_volumes, inside_volumes, find_nodes, find_traverses, generate, ground_move, hull_mask, neighbours, place, reach, read_graph,
-                           serialize)
+                           serialize, titanless_areas, traverse_tilts, zones)
 
 
 def world(boxes, contents=1, cells=None):
@@ -207,7 +207,8 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(human[0], human[1])
         self.assertNotEqual(human[1], human[2])
         self.assertEqual(human[2], human[5])               # walks under the 100-unit ceiling
-        self.assertEqual(titan[5], ZONE_SOLO)              # a 235-unit titan cannot walk under it
+        self.assertEqual(titan[5], ZONE_INVALID)           # a 235-unit titan does not fit under it (retail: 2)
+        self.assertEqual(titan[4], ZONE_SOLO)              # alone on top of the wall, but it fits there
         # starts in the ceiling brush but leaves it going down: lands on the floor (TFO, e1m1)
         self.assertAlmostEqual(graph['nodes'][5]['offsets'][4], 0.0 - 8 + FLOOR_EPSILON)
         self.assertEqual(graph['nodes'][4]['floor'], 256.0)
@@ -248,10 +249,50 @@ class GraphTests(unittest.TestCase):
         # 1/32 above the floor, as retail's (0.03 above).
         self.assertEqual([n['origin'] for n in added], [(4, 0, 64.03125), (100, 0, 0.03125)])
         self.assertEqual([(n['nodeid'], n['flags']) for n in added], [(2, 0x800000), (3, 0x1000000)])
-        self.assertEqual(pairs, [(0, 1, [32, 0, 0, 0, 0])])
+        self.assertEqual(pairs, [(0, 1, [32, 0, 0, 0, 0], 2)])
         self.assertEqual(len(warnings), 1)
-        graph = generate(nodes([(-32, 0, 65), (200, 0, 1)]) + added, w, extra_links=[(2, 3, [32, 0, 0, 0, 0])])
+        graph = generate(nodes([(-32, 0, 65), (200, 0, 1)]) + added, w, extra_links=[(2, 3, [32, 0, 0, 0, 0], 2)])
         self.assertIn((2, 3, [32, 0, 0, 0, 0]), graph['links'])
+
+    def test_tilted_traverse_turns_its_offsets(self):
+        # Retail mp_boneyard: a traverse with pitch places its nodes with the entity's whole
+        # rotation, the animation's up offset included.
+        w = world([((-512, -512, -32), (512, 512, 0))])
+        profile = {'types': {'1': {'start': [0, 0], 'end': [100, 0], 'start_yaw': 0, 'end_yaw': 0, 'move': 32,
+                                   'start_up': 0, 'end_up': -40}}}
+        ents = [{'classname': 'traverse', 'origin': '0 0 64', 'angles': '10 90 0', 'traversetype': '1'}]
+        added, _ = find_traverse_nodes(find_traverses(ents), profile, w, 1, [], traverse_tilts(ents))
+        pitch = math.radians(10)
+        self.assertAlmostEqual(added[1]['origin'][0], 0.0, places=6)
+        self.assertAlmostEqual(added[1]['origin'][1], 100 * math.cos(pitch) - 40 * math.sin(pitch), places=4)
+
+    def test_titanless_area_left_by_a_long_drop(self):
+        # Retail flag 0x4000000 (fitted): a walk area with no titan zone that a value-64
+        # traverse leaves; a value-32 traverse does not count.
+        valid = [{'valid': [True] * 4 + [k >= 2]} for k in range(4)]
+        walk, human = [1, 1, 1, 1, 1], [1, 1, 1, 1, 0]
+        for move, want in ((64, [0, 1]), (32, [])):
+            links = [(0, 1, human), (1, 2, [move, 0, 0, 0, 0]), (2, 3, walk)]
+            traverses = {(1, 2): (1, 2, 9)}
+            table, _ = zones(valid, links, traverses)
+            self.assertEqual(titanless_areas(valid, links, table, traverses), want)
+
+    def test_traverse_zones_as_retail(self):
+        # All 17 retail graphs: walk links join zones in node order; a traverse of type 4 or
+        # 5 only lets its start's zone reach its end's, for every hull; other types join
+        # the human hull's zones.
+        valid = [{'valid': [True] * 5} for _ in range(6)]
+        walk = [1, 1, 1, 1, 1]
+        links = [(0, 1, walk), (2, 3, walk), (4, 5, walk), (1, 2, [32, 0, 0, 0, 0]), (3, 4, [64, 0, 0, 0, 0])]
+        (human, *rest), reach = zones(valid, links, {(1, 2): (1, 2, 5), (3, 4): (4, 3, 9)})
+        self.assertEqual(human, ([4, 4, 5, 5, 5, 5], 2))
+        self.assertEqual(reach[0], {(0, 1)})
+        self.assertEqual(rest[0], ([4, 4, 5, 5, 6, 6], 3))
+        self.assertEqual(reach[1], {(0, 1)})
+        # reachability is closed over chains of one-way traverses
+        (human, *_), reach = zones(valid, links, {(1, 2): (1, 2, 4), (3, 4): (3, 4, 5)})
+        self.assertEqual(human, ([4, 4, 5, 5, 6, 6], 3))
+        self.assertEqual(reach[0], {(0, 1), (0, 2), (1, 2)})
 
     def test_indoor_area_brushes_contain_nodes(self):
         # Retail node flag 0x80000: inside a trigger_indoor_area brush (17 retail maps).
@@ -286,6 +327,33 @@ class GraphTests(unittest.TestCase):
         self.assertAlmostEqual(node['origin'][2], 0.03125 + 9.0, places=4)
         t = w.trace((0, 0, 286.1), (0, 0, -100), (-16, -16, 0), (16, 16, 72), mask=0x2400B)
         self.assertAlmostEqual(t['end'][2], 286.03125, places=3)
+
+    def test_node_drop_inside_a_prop_meets_no_props(self):
+        # Retail mp_boneyard node 1568: inside pipe props above a catwalk of floor-panel
+        # props, it drops to the ground; without the pipes it lands on the catwalk.
+        for inside, want in ((True, 0.03125 + 9.0), (False, 200.03125 + 9.0)):
+            w = world([FLOOR])
+            props = [('models/panel.mdl', (0.0, 0.0, 180.0), (0.0, 0.0, 0.0), 1.0)]
+            if inside:
+                props.append(('models/pipe.mdl', (0.0, 0.0, 280.0), (0.0, 0.0, 0.0), 1.0))
+            add_props(w, props, {'models/panel.mdl': [cube_piece(10.0)], 'models/pipe.mdl': [cube_piece(30.0)]}, [])
+            node = nodes([(0, 0, 300)])[0]
+            place([node], w, [])
+            self.assertAlmostEqual(node['origin'][2], want, places=3)
+
+    def test_walk_ending_on_a_steep_prop_face_fails(self):
+        # server_local 0x625f00: a walk that ends on a prop face more than half a step up
+        # must find it walkable (normal z 0.707); the same face as world geometry passes.
+        w = world([FLOOR])
+        add_props(w, [('models/m.mdl', (80.0, 0.0, -60.0), (40.0, 0.0, 0.0), 1.0)],
+                  {'models/m.mdl': [cube_piece(40.0)]}, [])
+        floor = w.trace((76, 0, 200), (76, 0, -10), (-16, -16, 0), (16, 16, 72), FLOOR_MASK)
+        self.assertLess(floor['normal'][2], 0.707)
+        end = (76.0, 0.0, floor['end'][2] + 0.03125)
+        self.assertFalse(ground_move(w, (0.0, 0.0, 0.03125), end, HULLS[0], FLOOR_MASK))
+        real = w.trace
+        w.trace = lambda *a, **k: {**real(*a, **k), 'prop': False}
+        self.assertTrue(ground_move(w, (0.0, 0.0, 0.03125), end, HULLS[0], FLOOR_MASK))
 
     def test_node_without_floor_warns(self):
         graph = generate(nodes([(0, 0, 8), (5000, 0, 8)]), world([FLOOR]))

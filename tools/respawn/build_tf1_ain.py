@@ -78,6 +78,8 @@ NODE_GROUND = 2
 NODE_SPECTRE, SF_NODE_SPECTRE = 0x2000000, 0x100000   # node flag, and the spawnflag it comes from
 NODE_TRAVERSE_START, NODE_TRAVERSE_END = 0x800000, 0x1000000   # retail traverse node pairs
 TRAVERSE_DROP = 32.0   # traverse nodes drop a flat human-wide box from this far above the entity
+TRAVERSE_ONE_WAY = (4, 5)  # traversetypes that only let one zone reach another (all 17 retail graphs)
+NODE_TITANLESS_AREA = 0x4000000  # retail: a walk area no titan reaches that a long drop leaves (fitted)
 NODE_INDOOR = 0x80000  # retail: the node lies inside a trigger_indoor_area brush (TFO's builder leaves it 0)
 NODE_TAIL = '<Bi5h5Bhh8B'  # after origin, yaw and 5 hull floor offsets (9 floats)
 
@@ -331,7 +333,8 @@ class Collision:
         """
         lo = [min(p0[k], p1[k]) + mins[k] - 1.0 for k in range(3)]
         hi = [max(p0[k], p1[k]) + maxs[k] + 1.0 for k in range(3)]
-        result = {'fraction': 1.0, 'start_solid': False, 'all_solid': False, 'hit_sky': False}
+        result = {'fraction': 1.0, 'start_solid': False, 'all_solid': False, 'hit_sky': False, 'normal': None,
+                  'prop': False}
         seen, hits, left = set(), [], 0.0
         for cell in self._cells(lo, hi):
             for index in self.grid.get(cell, ()):
@@ -373,13 +376,14 @@ class Collision:
                             left = max(left, leave)
                         continue
                     if enter < leave + GRAZE and enter > -1.0 and enter < 1.0:
-                        hits.append((max(enter, 0.0), lead is not None and self.sky[index][lead]))
+                        hits.append((max(enter, 0.0), lead is not None and self.sky[index][lead],
+                                     planes[lead][0] if lead is not None else None, index >= self.world_brushes))
         for fraction, inside, sky in (self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi) if triangles else ()):
             result['start_solid'] |= inside
-            hits.append((fraction, sky))
-        for fraction, sky in hits:
+            hits.append((fraction, sky, None, False))
+        for fraction, sky, normal, prop in hits:
             if left <= fraction < result['fraction']:
-                result['fraction'], result['hit_sky'] = fraction, sky
+                result['fraction'], result['hit_sky'], result['normal'], result['prop'] = fraction, sky, normal, prop
         return self._finish(result, p0, p1)
 
     def drop_on_triangles(self, centre, drop, radius, half_height, mask):
@@ -630,25 +634,36 @@ def find_traverses(ents):
     return out
 
 
-def traverse_nodes(traverses, profile, world, first_nodeid, warnings):
+def traverse_tilts(ents):
+    """Each `traverse` entity's (pitch, roll), in the order of find_traverses."""
+    return [tuple(float(v) for v in (ent.get('angles', '0 0 0').split() + ['0', '0'])[0:3:2])
+            for ent in ents if ent.get('classname') == 'traverse']
+
+
+def traverse_nodes(traverses, profile, world, first_nodeid, warnings, tilts=None):
     """The start and end node of each traverse, as retail graphs hold them after the entity
     nodes (TFO's builder makes none): offsets per traversetype in the entity's frame from
-    PROFILE (tf1_traverse_profile.py, measured from the user's own retail graphs), each
+    PROFILE (tf1_traverse_profile.py, measured from the user's own retail graphs), turned
+    by the entity's yaw and its pitch and roll (TILTS; retail mp_boneyard's 14 tilted
+    traverses, the up offset included, to 0.005 units), each
     node on the floor under it (a flat box as wide as the human hull dropped from
     TRAVERSE_DROP above the entity; 242 of 246 retail nodes on mp_airbase and mp_boneyard),
     and one link between them for the human hull with the profile's move value.
-    Returns (nodes, links) with link indices relative to the first new node."""
+    Returns (nodes, links): links are (start, end, hulls, traversetype), indices relative
+    to the first new node."""
     out, links = [], []
     nodeid = first_nodeid
-    for x, y, z, yaw, kind in traverses:
+    for index, (x, y, z, yaw, kind) in enumerate(traverses):
         spec = profile['types'].get(str(kind))
         if spec is None:
             warnings.append(f'traverse type {kind} at {x:g} {y:g} {z:g}: not in the traverse profile; no nodes')
             continue
-        c, n = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
-        for (forward, left), turn, flag in ((spec['start'], spec['start_yaw'], NODE_TRAVERSE_START),
-                                            (spec['end'], spec['end_yaw'], NODE_TRAVERSE_END)):
-            px, py = x + forward * c - left * n, y + forward * n + left * c
+        pitch, roll = tilts[index] if tilts else (0.0, 0.0)
+        m = angle_matrix(pitch, yaw, roll)
+        for key, turn, flag in (('start', spec['start_yaw'], NODE_TRAVERSE_START),
+                                ('end', spec['end_yaw'], NODE_TRAVERSE_END)):
+            offset = (*spec[key], spec.get(f'{key}_up', 0.0))
+            px, py = (x + sum(m[0][k] * offset[k] for k in range(3)), y + sum(m[1][k] * offset[k] for k in range(3)))
             top = z + TRAVERSE_DROP
             t = world.trace((px, py, top), (px, py, top - 2048.0), (-16.0, -16.0, 0.0), (16.0, 16.0, 0.0), MOVE_MASK)
             if t['fraction'] >= 1.0:
@@ -656,7 +671,7 @@ def traverse_nodes(traverses, profile, world, first_nodeid, warnings):
             out.append({'origin': (px, py, t['end'][2] if t['fraction'] < 1.0 else z),
                         'yaw': yaw + turn, 'nodeid': nodeid, 'flags': flag})
             nodeid += 1
-        links.append((len(out) - 2, len(out) - 1, [spec['move'], 0, 0, 0, 0]))
+        links.append((len(out) - 2, len(out) - 1, [spec['move'], 0, 0, 0, 0], kind))
     return out, links
 
 
@@ -683,7 +698,9 @@ def place(nodes, world, warnings):
     First the whole human hull drops NODE_DROP from 0.1 above the node (mask 0x2400B; a
     piece it starts in does not stop it, nor anything else until it leaves a world
     brush that holds the node's own point: 4 retail nodes inside titan clip fall
-    through the grates in it). If the floor is more than NODE_DROP_HEIGHT
+    through the grates in it). A drop that starts inside a static prop meets no props at
+    all (retail mp_boneyard node 1568, inside pipes above a catwalk of floor-panel props,
+    lands on the ground 350 below). If the floor is more than NODE_DROP_HEIGHT
     below, the node itself moves to half the human step (9) above the trace's end:
     retail and TFO-built graphs hold that height, not the entity's (35 nodes on
     mp_airbase and mp_boneyard). Only the AIN keeps the moved node.
@@ -692,8 +709,10 @@ def place(nodes, world, warnings):
     for i, node in enumerate(nodes):
         x, y, z = node['origin']
         top = z + 0.1
-        drop = world.trace((x, y, top), (x, y, top - NODE_DROP), (-w0, -w0, 0.0), (w0, w0, h0), mask=FLOOR_MASK,
-                           leave_solid=True)
+        box = ((x, y, top), (x, y, top - NODE_DROP), (-w0, -w0, 0.0), (w0, w0, h0))
+        drop = world.trace(*box, mask=FLOOR_MASK, leave_solid=True)
+        if drop['start_solid'] and world.trace(*box, mask=FLOOR_MASK, brushes=False, triangles=False)['start_solid']:
+            drop = world.trace(*box, mask=FLOOR_MASK, leave_solid=True, props=False)
         if top - drop['end'][2] > NODE_DROP_HEIGHT:
             z = drop['end'][2] + step0 / 2
             node['origin'] = (x, y, z)
@@ -803,8 +822,8 @@ def _step_up(world, t, pos, goal, direction, size, hull, mask, steep):
 
 def _check_step(world, start, direction, size, hull, mask, steep):
     """CAI_MoveProbe::CheckStep (server_local 0x626730): one step of SIZE along
-    DIRECTION from START (feet). Returns (end, blocked); END is None if the step
-    failed outright."""
+    DIRECTION from START (feet). Returns (end, blocked, ground): END is None if
+    the step failed outright; GROUND is the trace down to the step's floor."""
     w, h, _, step = hull
     mins, maxs = (-w, -w, 0.0), (w, w, h)
     drop = 2.0 if steep else 1.0      # GetStepDownMultiplier (0x635d00) for the builder's NPC
@@ -816,13 +835,13 @@ def _check_step(world, start, direction, size, hull, mask, steep):
         climbed = True
         ok, goal, blocked = _step_up(world, t, pos, goal, direction, size, hull, mask, steep)
         if not ok:
-            return None, True
+            return None, True, None
     bottom = start[2] - step * drop - MOVE_HEIGHT_EPSILON - (step * drop if climbed else 0.0)
     down = world.trace(goal, (goal[0], goal[1], bottom), mins, maxs, mask)
     if down['fraction'] >= 1.0 or not stand(world, down['end'], hull, mask, drop):
-        return None, True
+        return None, True, None
     land = down['end']
-    return (land[0], land[1], land[2] + MOVE_HEIGHT_EPSILON), blocked
+    return (land[0], land[1], land[2] + MOVE_HEIGHT_EPSILON), blocked, down
 
 
 def ground_move(world, start, end, hull, mask):
@@ -833,6 +852,10 @@ def ground_move(world, start, end, hull, mask):
     steep link); a clean step counts in full even if a climb cut it short, so on
     steep slopes the walker can fall behind. The last step must be clean and the
     walk must end within max(h/2, step + 0.1) of END's height.
+
+    Then the ground check (0x625f00): if the last step's floor is a prop more
+    than half a step above START, its surface must be walkable (normal z 0.707
+    or more). It refuses small-hull links that end on a stair tread's edge.
 
     A link is steep when its rise squared exceeds a quarter of its run squared
     (ComputeConnection sets NPC flag 0x10): then down traces reach two steps,
@@ -849,7 +872,7 @@ def ground_move(world, start, end, hull, mask):
     pos, clear, blocked = start, 0.0, False
     while total - clear >= 0.001:
         size = min(LOCAL_STEP, total - clear)
-        land, blocked = _check_step(world, pos, direction, size, hull, mask, steep)
+        land, blocked, ground = _check_step(world, pos, direction, size, hull, mask, steep)
         if land is None:
             return False
         moved = math.hypot(land[0] - pos[0], land[1] - pos[1]) if blocked else size
@@ -857,7 +880,12 @@ def ground_move(world, start, end, hull, mask):
             return False
         clear += moved
         pos = land
-    return not blocked and abs(pos[2] - end[2]) <= max(0.5 * h, step + 0.1)
+    if blocked or abs(pos[2] - end[2]) > max(0.5 * h, step + 0.1):
+        return False
+    if ground['prop'] and ground['end'][2] - start[2] > 0.5 * step and (
+            ground['normal'] is None or ground['normal'][2] < 0.707):
+        return False
+    return True
 
 
 def walkable(world, a, b, hull):
@@ -963,8 +991,14 @@ def build_links(nodes, world, workers=1, load=None):
     return [(i, j, hulls) for (i, j), hulls in zip(pairs, results) if any(hulls)]
 
 
-def zones(nodes, links):
-    result = []
+def zones(nodes, links, traverses=None):
+    """Per hull, (zone of each node, zone count), and per hull the (zone, zone) pairs that
+    one-way traverses reach, as all 17 retail graphs hold them for every hull. A walk link
+    for the hull joins zones, numbered in node order. TRAVERSES maps a link (i, j), i < j,
+    to its (start, end, traversetype): types TRAVERSE_ONE_WAY let the start's zone reach the
+    end's (closed over chains) for every hull; the others join zones for the human hull only."""
+    traverses = traverses or {}
+    result, reaches = [], []
     for h in range(len(HULLS)):
         parent = list(range(len(nodes)))
 
@@ -973,11 +1007,21 @@ def zones(nodes, links):
                 parent[v] = parent[parent[v]]
                 v = parent[v]
             return v
-        linked = set()
+        linked, one_way = set(), []
         for i, j, hulls in links:
-            if hulls[h]:
-                parent[root(i)] = root(j)
+            traverse = traverses.get((i, j))
+            if traverse is not None and hulls[h] != 1:
+                if traverse[2] in TRAVERSE_ONE_WAY:
+                    one_way.append(traverse[:2])
+                if h != 0:
+                    continue
                 linked.update((i, j))
+                if traverse[2] in TRAVERSE_ONE_WAY:
+                    continue
+            elif not hulls[h]:
+                continue
+            parent[root(i)] = root(j)
+            linked.update((i, j))
         ids, zone = {}, []
         for i, node in enumerate(nodes):
             if not node['valid'][h]:
@@ -986,8 +1030,22 @@ def zones(nodes, links):
                 zone.append(ZONE_SOLO)
             else:
                 zone.append(ids.setdefault(root(i), FIRST_ZONE + len(ids)))
+        step = {}
+        for a, b in one_way:
+            if zone[a] >= FIRST_ZONE and zone[b] >= FIRST_ZONE and zone[a] != zone[b]:
+                step.setdefault(zone[a] - FIRST_ZONE, set()).add(zone[b] - FIRST_ZONE)
+        reach = set()
+        for start in step:
+            seen, queue = {start}, [start]
+            while queue:
+                for nxt in step.get(queue.pop(), ()):
+                    if nxt not in seen:
+                        seen.add(nxt)
+                        queue.append(nxt)
+            reach |= {(start, z) for z in seen if z != start}
         result.append((zone, len(ids)))
-    return result
+        reaches.append(reach)
+    return result, reaches
 
 
 def clusters(nodes, links):
@@ -1020,22 +1078,73 @@ def clusters(nodes, links):
     return owner, groups, centres, order
 
 
+def mark_unfit(nodes, links, world):
+    """Retail zone 2, "doesn't fit" (Respawn's tools; TFO's builder writes universal zones):
+    a node with no link for a hull, where the whole hull, raised by its step height above the
+    node's resting height for that hull, starts in solid (the hull's move mask). The node is
+    then not valid for that hull. Measured on retail mp_airbase: every hull's zones 1 and 2
+    match but one titan node."""
+    linked = [set() for _ in HULLS]
+    for i, j, hulls in links:
+        for h, value in enumerate(hulls):
+            if value:
+                linked[h].update((i, j))
+    for i, node in enumerate(nodes):
+        x, y, z = node['origin']
+        for h, (w, height, lift, step) in enumerate(HULLS):
+            if i in linked[h] or not node['valid'][h]:
+                continue
+            p = (x, y, z + node['offsets'][h] - lift + step)
+            # a quarter-unit move: the trace's start-solid flag for the box at P
+            if world.trace(p, (x + 0.25, y, p[2]), (-w, -w, 0.0), (w, w, height), hull_mask(w, height))['start_solid']:
+                node['valid'][h] = False
+
+
+def titanless_areas(nodes, links, zone_table, traverses):
+    """Nodes that get retail's flag 0x4000000 (fitted, not decoded): the human hull's walk
+    area holds no node with a titan zone, and a traverse with move value 64 starts in it.
+    Respawn's tools set it on 1966 nodes of 8 retail maps. Given retail's links, this rule
+    sets 1926 of them and 111 others over all 17 maps: exact on 13, including mp_boneyard;
+    mp_airbase gets 11 retail lacks (a roof left by one type-8 drop)."""
+    parent = list(range(len(nodes)))
+
+    def root(v):
+        while parent[v] != v:
+            parent[v] = parent[parent[v]]
+            v = parent[v]
+        return v
+    for i, j, hulls in links:
+        if hulls[0] == 1:
+            parent[root(i)] = root(j)
+    titan = {root(i) for i, z in enumerate(zone_table[len(HULLS) - 1][0]) if z >= FIRST_ZONE}
+    move = {(i, j): hulls[0] for i, j, hulls in links}
+    drops = {root(start) for key, (start, _, _) in traverses.items() if move.get(key) == 64}
+    areas = drops - titan
+    return [i for i in range(len(nodes)) if root(i) in areas]
+
+
 def generate(nodes, world, workers=1, load=None, extra_links=()):
     """Place nodes, link them and group them; returns what serialize() writes. EXTRA_LINKS
-    (i, j, hulls) replace any walk link between the same nodes (retail traverse links hold
-    only the move value: 123 of 123 on mp_airbase and mp_boneyard)."""
+    (start, end, hulls[, traversetype]) replace any walk link between the same nodes (retail
+    traverse links hold only the move value: 123 of 123 on mp_airbase and mp_boneyard)."""
     warnings = []
     place(nodes, world, warnings)
     links = build_links(nodes, world, workers, load)
+    traverses = {}
     if extra_links:
         merged = {(i, j): list(h) for i, j, h in links}
-        for i, j, hulls in extra_links:
+        for i, j, hulls, *kind in extra_links:
             key = (min(i, j), max(i, j))
             merged[key] = list(hulls)
+            if kind:
+                traverses[key] = (i, j, kind[0])
         links = [(i, j, merged[(i, j)]) for i, j in sorted(merged)]
-    zone_table = zones(nodes, links)
+    mark_unfit(nodes, links, world)
+    zone_table, reaches = zones(nodes, links, traverses)
+    for i in titanless_areas(nodes, links, zone_table, traverses):
+        nodes[i]['flags'] = nodes[i].get('flags', 0) | NODE_TITANLESS_AREA
     owner, groups, centres, cluster_links = clusters(nodes, links)
-    return {'nodes': nodes, 'links': links, 'zones': zone_table, 'owner': owner, 'clusters': groups,
+    return {'nodes': nodes, 'links': links, 'zones': zone_table, 'reach': reaches, 'owner': owner, 'clusters': groups,
             'centres': centres, 'cluster_links': cluster_links, 'warnings': warnings}
 
 
@@ -1057,10 +1166,11 @@ def serialize(revision, crc, graph):
     out += struct.pack('<h', len(hints))            # traverse records
     for hint in hints:
         out += struct.pack('<4fi', *hint)
-    for _, count in zone_table:                     # zone reachability: each zone reaches itself
+    reaches = graph.get('reach') or [set()] * len(zone_table)
+    for (_, count), reach in zip(zone_table, reaches):   # zone reachability: bit a * count + b
         bits = count * count
         words = (bits + 31) // 32
-        value = sum(1 << (z * count + z) for z in range(count))
+        value = sum(1 << (z * count + z) for z in range(count)) | sum(1 << (a * count + b) for a, b in reach)
         out += struct.pack('<ihh', count, bits, words)
         out += struct.pack('<%dI' % words, *((value >> (32 * k)) & 0xffffffff for k in range(words)))
     centres, cluster_links = graph['centres'], graph['cluster_links']
@@ -1195,11 +1305,12 @@ def build(bsp, model_roots=(), flight_profile=None, workers=None, traverse_profi
     if traverse_profile is not None:
         first = len(nodes)
         added, pairs = traverse_nodes(traverses, traverse_profile, world,
-                                      max((n['nodeid'] for n in nodes), default=0) + 1, prop_warnings)
+                                      max((n['nodeid'] for n in nodes), default=0) + 1, prop_warnings,
+                                      traverse_tilts(ents))
         nodes += added
         if len(nodes) > 32767:
             raise ValueError('more than 32767 nodes with the traverse nodes')
-        extra_links = [(first + i, first + j, hulls) for i, j, hulls in pairs]
+        extra_links = [(first + i, first + j, hulls, kind) for i, j, hulls, kind in pairs]
     graph = generate(nodes, world, workers or os.cpu_count() or 1, functools.partial(load_world_only, bsp, roots),
                      extra_links)
     indoor = brush_volumes(load_records(bsp, inventory), ents, 'trigger_indoor_area')

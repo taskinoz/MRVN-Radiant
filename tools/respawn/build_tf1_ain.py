@@ -71,6 +71,7 @@ PROP_CONTENTS = 0x1
 SKY_FLAGS = 0x2 | 0x4          # TEXTURE_DATA flags SURF_SKY2D, SURF_SKY
 DIST_EPSILON = 0.03125
 SNAP_NORMAL = 1e-5      # prop plane normal components smaller than this are rounding: zero
+PROP_CLOSING = 1e-4    # vphysics: a box that nears a prop by less than this over a trace only slides past
 GRAZE = 1e-5          # a box that only grazes an edge (enter == leave) counts as a hit (float32 engine)
 TRIANGLE_VISIBILITY = True  # visibility rays meet patches (one-sided)
 ENGINE_TRIANGLES = True     # hulls meet triangles as engine.dll's triangle solid (False: the older capsule model)
@@ -104,6 +105,47 @@ def reach(n, mins, maxs):
     radius = max(maxs[0] - mins[0], maxs[1] - mins[1]) / 2
     half = (maxs[2] - mins[2]) / 2
     return sum(n[k] * (mins[k] + maxs[k]) / 2 for k in range(3)) - radius - abs(n[2]) * (half - radius)
+
+
+def prop_contact(planes, p0, p1, mins, maxs, stop):
+    """Where a box moving from P0 to P1 meets a prop's convex piece: None, or (fraction,
+    plane index), with index None if it starts inside.
+
+    vphysics.dll (TFO, 0x18004aaa0) measures the distance between the box's whole sweep and
+    the piece, with PLANES (faces, axes and edge bevels) as its candidates here:
+    - They overlap: contact, backed off until the gap is STOP.
+    - They come nearer than STOP: contact only if the box is still closing when the sweep
+      ends, by more than PROP_CLOSING; then where the gap would be STOP, counted back from
+      the end. A box sliding past an edge at a steady gap meets nothing, however near.
+    - Closing by under a tenth of STOP from over nine tenths of it is no contact either."""
+    inside, enter, leave, lead, apart = True, 0.0, 1.0, None, False
+    gap, nearest, closing = None, None, 0.0
+    for side, (n, d) in enumerate(planes):
+        d = d - box_reach(n, mins, maxs)
+        a = sum(n[k] * p0[k] for k in range(3)) - d
+        b = sum(n[k] * p1[k] for k in range(3)) - d
+        if gap is None or b > gap:
+            gap, nearest, closing = b, side, a - b
+        if a > 0:
+            inside = False
+            if b > 0:
+                if min(a, b) >= stop:
+                    return None
+                apart = True
+            elif lead is None or a / (a - b) > enter:
+                enter, lead, back = a / (a - b), side, stop / (a - b)
+        elif b > 0:
+            leave = min(leave, a / (a - b))
+    if gap is None:
+        return None
+    if inside:
+        return 0.0, None
+    if not apart and enter < leave:
+        return max(enter - back, 0.0), lead
+    unit = stop / DIST_EPSILON      # the engine tests in the prop's own space
+    if not 0.0 <= gap < stop or closing <= PROP_CLOSING * unit or (closing <= stop / 10 and gap >= stop * 9 / 10):
+        return None
+    return max(1.0 - (stop - gap) / closing, 0.0), nearest
 
 
 class Collision:
@@ -148,7 +190,7 @@ class Collision:
                 for (prim,) in records[89][start:start + count]:
                     note(prim)
         self.brushes, self.contents, self.sky = [], [], []
-        self.stops = {}     # piece index -> trace stop distance, where it is not DIST_EPSILON (props)
+        self.scales = {}    # prop piece index -> its scale
 
         def sky_of(prop):
             texture = prop & 0x1ff
@@ -259,7 +301,7 @@ class Collision:
                 if hit is not None:
                     yield hit[0], hit[1], sky
 
-    def add_convex(self, points, planes, edges=(), contents=PROP_CONTENTS, sky=None, stop=DIST_EPSILON):
+    def add_convex(self, points, planes, edges=(), contents=PROP_CONTENTS, sky=None, scale=1.0):
         """Add a convex piece (static props): its points, outward planes and edges.
 
         A box sweep against face planes alone reports contact near edges where
@@ -290,8 +332,7 @@ class Collision:
         index = len(self.brushes)
         self.brushes.append((lo, hi, bevels + faces))
         self.contents.append(contents)
-        if stop != DIST_EPSILON:
-            self.stops[index] = stop
+        self.scales[index] = scale
         self.sky.append([False] * len(bevels) + (list(sky) if sky else [False] * len(faces)))
         for cell in self._cells(lo, hi):
             self.grid.setdefault(cell, []).append(index)
@@ -338,7 +379,7 @@ class Collision:
         hi = [max(p0[k], p1[k]) + maxs[k] + 1.0 for k in range(3)]
         result = {'fraction': 1.0, 'start_solid': False, 'all_solid': False, 'hit_sky': False, 'normal': None,
                   'prop': False}
-        seen, hits, left = set(), [], 0.0
+        seen, hits, pieces, left = set(), [], [], 0.0
         for cell in self._cells(lo, hi):
             for index in self.grid.get(cell, ()):
                 if index in seen or not self.contents[index] & mask:
@@ -349,38 +390,40 @@ class Collision:
                 blo, bhi, planes = self.brushes[index]
                 if any(bhi[k] < lo[k] or blo[k] > hi[k] for k in range(3)):
                     continue
+                if index >= self.world_brushes:
+                    pieces.append(index)
+                    continue
                 enter, leave, lead = -1.0, 1.0, None
-                stop = self.stops.get(index, DIST_EPSILON) if index >= self.world_brushes else DIST_EPSILON
                 start_out = end_out = False
                 for side, (n, d) in enumerate(planes):
-                    d = d - (reach(n, mins, maxs) if index < self.world_brushes else box_reach(n, mins, maxs))
+                    d = d - reach(n, mins, maxs)
                     a = sum(n[k] * p0[k] for k in range(3)) - d
                     b = sum(n[k] * p1[k] for k in range(3)) - d
                     start_out |= a > 0
                     end_out |= b > 0
-                    if a > 0 and (b >= stop or b >= a):
+                    if a > 0 and (b >= DIST_EPSILON or b >= a):
                         break               # entirely in front of this plane
                     if a <= 0 and b <= 0:
                         continue
                     if a > b:
-                        f = (a - stop) / (a - b)
+                        f = (a - DIST_EPSILON) / (a - b)
                         if f > enter:
                             enter, lead = f, side
                     else:
-                        leave = min(leave, (a + stop) / (a - b))
+                        leave = min(leave, a / (a - b))
                 else:
                     if not start_out:
                         result['start_solid'] = True
                         if not end_out:
                             result['all_solid'] = True
                             continue
-                        if leave_solid and index < self.world_brushes and all(
+                        if leave_solid and all(
                                 sum(n[k] * p0[k] for k in range(3)) <= d for n, d in planes):
                             left = max(left, leave)
                         continue
                     if enter < leave + GRAZE and enter > -1.0 and enter < 1.0:
                         hits.append((max(enter, 0.0), lead is not None and self.sky[index][lead],
-                                     planes[lead][0] if lead is not None else None, index >= self.world_brushes))
+                                     planes[lead][0] if lead is not None else None, False))
         for fraction, inside, sky in (self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi) if triangles else ()):
             result['start_solid'] |= inside
             hits.append((fraction, sky, None, False))
@@ -389,6 +432,22 @@ class Collision:
                 result['fraction'], result['hit_sky'], result['normal'], result['prop'] = fraction, sky, normal, prop
         if result['all_solid']:
             result['fraction'] = 0.0
+        # Props come last, along what the world has left of the trace: a hull that lands
+        # before it has slid past a prop's edge is still closing on it (see prop_contact).
+        for index in sorted(pieces):
+            reached = result['fraction']
+            planes = self.brushes[index][2]
+            met = prop_contact(planes, p0, tuple(p0[k] + (p1[k] - p0[k]) * reached for k in range(3)),
+                               mins, maxs, DIST_EPSILON * self.scales[index])
+            if met is None:
+                continue
+            fraction, side = met
+            if side is None:
+                result['start_solid'] = result['all_solid'] = True
+                result['fraction'] = 0.0
+            elif left <= fraction * reached < reached:
+                result['fraction'], result['hit_sky'] = fraction * reached, self.sky[index][side]
+                result['normal'], result['prop'] = planes[side][0], True
         return self._finish(result, p0, p1)
 
     def drop_on_triangles(self, centre, drop, radius, half_height, mask):
@@ -578,7 +637,7 @@ def add_props(world, props, collision, warnings):
                 turned.append((wn, d * scale + sum(wn[k] * origin[k] for k in range(3))))
             # The engine traces a prop in its own space, so it stops 1/32 short there:
             # SCALE / 32 in the world (retail mp_boneyard's scaled props, December 2026).
-            world.add_convex(moved, turned, edges, contents, stop=DIST_EPSILON * scale)
+            world.add_convex(moved, turned, edges, contents, scale=scale)
 
 
 def entities(bsp, inventory):
@@ -854,7 +913,7 @@ def _follow_floor(world, a, b, start, direction, hull, mask, drop):
 def _last_floor(world, a, b, direction, hull, mask, drop):
     """The fallback when nothing lies under a move's end (server_local 0x6260f0): walk
     A to B again and return the last drop that met a floor before one that did not, or
-    None. The search sinks DROP steps every PROBE_STEP units."""
+    None. Each drop reaches DROP steps below the floor found before it (12 of 12 logged)."""
     w, h, _, step = hull
     left = math.dist(a, b)
     size = min(PROBE_STEP, left)
@@ -866,7 +925,7 @@ def _last_floor(world, a, b, direction, hull, mask, drop):
         t = world.trace((x, y, top), (x, y, z), (-w, -w, 0.0), (w, w, h), mask)
         if t['fraction'] >= 1.0:
             break
-        found = t
+        found, z = t, t['end'][2]
     return found
 
 
@@ -1132,10 +1191,11 @@ def _worker_pairs(chunk):
     return [_pair_hulls(_WORKER['world'], a, b, usable) for a, b, usable in chunk]
 
 
-def build_links(nodes, world, workers=1, load=None):
+def build_links(nodes, world, workers=1, load=None, closed=None):
     """Link mutual neighbours that some hull can walk between (matches the engine-built graphs).
     With WORKERS > 1 and LOAD (a picklable function returning the same collision world),
-    the walk tests run in that many processes; the result is the same."""
+    the walk tests run in that many processes; the result is the same. CLOSED, a set, gets
+    the neighbours a human cannot walk between, linked for another hull or not."""
     near = neighbours(nodes, world)
     pairs = [(i, j) for i in range(len(nodes)) for j in sorted(near[i]) if j > i and i in near[j]]
     usable = usable_hulls(nodes, pairs, world)
@@ -1148,6 +1208,8 @@ def build_links(nodes, world, workers=1, load=None):
             results = [h for chunk in pool.map(_worker_pairs, chunks) for h in chunk]
     else:
         results = [_pair_hulls(world, nodes[i], nodes[j], u) for (i, j), u in zip(pairs, usable)]
+    if closed is not None:
+        closed.update(pair for pair, hulls in zip(pairs, results) if not hulls[0])
     return [(i, j, hulls) for (i, j), hulls in zip(pairs, results) if any(hulls)]
 
 
@@ -1208,20 +1270,24 @@ def zones(nodes, links, traverses=None):
     return result, reaches
 
 
-def clusters(nodes, links, world, zone=None):
+def clusters(nodes, links, world, zone=None, closed=()):
     """Group nodes as Respawn's tools do (worked out from the retail graphs, December 2026):
 
     1. In index order, a node joins the cluster with the nearest centre that takes it, or
-       starts a new one. A cluster takes a node if every member does (cluster_pair) and
-       no link between them is closed to humans. ZONE, the human walk zone per node, must
+       starts a new one; of two equally near, the later. A cluster takes a node if every
+       member does (cluster_pair) and is not a neighbour without a human link to it
+       (CLOSED, from build_links, or a link for other hulls only). Pairs that were never
+       neighbours need no link: retail clusters on five maps hold 6,480 of those and no
+       closed neighbours. ZONE, the human walk zone per node, must
        be the same: no retail cluster mixes two.
     2. Once more in index order, a node moves to the nearest cluster that takes it, if that
        is nearer than its own. The last member fills the hole it leaves.
 
     Centres follow every change. Exact on retail mp_box (26 clusters) and mp_mia (115),
-    node order included, with nothing fitted."""
+    node order included, with nothing fitted; mp_npe misses on one node."""
     pos = [n['origin'] for n in nodes]
-    dead = {(i, j) for i, j, hulls in links if not hulls[0]}
+    dead = set(closed) - {(i, j) for i, j, hulls in links if hulls[0]}
+    dead |= {(i, j) for i, j, hulls in links if not hulls[0]}
     known = {}
 
     def takes(members, i):
@@ -1233,12 +1299,15 @@ def clusters(nodes, links, world, zone=None):
                 return False
         return True
 
+    def nearest(point, ids):
+        return sorted(((math.dist(point, centres[k]), k) for k in ids), key=lambda c: (c[0], -c[1]))
+
     def middle(members):
         return tuple(sum(pos[m][k] for m in members) / len(members) for k in range(3))
 
     owner, groups, centres = [], [], []
     for i in range(len(nodes)):
-        for d, k in sorted((math.dist(pos[i], c), k) for k, c in enumerate(centres)):
+        for d, k in nearest(pos[i], range(len(centres))):
             if d <= MAX_LINK and takes(groups[k], i):
                 groups[k].append(i)
                 centres[k] = middle(groups[k])
@@ -1253,7 +1322,7 @@ def clusters(nodes, links, world, zone=None):
         if len(groups[old]) == 1:
             continue
         own = math.dist(pos[i], centres[old])
-        for d, k in sorted((math.dist(pos[i], centres[k]), k) for k in range(len(groups)) if k != old):
+        for d, k in nearest(pos[i], (k for k in range(len(groups)) if k != old)):
             if d >= own:
                 break
             if takes(groups[k], i):
@@ -1418,7 +1487,8 @@ def generate(nodes, world, workers=1, load=None, extra_links=()):
     traverse links hold only the move value: 123 of 123 on mp_airbase and mp_boneyard)."""
     warnings = []
     place(nodes, world, warnings)
-    links = build_links(nodes, world, workers, load)
+    closed = set()
+    links = build_links(nodes, world, workers, load, closed)
     traverses = {}
     if extra_links:
         merged = {(i, j): list(h) for i, j, h in links}
@@ -1432,7 +1502,7 @@ def generate(nodes, world, workers=1, load=None, extra_links=()):
     zone_table, reaches = zones(nodes, links, traverses)
     for i in spectre_areas(nodes, links):
         nodes[i]['flags'] = nodes[i].get('flags', 0) | NODE_SPECTRE_AREA
-    owner, groups, centres = clusters(nodes, links, world, zone_table[0][0])
+    owner, groups, centres = clusters(nodes, links, world, zone_table[0][0], closed)
     ordered = order_links(links, traverses, join_clusters(nodes, links, groups, world))
     links = [(i, j, hulls) for i, j, hulls, _ in ordered]
     return {'nodes': nodes, 'links': links, 'one_way': {(i, j) for i, j, _, way in ordered if way},

@@ -137,9 +137,10 @@ function addresses are RVAs in TFO's `server_local.dll`.
   node moves to the nearest cluster that takes it, if that centre is nearer than its
   own; the last member fills the hole it leaves. Centres (the members' mean) follow
   every change. A cluster takes a node if, for every member: they are at most 720
-  apart, in the same human walk zone, no link between them is closed to humans, the
-  first visibility line (no raised retries) is clear, and a human walks from the
-  member to the node.
+  apart, in the same human walk zone, not neighbours without a human link (pairs that
+  were never neighbours need none), the first visibility line (no raised retries) is clear, and a human walks from the
+  member to the node. Of two equally near centres the later cluster wins (mp_npe
+  node 400, 256 units from both).
 - Cluster joins: after that, each member in list order gets a human-only link
   (1 0 0 0 0) to every member it can't reach over links inside the cluster, if a
   human can walk there. These were most of the retail links the builder missed: 449
@@ -157,10 +158,11 @@ function addresses are RVAs in TFO's `server_local.dll`.
   `info_node_climb` entity in any retail BSP). Retail's unknown bytes are one per
   hull: slots 1-3 always hold 10, slots 0 (human) and 4 (titan) hold 0-10 and
   stay within about 1 of each other; nodes without links hold 0. They measure how
-  enclosed the node is: 10 minus its mean clear distance over 32 directions
-  (capped at 736 units, scaled to 10) matches 61 of mp_box's 81 nodes, and a
-  count of blocked directions 36. Not exact, so the builder writes 10, as TFO's
-  builder does.
+  enclosed the node is. Best fit, 13 December 2026: hull traces in the 8 compass
+  directions, capped at about 700 units, 11.45 x (1 - mean / 700), plus up to 3.3 for a
+  ceiling lower than about 130 above, clamped at 10 and rounded: right on at most 340 of
+  the 409 mp_npe nodes below 10, nearly all others off by 1. Not exact, so the builder
+  writes 10, as TFO's builder does.
 
 ### Move test
 
@@ -204,7 +206,8 @@ only if both directions pass.
      counts as blocked.
   4. The final drop, to a step (times the multiplier) below the last floor, one
      more if it climbed. If it meets nothing, the fallback (0x6260f0) takes the
-     last floor along the path.
+     last floor along the path, each drop reaching a step (times the multiplier)
+     below the floor found before it.
   5. The ground check (0x625f00): a landing more than half a step above the start
      fails on a static prop's face steeper than 45 degrees (normal z < 0.707).
   6. The stand check at the landing.
@@ -286,7 +289,23 @@ which were measured against them.
 
 Static props are traced through VPhysics, in the prop's own space: a hit stops
 1/32 short there, which is scale / 32 in the world (the cement slabs at scale 2.2
-rest 0.04 higher). A placement's last two words (sprp v12) set its contents:
+rest 0.04 higher). `vphysics.dll` (0x4aaa0) measures the distance between the box's whole
+sweep and the convex piece, so near a prop it matters how the trace ends (read and run
+against logged traces, 13 December 2026):
+
+- If they overlap, the box stops where the gap was 1/32.
+- If they only come nearer than 1/32, it is held if it is still closing when the trace
+  ends (by more than 0.0001); sliding past an edge at a steady gap meets nothing.
+- The engine tests props on what the world leaves of the trace. A hull that lands before
+  it has slid past a prop's edge is therefore held, one that drops further is not.
+- A start inside a prop is all-solid, whether or not the hull would leave it.
+
+A hull leaves a world brush at the exact plane crossing, without an epsilon. With these
+rules 957 of 967 logged traces on mp_airbase and mp_boneyard match the engine; six of the
+ten others start inside a terrain triangle, where the engine's answer depends on the order
+it tests triangles in (not modelled).
+
+A placement's last two words (sprp v12) set its contents:
 when the second is set (retail: always 0x200400B) the first replaces
 CONTENTS_SOLID. Only contents that meet the trace mask block: 0x400000 and
 0x480000 props, and those with contents 0, never hold a node up, 0x680000 only titans, 0x4A0000, 0x4B0000 and
@@ -570,29 +589,35 @@ type's offsets and move value from the retail graphs in the user's own TFO
 builder writes TFO's graph: entity nodes only.
 
 Built from each BSP with the profile and compared with retail
-(`compare_retail_full.py`, 13 December 2026, with every rule above):
+(`compare_retail_full.py`, 13 December 2026, after the prop contact and
+closed-neighbour rules):
 
 | | mp_airbase | mp_boneyard | mp_mia | mp_npe |
 | --- | --- | --- | --- | --- |
 | Nodes, positions, node flags, ids, hints, CRC | equal (1746) | equal (1979) | equal (641) | equal (446) |
 | Floor offsets differing | 0 | 6 of 9895 | 0 | 1 of 2230 |
-| Links shared / retail | 4657 / 4659 | 5601 / 5609 | 2118 / 2118 | 1121 / 1122 |
-| Ours only | 4 | 3 | 0 | 1 |
+| Links shared / retail | 4657 / 4659 | 5601 / 5609 | 2118 / 2118 | 1122 / 1122 |
+| Ours only | 3 | 6 | 0 | 0 |
 | Traverse links matched | 62 of 62 | 61 of 61 | none | none |
-| Hull flags differing on shared links | 2 of 23,285 | 14 of 28,005 | 1 of 10,590 | 1 of 5,605 |
-| Zones equal, hulls 0-4 | all; titan 1745 | 1979, 1979, 1973, 1979, 1976 | all | all; hull 2 444 |
+| Hull flags differing on shared links | 0 of 23,285 | 4 of 28,005 | 0 of 10,590 | 1 of 5,610 |
+| Zones equal, hulls 0-4 | all; titan 1745 | 1979, 1979, 1974, 1979, 1976 | all | all; hull 2 444 |
 | Zone tables equal | all | all | all | all |
-| Clusters equal, member order included | 267 of 322 | 251 of 354 | 115 of 115 | 97 of 117 |
-| Time, 16 processes | 12 min | 29 min | 3 min | 5 min |
+| Clusters equal, member order included | 272 of 322 | 254 of 354 | 115 of 115 | 112 of 117 |
+| Time, 16 processes | 12 min | 23 min | 3 min | 4 min |
+
+Against TFO's own rebuild every link is made and the hull flags differ on none of
+mp_airbase's links and 2 of mp_boneyard's (0-58 titan, 1140-1459 spectre: both start
+inside a terrain triangle).
 
 Every link that differs is a cluster join, so it follows from the clusters. mp_box's
 26 clusters are exact too, from retail's own links. Where a map differs, one node taken
-or refused early moves its neighbours: on mp_airbase the first is node 1367, which
-retail's cluster refuses and ours takes (670, 713 units away over flat floor; every
-trace we make is clear). Not explained.
+or refused early moves its neighbours. Two refusals are not explained: mp_npe node 224
+against 217, 218 and 223 (with that one forced all 117 clusters are right), and mp_airbase
+1366 and 1367 against the cluster of 670. The space between is clear and flat in every
+trace we make.
 
-Not decoded: node bytes 16 and 20 (human and titan; 0-10, how enclosed the node is; 65
-of 81 right on mp_box with the best fit). The builder writes TFO's 10.
+Not decoded: node bytes 16 and 20 (human and titan; 0-10, how enclosed the node is) and
+the cluster tail byte that follows from them. The builder writes TFO's 10 and 0.
 
 In game (TFO Core 135, Sentry patch, 10 December 2026), on retail mp_airbase with
 our graph of its entity nodes (the game reported 1622 nodes; built before the

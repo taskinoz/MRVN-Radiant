@@ -8,7 +8,7 @@ from unittest import mock
 import build_tf1_ain
 from build_tf1_ain import traverse_nodes as find_traverse_nodes  # noqa: E402
 from build_tf1_ain import (_beside, FLOOR_EPSILON, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
-                           brush_volumes, inside_volumes, find_nodes, find_traverses, fits, generate, ground_move, hull_mask, neighbours, place, reach, read_graph,
+                           brush_volumes, inside_volumes, find_nodes, find_traverses, fits, generate, ground_move, hull_mask, neighbours, place, prop_contact, reach, read_graph,
                            serialize, spectre_areas, stand, traverse_tilts, usable_hulls, zones)
 
 
@@ -101,6 +101,44 @@ class SweepTests(unittest.TestCase):
         hull = ((-16, -16, 0), (16, 16, 32))
         self.assertLess(w.trace((-30, 2, 0), (-2, 30, 0), *hull)['fraction'], 1.0)
         self.assertEqual(w.trace((-31, 2, 0), (-3, 30, 0), *hull)['fraction'], 1.0)
+
+    def test_prop_contact_follows_vphysics(self):
+        # A hull 1/32 or less from a prop: only one still closing when its sweep ends is held.
+        cube = [((1.0, 0.0, 0.0), 8.0), ((-1.0, 0.0, 0.0), 8.0), ((0.0, 1.0, 0.0), 8.0),
+                ((0.0, -1.0, 0.0), 8.0), ((0.0, 0.0, 1.0), 8.0), ((0.0, 0.0, -1.0), 8.0)]
+        hull = ((-16, -16, 0), (16, 16, 72))
+
+        def meet(p0, p1, planes=cube):
+            return prop_contact(planes, p0, p1, *hull, 1 / 32)
+        fraction, side = meet((-100, 0, 0), (100, 0, 0))
+        self.assertEqual(side, 1)
+        self.assertAlmostEqual(fraction, (76 - 1 / 32) / 200)
+        self.assertIsNone(meet((-100, 24.02, 0), (100, 24.02, 0)))      # slides past at a steady gap
+        self.assertIsNone(meet((0, 24.02, 0), (0, 60, 0)))              # leaves
+        self.assertEqual(meet((0, 24.02, 0), (0, 24.005, 0)), (0.0, 2))  # ends nearer
+        self.assertEqual(meet((0, 0, 0), (100, 0, 0)), (0.0, None))     # starts inside
+        # A face leaning out below ends at an edge: past the edge the hull is free, short of it held.
+        lean = math.hypot(1.0, 0.008)
+        leaning = cube[2:] + [((1 / lean, 0.0, 0.008 / lean), 8.0 / lean), ((1.0, 0.0, 0.0), 8.005)]
+        start = (24.02, 0.0, 0.5)
+        self.assertIsNone(meet(start, (24.02, 0.0, -5.0), leaning))
+        self.assertIsNotNone(meet(start, (24.02, 0.0, -0.4), leaning))
+
+    def test_props_meet_only_what_the_world_leaves_of_a_trace(self):
+        points = [(x, y, z) for x in (-8, 8) for y in (-8, 8) for z in (40, 56)]
+        planes = [((0.0, 0.0, 1.0), 56.0), ((0.0, 0.0, -1.0), -40.0)]
+        hull = ((-16, -16, 0), (16, 16, 16))
+        for boxes, top in (([FLOOR], 56.0), ([((-64, -64, 60), (64, 64, 70))], 70.0)):
+            w = world(boxes)
+            w.add_convex(points, planes)
+            t = w.trace((0, 0, 100), (0, 0, 0), *hull)
+            self.assertAlmostEqual(t['end'][2], top + 1 / 32, places=4)
+            self.assertEqual(bool(t.get('prop')), top == 56.0)
+        # Held by the world at once, it still starts inside a prop (mp_airbase node 1668's titan).
+        w = world([FLOOR])
+        w.add_convex([(x, y, z) for x in (-8, 8) for y in (-8, 8) for z in (0, 16)],
+                     [((0.0, 0.0, 1.0), 16.0), ((0.0, 0.0, -1.0), 0.0)])
+        self.assertTrue(w.trace((0, 0, 0.01), (0, 0, -100), *hull)['start_solid'])
 
     def test_stacked_nodes_need_the_final_height_check(self):
         w = world([FLOOR])
@@ -252,6 +290,17 @@ class GraphTests(unittest.TestCase):
         # a link only other hulls can take keeps its nodes apart
         with mock.patch.object(build_tf1_ain, 'cluster_pair', lambda *a: True):
             self.assertEqual(build_tf1_ain.clusters(around, [(0, 1, [0, 0, 0, 0, 1])], w)[1], [[0], [1]])
+
+    def test_clusters_split_closed_neighbours_and_take_the_later_of_two(self):
+        with mock.patch.object(build_tf1_ain, 'cluster_pair', lambda w, a, b: math.dist(a['origin'], b['origin']) < 300):
+            group = lambda xs, closed=(): build_tf1_ain.clusters([{'origin': (x, 0.0, 0.0)} for x in xs], [], None,
+                                                                closed=closed)[1]
+            self.assertEqual(group((0.0, 100.0)), [[0, 1]])           # never neighbours: no link needed
+            self.assertEqual(group((0.0, 100.0), {(0, 1)}), [[0], [1]])
+            self.assertEqual(group((-200.0, 200.0, 0.0)), [[0], [1, 2]])
+        # a 36-unit platform: neighbours, but a human can only drop off it
+        graph = generate(nodes([(-200, 0, 44), (200, 0, 8)]), world([FLOOR, ((-512, -512, 0), (0, 512, 36))]))
+        self.assertEqual(graph['clusters'], [[0], [1]])
 
     def test_cluster_joins(self):
         # members 0, 1 and 2 share a cluster but only 1 and 2 are linked: 0 gets a human link

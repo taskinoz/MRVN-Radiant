@@ -455,10 +455,20 @@ edges.
     1e09b652...), but wandered between, so its runs fail the goal hold, as they do on
     retail's own graph. In a third run the map's own fighting killed it before its
     order. Evidence `.local/respawn/tf1-ain-gen/retail/ingame/run-mp_airbase-*-clusters*`.
-  - **Still open:** clusters differ in places on three maps (267 of 322 equal on
-    mp_airbase, 251 of 354 on mp_boneyard, 97 of 117 on mp_npe; mp_mia and mp_box are
+  - **Prop contact, 13 December 2026 (offline):** the collision test in TFO's
+    `vphysics.dll` is read and matched: a hull is held by a prop only while it is still
+    closing on it. From the BSP alone mp_mia now equals retail in every link, hull flag,
+    floor offset, zone and cluster; mp_airbase in every hull flag and floor offset, 4657 of
+    4659 links; mp_npe in all 1122 links (1 flag, 1 offset); mp_boneyard in 5601 of 5609
+    links (4 flags, 6 offsets). Against TFO's rebuild: every link, 0 flags differ on
+    mp_airbase, 2 on mp_boneyard. These graphs have not been run in game yet. Evidence:
+    `.local/respawn/tf1-ain-gen/retail/clusters4/` and `side4/`.
+  - **Still open:** clusters differ in places on three maps (272 of 322 equal on
+    mp_airbase, 254 of 354 on mp_boneyard, 112 of 117 on mp_npe; mp_mia and mp_box are
     exact): a few pairs retail refuses look clear to us, and neighbours follow. Node
-    bytes 16/20 (how enclosed a node is) are not decoded; the builder writes TFO's 10.
+    bytes 16/20 (how enclosed a node is) and the cluster tail byte are not decoded; the
+    builder writes TFO's 10 and 0. A hull that starts inside a terrain triangle can get
+    another answer than in the engine (2 flags on mp_boneyard).
   - **Large map, 9 December 2026:** a real level, the local Quake E1M1 port, with
     a node every 64 units on every floor (1720 nodes). 5137 of the 5221 links TFO's
     builder wrote match (98.4%), 1 is ours only, 43 differ in hull flags, 6 of

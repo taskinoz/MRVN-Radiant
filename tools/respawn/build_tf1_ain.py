@@ -44,6 +44,8 @@ PROBE_STEP = 16.0     # CheckStep looks for a floor this often along a move (ser
 GROUND_NORMAL = 0.707  # a static prop's floor more than half a step up must be flatter than this (0x625f00)
 VISIBILITY_HULL = 1   # InitVisibility traces between GetPosition(HULL_SMALL_CENTERED)
 VISIBILITY_RAISE = 70.0  # then retries with either or both ends this much higher
+SIGHT_PLAIN = ((0.0, 0.0),)     # (raise of one end, raise of the other) per line, in order
+SIGHT_RAISED = ((VISIBILITY_RAISE, VISIBILITY_RAISE), (VISIBILITY_RAISE, 0.0), (0.0, VISIBILITY_RAISE))
 FLOOR_SEARCH = 384.0  # InitGroundNodePosition's per-hull drop (server_local 0xda1710)
 FLOOR_BOX = 16.0      # ... with a box this tall, its bottom FLOOR_LIFT above the node (0xda1574)
 FLOOR_LIFT = 1.0
@@ -51,8 +53,6 @@ FLOOR_MASK = 0x2400B  # ... for every hull: no titan clip (0x200000), so titans 
 NODE_DROP = 2048.0    # first, the human hull drops this far from the node (ai_max_node_drop's default)
 NODE_DROP_HEIGHT = 64.0  # ... and a node more than this above its floor moves to half a step above it (0xda161c)
 NEIGHBOUR_DOT = 0.92388  # cos 22.5 degrees
-CLUSTER_RADIUS = 384.0
-CLUSTER_MAX = 12
 # Per hull: half width, height, offset added to the hull 0 floor offset (the
 # centred hulls stand on their lowest point), step height. TFO server_local.dll
 # fills this table at RVA 0x15e8b0-0x15ea90: HUMAN, SMALL_CENTERED,
@@ -81,7 +81,7 @@ NODE_SPECTRE, SF_NODE_SPECTRE = 0x2000000, 0x100000   # node flag, and the spawn
 NODE_TRAVERSE_START, NODE_TRAVERSE_END = 0x800000, 0x1000000   # retail traverse node pairs
 TRAVERSE_DROP = 32.0   # traverse nodes drop a flat human-wide box from this far above the entity
 TRAVERSE_ONE_WAY = (4, 5)  # traversetypes that only let one zone reach another (all 17 retail graphs)
-NODE_TITANLESS_AREA = 0x4000000  # retail: a walk area no titan reaches that a long drop leaves (fitted)
+NODE_SPECTRE_AREA = 0x4000000    # retail: a node that can be walked to from a spectre node
 NODE_INDOOR = 0x80000  # retail: the node lies inside a trigger_indoor_area brush (TFO's builder leaves it 0)
 NODE_TAIL = '<Bi5h5Bhh8B'  # after origin, yaw and 5 hull floor offsets (9 floats)
 
@@ -600,6 +600,7 @@ def entities(bsp, inventory):
 # all 2835 such entities, interleaved). Their cover bits are not generated.
 GROUND_NODE_CLASSES = ('info_node', 'info_node_cover_stand', 'info_node_cover_crouch', 'info_node_cover_left',
                        'info_node_cover_right', 'info_node_safe_hint')
+COVER_SIDE = {98: 90.0, 99: -90.0}  # hinttype cover left, cover right: the yaw a hull steps out to
 
 
 def find_nodes(ents):
@@ -616,7 +617,11 @@ def find_nodes(ents):
         # turns spawnflag 0x100000 (spectre nodes) into node flag 0x2000000 (retail
         # mp_boneyard, rebuilt by TFO, December 2026).
         flags = NODE_SPECTRE if int(ent.get('spawnflags', '0') or 0) & SF_NODE_SPECTRE else 0
-        nodes.append({'origin': origin, 'yaw': yaw, 'nodeid': int(ent.get('nodeid', '0') or 0), 'flags': flags})
+        node = {'origin': origin, 'yaw': yaw, 'nodeid': int(ent.get('nodeid', '0') or 0), 'flags': flags}
+        turn = COVER_SIDE.get(int(ent.get('hinttype', '0') or 0))
+        if turn is not None:
+            node['side'] = (math.cos(math.radians(yaw + turn)), math.sin(math.radians(yaw + turn)))
+        nodes.append(node)
     if not nodes:
         raise ValueError('map has no info_node entities')
     if len(nodes) > 32767:
@@ -990,8 +995,18 @@ def ground_move(world, start, end, hull, mask):
     return not blocked and abs(pos[2] - end[2]) <= max(0.5 * h, step + 0.1)
 
 
+def _beside(node, index):
+    """Where a hull stands for a node (CAI_Node::GetPosition, server_local 0x647f40): above
+    it, but at a cover left or right node one and a half hull widths out to that side."""
+    x, y = node['origin'][:2]
+    if 'side' not in node:
+        return x, y
+    reach = 3.0 * HULLS[index][0]
+    return x + reach * node['side'][0], y + reach * node['side'][1]
+
+
 def _feet(node, index):
-    return node['origin'][0], node['origin'][1], node['feet'][index] + FLOOR_EPSILON
+    return (*_beside(node, index), node['feet'][index] + FLOOR_EPSILON)
 
 
 def is_steep(start, end):
@@ -1045,15 +1060,14 @@ def usable_hulls(nodes, pairs, world):
     return result
 
 
-def visible(world, a, b):
+def visible(world, a, b, raises=SIGHT_PLAIN + SIGHT_RAISED):
     """CAI_NetworkBuilder::InitVisibility (server_local 0x6437a0): a clear line
     between the nodes' small-hull positions, or between them with either or both
-    ends raised by VISIBILITY_RAISE."""
-    pa = (a['origin'][0], a['origin'][1], a['origin'][2] + a['offsets'][VISIBILITY_HULL])
-    pb = (b['origin'][0], b['origin'][1], b['origin'][2] + b['offsets'][VISIBILITY_HULL])
-    for ra, rb in ((0.0, 0.0), (VISIBILITY_RAISE, VISIBILITY_RAISE), (VISIBILITY_RAISE, 0.0), (0.0, VISIBILITY_RAISE)):
-        if world.sweep((pa[0], pa[1], pa[2] + ra), (pb[0], pb[1], pb[2] + rb), props=False,
-                       mask=VISIBILITY_MASK) >= 1.0:
+    ends raised by VISIBILITY_RAISE. Brushes, triangles and static props all block it
+    (TFO's own pass on mp_airbase, logged pair by pair, December 2026)."""
+    pa, pb = ((*_beside(n, VISIBILITY_HULL), n['origin'][2] + n['offsets'][VISIBILITY_HULL]) for n in (a, b))
+    for ra, rb in raises:
+        if world.sweep((pa[0], pa[1], pa[2] + ra), (pb[0], pb[1], pb[2] + rb), mask=VISIBILITY_MASK) >= 1.0:
             return True
     return False
 
@@ -1126,7 +1140,7 @@ def build_links(nodes, world, workers=1, load=None):
     pairs = [(i, j) for i in range(len(nodes)) for j in sorted(near[i]) if j > i and i in near[j]]
     usable = usable_hulls(nodes, pairs, world)
     if workers > 1 and load is not None and len(pairs) >= PARALLEL_PAIRS:
-        slim = [{k: n[k] for k in ('origin', 'feet') if k in n} for n in nodes]
+        slim = [{k: n[k] for k in ('origin', 'feet', 'side') if k in n} for n in nodes]
         size = max(1, len(pairs) // (workers * 8))
         chunks = [[(slim[i], slim[j], u) for (i, j), u in zip(pairs[k:k + size], usable[k:k + size])]
                   for k in range(0, len(pairs), size)]
@@ -1194,34 +1208,166 @@ def zones(nodes, links, traverses=None):
     return result, reaches
 
 
-def clusters(nodes, links):
-    neighbours = {i: [] for i in range(len(nodes))}
-    for i, j, _ in links:
-        neighbours[i].append(j)
-        neighbours[j].append(i)
-    owner = [-1] * len(nodes)
-    groups = []
-    for seed in range(len(nodes)):
-        if owner[seed] >= 0:
+def clusters(nodes, links, world, zone=None):
+    """Group nodes as Respawn's tools do (worked out from the retail graphs, December 2026):
+
+    1. In index order, a node joins the cluster with the nearest centre that takes it, or
+       starts a new one. A cluster takes a node if every member does (cluster_pair) and
+       no link between them is closed to humans. ZONE, the human walk zone per node, must
+       be the same: no retail cluster mixes two.
+    2. Once more in index order, a node moves to the nearest cluster that takes it, if that
+       is nearer than its own. The last member fills the hole it leaves.
+
+    Centres follow every change. Exact on retail mp_box (26 clusters) and mp_mia (115),
+    node order included, with nothing fitted."""
+    pos = [n['origin'] for n in nodes]
+    dead = {(i, j) for i, j, hulls in links if not hulls[0]}
+    known = {}
+
+    def takes(members, i):
+        for j in members:
+            if (j, i) not in known:
+                known[(j, i)] = ((zone is None or zone[i] == zone[j]) and (min(i, j), max(i, j)) not in dead and
+                                 cluster_pair(world, nodes[j], nodes[i]))
+            if not known[(j, i)]:
+                return False
+        return True
+
+    def middle(members):
+        return tuple(sum(pos[m][k] for m in members) / len(members) for k in range(3))
+
+    owner, groups, centres = [], [], []
+    for i in range(len(nodes)):
+        for d, k in sorted((math.dist(pos[i], c), k) for k, c in enumerate(centres)):
+            if d <= MAX_LINK and takes(groups[k], i):
+                groups[k].append(i)
+                centres[k] = middle(groups[k])
+                break
+        else:
+            k = len(groups)
+            groups.append([i])
+            centres.append(tuple(pos[i]))
+        owner.append(k)
+    for i in range(len(nodes)):
+        old = owner[i]
+        if len(groups[old]) == 1:
             continue
-        members, queue = [seed], [seed]
-        owner[seed] = len(groups)
-        while queue and len(members) < CLUSTER_MAX:
-            for n in neighbours[queue.pop(0)]:
-                if (owner[n] < 0 and len(members) < CLUSTER_MAX and
-                        math.dist(nodes[n]['origin'], nodes[seed]['origin']) <= CLUSTER_RADIUS):
-                    owner[n] = len(groups)
-                    members.append(n)
-                    queue.append(n)
-        groups.append(sorted(members))
-    centres = [tuple(sum(nodes[m]['origin'][k] for m in g) / len(g) for k in range(3)) for g in groups]
-    pairs, order = {}, []
-    for i, j, _ in links:      # discovery order over sorted links, as in engine-built graphs
-        a, b = sorted((owner[i], owner[j]))
-        if a != b and (a, b) not in pairs:
-            pairs[(a, b)] = len(order)
-            order.append((a, b))
-    return owner, groups, centres, order
+        own = math.dist(pos[i], centres[old])
+        for d, k in sorted((math.dist(pos[i], centres[k]), k) for k in range(len(groups)) if k != old):
+            if d >= own:
+                break
+            if takes(groups[k], i):
+                members = groups[old]
+                members[members.index(i)] = members[-1]
+                members.pop()
+                groups[k].append(i)
+                owner[i] = k
+                centres[old], centres[k] = middle(members), middle(groups[k])
+                break
+    return owner, groups, centres
+
+
+def cluster_pair(world, member, node):
+    """Whether MEMBER lets NODE into its cluster: at most MAX_LINK apart, the first of
+    InitVisibility's lines clear (no raised retries), and a human walk from MEMBER to NODE.
+    The walk back does not matter."""
+    if (math.dist(member['origin'], node['origin']) > MAX_LINK or not member['valid'][0] or not node['valid'][0]
+            or not visible(world, member, node, raises=SIGHT_PLAIN)):
+        return False
+    hull = HULLS[0]
+    return ground_move(world, _feet(member, 0), _feet(node, 0), hull, hull_mask(*hull[:2]))
+
+
+def join_clusters(nodes, links, groups, world):
+    """The human-only links Respawn's tools add after grouping: each member in list order
+    links to every member it cannot reach over links inside the cluster, if a human can walk
+    there. Returns (start, end) pairs; the start can be the higher index. Retail has 449 on
+    17 maps, all inside clusters that fall apart without them."""
+    owner = {i: k for k, members in enumerate(groups) for i in members}
+    inside = {i: set() for i in owner}
+    for i, j, hulls in links:
+        if hulls[0] and owner[i] == owner[j]:
+            inside[i].add(j)
+            inside[j].add(i)
+    added, hull = [], HULLS[0]
+    mask = hull_mask(*hull[:2])
+
+    def flood(start):
+        found, queue = {start}, [start]
+        while queue:
+            new = inside[queue.pop()] - found
+            found |= new
+            queue += new
+        return found
+    for members in groups:
+        for i in members:
+            reached = flood(i)
+            if len(reached) == len(members):
+                break
+            for j in members:
+                if j not in reached and ground_move(world, _feet(nodes[i], 0), _feet(nodes[j], 0), hull, mask):
+                    added.append((i, j))
+                    inside[i].add(j)
+                    inside[j].add(i)
+                    reached = flood(i)
+    return added
+
+
+def order_links(links, traverses, joins):
+    """Every link as retail writes them: by start node, its traverses first, then its walk
+    links by end node, then the cluster joins. Returns (start, end, hulls, way), way 255 for
+    a traverse only its start can take (all 270 on the retail maps)."""
+    out = []
+    for i, j, hulls in links:
+        traverse = traverses.get((i, j))
+        if traverse is None:
+            out.append(((i, 1, j), (i, j, hulls, 0)))
+        else:
+            start, end, kind = traverse
+            out.append(((start, 0, end), (start, end, hulls, 255 if kind in TRAVERSE_ONE_WAY else 0)))
+    out += [((i, 2, n), (i, j, [1, 0, 0, 0, 0], 0)) for n, (i, j) in enumerate(joins)]
+    return [link for _, link in sorted(out, key=lambda item: item[0])]
+
+
+def cluster_links(links, owner, groups, centres):
+    """Cluster pairs joined by a link a human can take, in the order of a walk over every
+    cluster's members and their links: (a, b, redundant, moves a to b, moves b to a), the
+    moves being the links' human values together. Pairs, order and moves are exact on all 17
+    retail graphs (12,971 cluster links) given their clusters.
+
+    Redundant: a nearer cluster linked to both lies within 22.5 degrees of the link, seen
+    from any corner of the triangle but its lowest index."""
+    beside = [[] for _ in owner]
+    for i, j, hulls, way in links:
+        if hulls[0]:
+            rank = int(hulls[0] == 1)       # traverses come first for both their nodes
+            beside[i].append((rank, j, hulls[0]))
+            beside[j].append((rank, i, 0 if way else hulls[0]))
+    found = {}
+    for k, members in enumerate(groups):
+        for i in members:
+            for _, j, move in sorted(beside[i], key=lambda item: item[0]):
+                q = owner[j]
+                if q == k or not move:
+                    continue
+                if (q, k) in found:
+                    found[(q, k)][1] |= move
+                else:
+                    found.setdefault((k, q), [0, 0])[0] |= move
+    near = {}
+    for a, b in found:
+        near.setdefault(a, set()).add(b)
+        near.setdefault(b, set()).add(a)
+
+    def hidden(s, t):
+        d = math.dist(centres[s], centres[t])
+        for q in near[s] & near[t]:
+            dq = math.dist(centres[s], centres[q])
+            if s > min(t, q) and 0.0 < dq < d and NEIGHBOUR_DOT * d * dq <= sum(
+                    (centres[t][m] - centres[s][m]) * (centres[q][m] - centres[s][m]) for m in range(3)):
+                return True
+        return False
+    return [(a, b, int(hidden(a, b) or hidden(b, a)), *moves) for (a, b), moves in found.items()]
 
 
 def mark_unfit(nodes, links, world):
@@ -1246,27 +1392,24 @@ def mark_unfit(nodes, links, world):
                 node['valid'][h] = False
 
 
-def titanless_areas(nodes, links, zone_table, traverses):
-    """Nodes that get retail's flag 0x4000000 (fitted, not decoded): the human hull's walk
-    area holds no node with a titan zone, and a traverse with move value 64 starts in it.
-    Respawn's tools set it on 1966 nodes of 8 retail maps. Given retail's links, this rule
-    sets 1926 of them and 111 others over all 17 maps: exact on 13, including mp_boneyard;
-    mp_airbase gets 11 retail lacks (a roof left by one type-8 drop)."""
-    parent = list(range(len(nodes)))
-
-    def root(v):
-        while parent[v] != v:
-            parent[v] = parent[parent[v]]
-            v = parent[v]
-        return v
+def spectre_areas(nodes, links):
+    """Nodes that get retail's flag 0x4000000: everything the human hull and the spectre's
+    (slot 3) can both walk to from a spectre node. Exact on all 17 retail graphs given
+    their links: 1966 nodes on 8 maps, none missed, none extra (the other 9 have no
+    spectre nodes)."""
+    beside = [[] for _ in nodes]
     for i, j, hulls in links:
-        if hulls[0] == 1:
-            parent[root(i)] = root(j)
-    titan = {root(i) for i, z in enumerate(zone_table[len(HULLS) - 1][0]) if z >= FIRST_ZONE}
-    move = {(i, j): hulls[0] for i, j, hulls in links}
-    drops = {root(start) for key, (start, _, _) in traverses.items() if move.get(key) == 64}
-    areas = drops - titan
-    return [i for i in range(len(nodes)) if root(i) in areas]
+        if hulls[0] == 1 and hulls[3] == 1:
+            beside[i].append(j)
+            beside[j].append(i)
+    queue = [i for i, n in enumerate(nodes) if n.get('flags', 0) & NODE_SPECTRE]
+    found = set(queue)
+    while queue:
+        for j in beside[queue.pop()]:
+            if j not in found:
+                found.add(j)
+                queue.append(j)
+    return sorted(found)
 
 
 def generate(nodes, world, workers=1, load=None, extra_links=()):
@@ -1287,11 +1430,14 @@ def generate(nodes, world, workers=1, load=None, extra_links=()):
         links = [(i, j, merged[(i, j)]) for i, j in sorted(merged)]
     mark_unfit(nodes, links, world)
     zone_table, reaches = zones(nodes, links, traverses)
-    for i in titanless_areas(nodes, links, zone_table, traverses):
-        nodes[i]['flags'] = nodes[i].get('flags', 0) | NODE_TITANLESS_AREA
-    owner, groups, centres, cluster_links = clusters(nodes, links)
-    return {'nodes': nodes, 'links': links, 'zones': zone_table, 'reach': reaches, 'owner': owner, 'clusters': groups,
-            'centres': centres, 'cluster_links': cluster_links, 'warnings': warnings}
+    for i in spectre_areas(nodes, links):
+        nodes[i]['flags'] = nodes[i].get('flags', 0) | NODE_SPECTRE_AREA
+    owner, groups, centres = clusters(nodes, links, world, zone_table[0][0])
+    ordered = order_links(links, traverses, join_clusters(nodes, links, groups, world))
+    links = [(i, j, hulls) for i, j, hulls, _ in ordered]
+    return {'nodes': nodes, 'links': links, 'one_way': {(i, j) for i, j, _, way in ordered if way},
+            'zones': zone_table, 'reach': reaches, 'owner': owner, 'clusters': groups, 'centres': centres,
+            'cluster_links': cluster_links(ordered, owner, groups, centres), 'warnings': warnings}
 
 
 def serialize(revision, crc, graph):
@@ -1306,7 +1452,7 @@ def serialize(revision, crc, graph):
                            *graph.get('script_bits', [0] * len(nodes))[i].to_bytes(8, 'little'))
     out += struct.pack('<I', len(graph['links']))
     for i, j, hulls in graph['links']:
-        out += struct.pack('<hhB5B', i, j, 0, *hulls)
+        out += struct.pack('<hhB5B', i, j, 255 if (i, j) in graph.get('one_way', ()) else 0, *hulls)
     out += struct.pack('<%di' % len(nodes), *(node.get('nodeid', 0) for node in nodes))
     hints = graph.get('hints', ())
     out += struct.pack('<h', len(hints))            # traverse records
@@ -1319,17 +1465,22 @@ def serialize(revision, crc, graph):
         value = sum(1 << (z * count + z) for z in range(count)) | sum(1 << (a * count + b) for a, b in reach)
         out += struct.pack('<ihh', count, bits, words)
         out += struct.pack('<%dI' % words, *((value >> (32 * k)) & 0xffffffff for k in range(words)))
-    centres, cluster_links = graph['centres'], graph['cluster_links']
+    centres, pairs = graph['centres'], graph['cluster_links']
+    leaving = [[] for _ in centres]     # per cluster, the links it can be left by
+    for k, (a, b, _, _, back) in enumerate(pairs):
+        leaving[a].append(k)
+        if back:
+            leaving[b].append(k)
     out += struct.pack('<i', len(graph['clusters']))
     for index, (members, centre) in enumerate(zip(graph['clusters'], centres)):
-        mine = [k for k, pair in enumerate(cluster_links) if index in pair]
+        mine = leaving[index]
         out += struct.pack('<iB3fi', index, 0, *centre, len(members))
         out += struct.pack('<%dh' % len(members), *members)
         out += struct.pack('<i', len(mine)) + struct.pack('<%dh' % len(mine), *mine)
         out += struct.pack('<B', 0)                 # 0 in TFO-built and TFORevive graphs
-    out += struct.pack('<i', len(cluster_links))
-    for a, b in cluster_links:
-        out += struct.pack('<hhf3B', a, b, math.dist(centres[a], centres[b]), 0, 1, 1)
+    out += struct.pack('<i', len(pairs))
+    for a, b, *tail in pairs:
+        out += struct.pack('<hhf3B', a, b, math.dist(centres[a], centres[b]), *tail)
     out += struct.pack('<i', TRAILER)
     return bytes(out)
 

@@ -1,12 +1,15 @@
 """Synthetic tests for build_tf1_ain.py; no retail or engine-built graphs needed."""
+import functools
 import math
 import struct
 import unittest
+from unittest import mock
 
+import build_tf1_ain
 from build_tf1_ain import traverse_nodes as find_traverse_nodes  # noqa: E402
-from build_tf1_ain import (FLOOR_EPSILON, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
+from build_tf1_ain import (_beside, FLOOR_EPSILON, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
                            brush_volumes, inside_volumes, find_nodes, find_traverses, fits, generate, ground_move, hull_mask, neighbours, place, reach, read_graph,
-                           serialize, stand, titanless_areas, traverse_tilts, usable_hulls, zones)
+                           serialize, spectre_areas, stand, traverse_tilts, usable_hulls, zones)
 
 
 def world(boxes, contents=1, cells=None):
@@ -218,6 +221,58 @@ class GraphTests(unittest.TestCase):
                                    places=2)
             self.assertIn(parsed['cluster_links'].index((a, b, dist, *_)), parsed['clusters'][a]['links'])
 
+    def test_clusters_join_the_nearest_centre_and_fill_holes(self):
+        # 1 is too far from 0 and starts a cluster; 2 and 3 join the nearer of the two
+        points = [(-450, 0, 8), (450, 0, 8), (-100, 0, 8), (350, 0, 8)]
+        graph = generate(nodes(points), world([FLOOR]))
+        self.assertEqual(graph['clusters'], [[0, 2], [1, 3]])
+        # node 0 moves to a nearer centre in the second pass: the last member fills its place
+        found = build_tf1_ain.clusters
+        with mock.patch.object(build_tf1_ain, 'cluster_pair', lambda w, a, b: math.dist(a['origin'], b['origin']) < 500):
+            line = [{'origin': (x, 0.0, 0.0)} for x in (0.0, 400.0, 450.0, -100.0)]
+            owner, groups, centres = found(line, [(0, 3, [1, 0, 0, 0, 0])], None)
+        self.assertEqual(groups, [[2, 1], [3, 0]])
+        self.assertEqual(owner, [1, 0, 0, 1])
+        self.assertEqual(centres[0], (425.0, 0.0, 0.0))
+
+    def test_cluster_line_and_one_way_walk(self):
+        # a 36-unit platform: a human can drop off it, not climb it
+        points = [(-200, 0, 44), (200, 0, 8)]
+        w = world([FLOOR, ((-512, -512, 0), (0, 512, 36))])
+        around = nodes(points)
+        build_tf1_ain.place(around, w, [])
+        self.assertFalse(build_tf1_ain.cluster_pair(w, around[1], around[0]))
+        # a wall low enough to see over with a raised end, but not along the plain line
+        around = nodes([(-200, 0, 8), (200, 0, 8)])
+        w = world([FLOOR, ((-8, -512, 0), (8, 512, 48))])
+        build_tf1_ain.place(around, w, [])
+        self.assertTrue(build_tf1_ain.visible(w, *around))
+        self.assertFalse(build_tf1_ain.visible(w, *around, raises=build_tf1_ain.SIGHT_PLAIN))
+        self.assertFalse(build_tf1_ain.cluster_pair(w, *around))
+        # a link only other hulls can take keeps its nodes apart
+        with mock.patch.object(build_tf1_ain, 'cluster_pair', lambda *a: True):
+            self.assertEqual(build_tf1_ain.clusters(around, [(0, 1, [0, 0, 0, 0, 1])], w)[1], [[0], [1]])
+
+    def test_cluster_joins(self):
+        # members 0, 1 and 2 share a cluster but only 1 and 2 are linked: 0 gets a human link
+        around = nodes([(0, 0, 8), (200, 0, 8), (300, 0, 8)])
+        w = world([FLOOR])
+        build_tf1_ain.place(around, w, [])
+        self.assertEqual(build_tf1_ain.join_clusters(around, [(1, 2, [1] * 5)], [[0, 1, 2]], w), [(0, 1)])
+        self.assertEqual(build_tf1_ain.join_clusters(around, [(0, 1, [1] * 5), (1, 2, [1] * 5)], [[0, 1, 2]], w), [])
+
+    def test_link_order_and_cluster_links(self):
+        walk, drop, climb = [1] * 5, [32, 0, 0, 0, 0], [64, 0, 0, 0, 0]
+        links = [(0, 1, walk), (0, 2, climb), (0, 3, drop)]
+        ordered = build_tf1_ain.order_links(links, {(0, 2): (0, 2, 1), (0, 3): (3, 0, 4)}, [(1, 0)])
+        self.assertEqual([(i, j, way) for i, j, _, way in ordered],
+                         [(0, 2, 0), (0, 1, 0), (1, 0, 0), (3, 0, 255)])
+        centres = [(0.0, 0.0, 0.0), (500.0, 0.0, 0.0), (250.0, 20.0, 0.0)]
+        groups = [[0], [1], [2], ]
+        pairs = build_tf1_ain.cluster_links([(0, 1, walk, 0), (0, 2, walk, 0), (2, 1, drop, 255)], [0, 1, 2], groups, centres)
+        # 2 lies on the way from 1 to 0 (seen from 1): 0-1 is redundant. 2-1 goes one way only
+        self.assertEqual(pairs, [(0, 1, 1, 1, 1), (0, 2, 0, 1, 1), (2, 1, 0, 32, 0)])
+
     def test_wall_splits_zones_and_unusable_nodes(self):
         wall = ((-16, -512, 0), (16, 512, 256))
         ceiling = ((500, -100, 100), (700, 100, 132))
@@ -256,7 +311,8 @@ class GraphTests(unittest.TestCase):
         graph['hints'] = find_traverses(ents)
         g = read_graph(serialize(1, 2, graph))
         self.assertEqual(list(g['per_node']), [1, 1])
-        self.assertEqual([n[10] for n in g['nodes']], [0, 0x2000000])
+        # plus retail's 0x4000000 on all that walks to the spectre node
+        self.assertEqual([n[10] for n in g['nodes']], [0x4000000, 0x6000000])
         self.assertEqual(g['hints'], [(-94.0, -532.0, 168.0, 19.5, 2)])
 
     def test_traverse_profile_adds_a_node_pair_on_the_floor(self):
@@ -289,16 +345,27 @@ class GraphTests(unittest.TestCase):
         self.assertAlmostEqual(added[1]['origin'][0], 0.0, places=6)
         self.assertAlmostEqual(added[1]['origin'][1], 100 * math.cos(pitch) - 40 * math.sin(pitch), places=4)
 
-    def test_titanless_area_left_by_a_long_drop(self):
-        # Retail flag 0x4000000 (fitted): a walk area with no titan zone that a value-64
-        # traverse leaves; a value-32 traverse does not count.
-        valid = [{'valid': [True] * 4 + [k >= 2]} for k in range(4)]
-        walk, human = [1, 1, 1, 1, 1], [1, 1, 1, 1, 0]
-        for move, want in ((64, [0, 1]), (32, [])):
-            links = [(0, 1, human), (1, 2, [move, 0, 0, 0, 0]), (2, 3, walk)]
-            traverses = {(1, 2): (1, 2, 9)}
-            table, _ = zones(valid, links, traverses)
-            self.assertEqual(titanless_areas(valid, links, table, traverses), want)
+    def test_spectre_area(self):
+        # Retail flag 0x4000000: what both the human and the spectre hull walk to from a
+        # spectre node; traverses, and links only one of the two hulls has, do not count.
+        nodes = [{'flags': 0} for _ in range(6)]
+        nodes[1]['flags'] = 0x2000000
+        links = [(0, 1, [1, 1, 0, 1, 0]), (1, 2, [1, 0, 0, 1, 0]), (2, 3, [64, 0, 0, 0, 0]),
+                 (2, 4, [1, 0, 0, 0, 0]), (2, 5, [0, 1, 0, 1, 0])]
+        self.assertEqual(spectre_areas(nodes, links), [0, 1, 2])
+        self.assertEqual(spectre_areas([{} for _ in nodes], links), [])
+
+    def test_cover_side_nodes(self):
+        # CAI_Node::GetPosition: a hull stands 1.5 hull widths to the left (hinttype 98) or
+        # right (99) of a cover node (mp_boneyard 1671: 48 units for the human hull).
+        ents = [{'classname': 'info_node_cover_left', 'hinttype': '98', 'origin': '0 0 0', 'angles': '0 90 0'},
+                {'classname': 'info_node_cover_right', 'hinttype': '99', 'origin': '0 0 0', 'angles': '0 90 0'},
+                {'classname': 'info_node_cover_stand', 'hinttype': '100', 'origin': '0 0 0', 'angles': '0 90 0'}]
+        left, right, stand_node = find_nodes(ents)
+        for node, want in ((left, -48.0), (right, 48.0), (stand_node, 0.0)):
+            self.assertAlmostEqual(_beside(node, 0)[0], want, places=6)
+            self.assertAlmostEqual(_beside(node, 0)[1], 0.0, places=6)
+        self.assertAlmostEqual(_beside(left, 4)[0], -180.0, places=6)
 
     def test_traverse_zones_as_retail(self):
         # All 17 retail graphs: walk links join zones in node order; a traverse of type 4 or
@@ -382,7 +449,18 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(graph['links'], [])
         self.assertEqual(neighbours(graph['nodes'], w)[0], {1})
 
-    def test_static_prop_blocks_walking_but_not_visibility(self):
+    def test_worker_processes_link_cover_nodes_alike(self):
+        # a post between the nodes; the cover node's hulls step 48 units out and walk past it
+        points, boxes = nodes([(-200, 0, 8), (200, 0, 8)]), [FLOOR, ((-8, -20, 0), (8, 20, 40))]
+        for p in points:
+            p['side'] = (0.0, 1.0)
+        one = generate([dict(p) for p in points], world(boxes))['links']
+        with mock.patch.object(build_tf1_ain, 'PARALLEL_PAIRS', 1):
+            many = generate([dict(p) for p in points], world(boxes), 2, functools.partial(world, boxes))['links']
+        self.assertEqual(one[0][2][0], 1)
+        self.assertEqual(many, one)
+
+    def test_static_prop_blocks_walking_and_visibility(self):
         w = world([FLOOR])
         props = [('models/box.mdl', (0.0, 0.0, 0.0), (0.0, 45.0, 0.0), 1.0)]
         add_props(w, props, {'models/box.mdl': [cube_piece(60.0)]}, [])
@@ -391,7 +469,7 @@ class GraphTests(unittest.TestCase):
         graph = generate(nodes([(-200, 0, 8), (200, 0, 8), (-200, 400, 8), (200, 400, 8)]), w)
         self.assertNotIn((0, 1), [l[:2] for l in graph['links']])   # through the prop
         self.assertEqual(len(graph['links']), 5)
-        self.assertIn(1, neighbours(graph['nodes'], w)[0])
+        self.assertNotIn(1, neighbours(graph['nodes'], w)[0])   # 120 units tall: also from raised ends
 
     def test_tilted_prop_gets_supporting_edge_bevels(self):
         w = world([FLOOR])

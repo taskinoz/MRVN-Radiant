@@ -86,8 +86,8 @@ function addresses are RVAs in TFO's `server_local.dll`.
   meets it as a capsule (Triangle collision, below). An AI hull meets brushes as
   the same capsule, which on an axial plane is the box: on a ramp it rests
   w x (sec(angle) - 1) above the floor under its centre, where a box would rest
-  on its corner, w x tan(angle) up. Props stay boxes (VPhysics), and so do the
-  flight scripts' `TraceHull`s. A box that only grazes an edge (it enters one
+  on its corner, w x tan(angle) up. The flight scripts' `TraceHull`s do the same;
+  props stay boxes (VPhysics). A box that only grazes an edge (it enters one
   plane exactly where it leaves another) counts as a hit: in double precision
   that is a miss, in TFO's float32 a hit (e1m1: diagonals past door frames).
 - Placement (`InitGroundNodePosition`, 0x643250), per hull: a slice of the hull,
@@ -114,7 +114,7 @@ function addresses are RVAs in TFO's `server_local.dll`.
   and this node leaves the farther one's row. A node keeps hiding farther ones
   for the rest of its turn even after it has itself been removed.
 - Links: mutual neighbours. A hull may use a link if both nodes have a floor for
-  it, it can stand at both, and it walks both ways (Move test, below).
+  it, it fits and can stand at both, and it walks both ways (Move test, below).
 - Zones, as Respawn's tools wrote them (graphs TFO's builder writes give every node
   zone 3, universal, and empty zone tables). Per hull, walk links join zones,
   numbered from 4 in node order. A traverse of type 4 or 5 does not join zones: it
@@ -143,72 +143,57 @@ function addresses are RVAs in TFO's `server_local.dll`.
 
 ### Move test
 
-`ComputeConnection` (0x6447f0) for ground nodes, decoded December 2026 and
-checked against the ramp fixture. Positions are the hull's resting points plus
-0.13125; `InitLinks` keeps a hull only if both directions pass.
+`ComputeConnection` (0x6447f0) for ground nodes, decoded December 2026. On
+12 December it was checked against the engine itself: a debugger logged every
+trace and verdict of TFO's builder for chosen node pairs, and ours gives the
+same traces apart from hulls that end exactly on an edge
+(`.local/respawn/tf1-ain-gen/trace_builder.py`, `run_traced_engine.sh`).
+Positions are the hull's resting points plus 0.13125; `InitLinks` keeps a hull
+only if both directions pass.
 
-- **Stand** (`CheckStandPosition`, 0x629370): a flat box over the middle half of
-  the hull (+-w/2), swept from a step above the point to a step below it (two
-  steps on a steep link), must hit. The engine also has a form that needs ground
-  under both halves of a diagonal; the builder's NPC does not use it.
+- **Fit** (0x637570): the whole hull must not start in solid at the node, or else
+  not a step above it. Titans standing in titan clip under a low ceiling fail
+  here (mp_airbase nodes 25 and 27).
+- **Stand** (`CheckStandPosition`, 0x629370): the middle half of the hull (+-w/2),
+  flat, cut into quarters and swept from a step above the point to a step below
+  it (two steps on a steep link). Both quarters of one diagonal must hit.
 - **Steep link:** rise squared above a quarter of the run squared (about 26.6
   degrees). `ComputeConnection` then sets NPC flag 0x10, which doubles every
   downward reach (`GetStepDownMultiplier`, 0x635d00, returns 2, else 1) and
-  changes the two rules marked below. The flag is set after the two stand checks,
-  so those use the previous link's value.
-- **Walk** (`TestGroundMove`, 0x627350): steps of 16 along the horizontal
-  direction. A step that something stopped short still counts if the hull moved
-  10 units (4 on a steep link); a clean step counts as its full length even if a
-  climb cut it short. The last step must be clean, and the walk must end within
-  max(h/2, step + 0.1) of the target's height. The function ignores what
-  `CheckStep` returns and reads only its blocker and end point. Nodes stacked
-  straight above each other take no steps, so only the height check applies,
-  and they never link (the generator used to pass them: 27 extra links on
-  e1m1).
-- **Step** (`CheckStep`, 0x626730): forward 0.0625 above the feet. If that is
-  blocked, climb (below). Then drop from the end to a step below the start (two
-  steps if it climbed, times the multiplier, minus 0.0625). Ground must be
-  there and the hull must stand on it. The step ends 0.0625 above the landing.
-- **Climb** (0x6251e0): advance to where the forward move stopped, rise up to a
-  step, and go forward for the rest. If that goes at least 0.01 of the way (or 1
-  unit), a steep link takes it. Otherwise it must leave room to land: two thirds
-  of the hull's width ahead must be clear when little is left, or the hull must
-  get that far. Failing that, the climb is retried twice at half the height
-  (down to 8), and then the step keeps the original blocked forward move and
-  counts as stopped short.
+  changes the rules marked below. The flag is set after the fit and stand checks
+  at both nodes, so those use the value of the last connection that got that
+  far: the result depends on the order (source node, neighbour, hull, then back).
+- **Walk** (`TestGroundMove`, 0x627350): each step is all that is left of the
+  link, not 16 units. One that something stopped short still counts if the hull
+  moved 10 units (4 on a steep link), and the walk goes on from there. The last
+  must be clean, and the walk must end within max(h/2, step + 0.1) of the
+  target's height. Nodes stacked straight above each other take no steps, so only
+  the height check applies, and they never link.
+- **Step** (`CheckStep`, 0x626730), in this order:
+  1. One sweep forward, 0.0625 above the feet. If it ends on a face leaning
+     slightly over it (normal z between -0.001 and 0) it is cut back by 0.001 of
+     its length.
+  2. If blocked, one climb (0x6251e0): advance to where the sweep stopped, rise up
+     to a step, go forward for the rest. If that goes at least 0.01 of the way (or
+     1 unit), a steep link takes it; otherwise it must leave room to land, two
+     thirds of the hull's width. Failing that, it retries twice at half the height
+     (down to 8), then keeps the blocked sweep.
+  3. The gap probe (0x624cc0): every 16 units along the path the hull drops,
+     following the floor. Over a gap the step ends at the last floor found and
+     counts as blocked.
+  4. The final drop, to a step (times the multiplier) below the last floor, one
+     more if it climbed. If it meets nothing, the fallback (0x6260f0) takes the
+     last floor along the path.
+  5. The ground check (0x625f00): a landing more than half a step above the start
+     fails on a static prop's face steeper than 45 degrees (normal z < 0.707).
+  6. The stand check at the landing.
+- Positions are rounded to 32-bit floats as the engine does; hulls that end
+  exactly on a stair edge depend on it.
 
-Unresolved: the stand check inside a step. `CheckStandPosition` takes its box
-from the builder NPC's own collision bounds (falling back to the hull table only
-when they are zero) and caches its last answer by time and x, y alone. With the
-middle half of each hull, as above, TFO links 84 more pairs than we do on e1m1,
-many of them titan links across a 94-unit hole that the full titan box bridges
-but its middle half does not. Skipping the check inside steps, or using the full
-width there, recovers 77 of them but costs 10 hull flags on the ramp map; no
-fixed width fits both. The generator keeps the middle half.
-
-Decoded but not modelled (10 December 2026):
-
-- **The gap probe** (0x624cc0), which `CheckStep` calls after the forward move or
-  climb unless the caller's flag 0x40 is set (the builder passes 0x30): every 16
-  units along the step (flag 0x20 lifts the iteration limit), and once at the
-  midpoint when more than 32 remain, a trace down with the NPC's collision
-  bounds from 0.0625 above the position to a step (times the multiplier) below
-  the lower end; the step fails if it meets nothing. With the hull's own bounds
-  it changed nothing against TFO's rebuild of retail mp_airbase; a ray added 41
-  differences there, a half-size box 11.
-- **The ground check** (0x625f00, called once per step from CheckStep at
-  0x62707e unless the caller's flags hold 0x140) asks the ground entity
-  `CanStandOn` (not the NPC's own), then applies the 0.707 normal limit to a
-  landing more than half a step above the step's start (CheckStep's arguments:
-  start at +0, step height at +0xc) when the ground is a static prop (world
-  entity with trace +0x68 above 0) or a physics prop, or with the caller's flag
-  0x400; then `CheckStandPosition` (0x629370), which fails only on a miss or
-  `CanStandOn` and has no start-solid test. Not modelled: applied to static
-  props it loses three titan links TFO's builder makes on the props fixture
-  (the titan stepping onto tetrapod barriers, whose faces under it have normal
-  z 0.18-0.33), so in TFO it does not fire for those props, or the engine
-  reports a different normal there.
-- The trace nudge for planes facing slightly down.
+Until 12 December 2026 the generator walked in 16-unit steps with a one-box stand
+check and no gap probe, ground check or fit check. That was the cause of the
+small-hull stair links TFO refuses on mp_airbase, the 84 links missing on e1m1
+and the hull 2 flags on steep ramps.
 
 ### Triangle collision
 
@@ -348,31 +333,52 @@ the dropship bytes stay empty.
 
 Details that decided bits:
 
-- `GetNearestNodeToPos` is the node nearest in the horizontal plane, among all
-  nodes, linked or not (280 of 280 samples; 3D distance or skipping unlinked
-  nodes each missed samples beside a prop wall).
-- `GetNeighborNodes(node, 20, HULL_HUMAN)` walks links breadth first in sorted
-  order: any hull's link from the start node, then only human links (70 of 70).
+- `GetNearestNodeToPos` (0x676300) is the node whose origin is nearest in 3D, within
+  720 units on each axis. The engine first looks through its last 32 answers,
+  newest first, and reuses one for any position within 24 units, so the result
+  depends on the queries before it. (The earlier rule, nearest in the horizontal
+  plane, fitted 280 samples on a flat fixture but not a retail map.)
+- `GetNeighborNodes(node, 20, HULL_HUMAN)` (0x676790) walks links breadth first in
+  sorted order, at most 20 nodes with the start node among them: any link from the
+  start node, then only links whose human byte has bit 0 (not traverses, 32/64).
+- The scripts' `TraceHull` meets brushes as the AI hulls do, not as a box. A grunt
+  box touched a gently tilted mp_boneyard floor with its corner, and 25 bits were
+  missing.
+- A hull that starts and ends in solid has fraction 0, but still reports the sky if
+  it also runs into a sky brush from outside: dropships leaving the sky shell
+  through a corner. Which brush the engine meets first matters there and is not
+  modelled (4 bits on the patch fixture).
 - `EdgeTraceDropPoint` uses Squirrel's `abs`, which converts to an integer: each
   corner's height difference is truncated before the 48 / 96 tests.
 - The dropship rules skip spectre nodes (`IsSpectreNode`, flag 0x2000000) only
   as the deploy node and its neighbours (`mp/_goblin_dropship.nut` lines 211 and
   229); a spectre node can still carry dropship bits from another node's
   analysis, as retail mp_boneyard node 426 does. `tf1_flight.py` does the same.
-  On retail mp_boneyard's graph, at the 24 analysed nodes within 300 units of its
-  three spectre nodes, the skip changes 4 nodes' dropship bits: 3 to retail's
-  value, 1 away from it (18 bits differ from retail with it, 20 without). 11 of
-  the 24 nodes differ from retail either way, so the dropship analysis is not
-  exact on this map.
+
+Against TFO's rebuild of the retail maps (its graph, our analysis, 12 December
+2026), 8 yaws per node and animation: with 4 of every 120 analysed nodes sampled,
+the dropship bits match 512 of 512 on mp_boneyard and 448 of 448 on mp_airbase; at
+the 15 analysed nodes around mp_boneyard's spectre nodes (416-444) 239 of 240
+(node 436 misses one). Titan and drop pod bytes match on 6,944 of 6,958 over all
+nodes.
+
+Retail's dropship bits are not quite TFO's: the rebuild differs from them on 78 and
+143 mp_boneyard nodes (bytes 0 and 1; 35 and 55 on mp_airbase), among them the
+nodes around the spectre nodes, while the titan and pod bytes are equal on every
+node. So the differences from retail there are not our analysis; the nodes Respawn
+added, which the rebuild lacks, may cause them (not tested).
+
+Bytes 4 to 7 hold Straton and flyer paths that a map's own level script registers
+(`AddAinAnalysisIndex`; 7 of the 17 retail maps). They are not generated.
 
 | Fixture | Strafe | Vertical | Titan | Pod |
 | --- | --- | --- | --- | --- |
 | `mp_mrvn_ain_door` | 58 = 58 | 25 = 25 | 560 = 560 | 560 = 560 |
 | `mp_mrvn_ain_props` | 57 = 57 | 23 = 23 | 496 = 496 | 496 = 496 |
-| `mp_mrvn_ain_patch` | 97 / 104 (1 ours only, 8 engine only) | 81 / 76 (5 ours only) | 870 / 878 (8 engine only) | 904 = 904 |
+| `mp_mrvn_ain_patch` | 4 bits ours only | equal | equal | equal |
+| `mp_mrvn_ain_ramp` | equal | equal | equal | equal |
 
-The patch differences come from slightly different links and resting heights
-at the mound's ridges (below).
+The patch differences are the sky shell corner case above.
 
 In game (TFO, 7 December 2026, ARES `drop_probe` on `mp_mrvn_ain_patch`): the
 game's `GetSpawnPointForStyle` chose the same node and yaw from our graph as
@@ -395,45 +401,38 @@ Generated graphs against the graphs TFO's builder wrote for the same BSPs
 | `mp_ares_nav_64d4ee22` (pillar) | 14 / 14 | 0 | 0 |
 | `mp_ares_nav_b19c8107` | 14 / 14 | 0 | 0 |
 | `mp_mrvn_ain_door` (doorway, 70 nodes) | 216 / 216 | 0 | 0 |
-| `mp_mrvn_ain_props` (8 retail props, 70 nodes) | 213 / 213 | 2 | 0 (1 before the prop stop distance, 0.06 units) |
+| `mp_mrvn_ain_props` (8 retail props, 70 nodes) | 213 / 213 | 0 | 0 |
 | `mp_mrvn_ain_patch` (patches, sky shell, 165 nodes) | 581 / 581 | 1 | 0 |
-| `mp_mrvn_ain_ramp` (brush ramps and stairs, 441 nodes) | 1714 / 1713 | 36 | 0 |
-| `mp_mrvn_ain_e1m1` (a Quake level, 1720 nodes) | 5138 / 5221 (5137 shared) | 43 | 3 of 8600 (6 before the brush reach) |
+| `mp_mrvn_ain_ramp` (brush ramps and stairs, 441 nodes) | 1713 / 1713 | 1 | 0 |
+| `mp_mrvn_ain_e1m1` (a Quake level, 1720 nodes) | 5220 / 5221 | 0 | 3 of 8600 |
 
 Before the move test was decoded (December 2026) the patch map differed in 12
 links and 28 flags, and the ramp map in 144 links, 229 flags and 284 offsets.
 
 The props map (`build_props_fixture.py`) has two 581-unit concrete walls, two
-tetrapods, two barrels and two jersey barriers. The 2 differing flags are hull 1
-on the steep lip of a jersey barrier.
+tetrapods, two barrels and two jersey barriers.
 
 The patch map (`build_patch_fixture.py`) has a sealed sky shell, a 192-unit
 patch mound, a curved patch wall, a patch awning and a brush roof. Resting
 heights and links all match; 1 hull flag differs on the mound's rim (6 before
-triangle bevels cut the edge reach, December 2026), and 13 flight bits.
+triangle bevels cut the edge reach, December 2026), and 4 flight bits.
 
 The ramp map (`build_ramp_fixture.py`) has seven 256-unit lanes with 32-unit
 gaps: brush ramps of 15, 30, 40, 45 and 50 degrees up to a platform, and stairs
 with 16- and 20-unit risers, with a node every 64 units on three lines per lane.
-TFO walks humans up the 50-degree ramp; so do we. What still differs: hull 2
-(the 76-unit centred hull) on and beside the 45- and 50-degree ramps, which the
-engine refuses and we allow (26 flags, among them level walks across the
-slope); small hulls on diagonals across the gap
-between the 40- and 45-degree lanes (the engine links them; our stand box lands
-over the gap). The titan's offsets on the 45-degree ramp match since placement
-uses the 16-unit slice.
+TFO walks humans up the 50-degree ramp; so do we. One hull 2 flag (nodes 318 and
+365) still differs, by one unit of float rounding. The titan's offsets on the
+45-degree ramp match since placement uses the 16-unit slice.
 
 The e1m1 map (`build_e1m1_fixture.py`, local: it is derived from the Quake E1M1
 port in `.local/respawn/quake-e1m1-tf1-fixed`) is a real level: rooms, stairs,
 bridges, a pool and narrow passages, with its doors compiled solid. Nodes sit on
 every floor a grunt fits on, every 64 units (1720 nodes; the grid's floors
 outside the sealed level are left out). Our builder takes 4 min 40 s; TFO built
-its graph in under two minutes. 98.4% of TFO's links match: 1 link is ours
-only (it was 3 before the capsule sweeps stopped early when no contact is
-possible; one of those was a 384-unit stair link TFO gives only the short hulls), 84 TFO's
-only (the step stand check, above), and 43 links differ in hull flags.
+its graph in under two minutes. All but 1 of TFO's links match, with no hull flag
+differing (84 were missing and 43 flags differed before the walk was decoded).
 Evidence: `.local/respawn/tf1-ain-gen/e1m1/` (BSP `f3d30cc4...`, TFO's graph
-`3bc95841...`, ours `b6ef7bc6...`; remap `d5ada7cf...`).
+`3bc95841...`; remap `d5ada7cf...`).
 
 #### Against a retail graph
 
@@ -493,51 +492,27 @@ links; those all touch the nodes Respawn added. The engine-only links are probab
 removed because of those added nodes (untested). The engine's rebuild of a retail map
 is now the reference for floor heights and links.
 
-Ours against TFO's rebuild, after the engine's triangle solid and the prop rules
-(Triangle collision, above; `compare_retail.py MAP --engine`, 10 December 2026;
-the brush reach and prop plane rules came after, and the node drop after that):
+Ours against TFO's rebuild (`compare_retail.py MAP --engine`, 12 December 2026; in
+brackets, with the old walk):
 
 | | mp_airbase | mp_boneyard |
 | --- | --- | --- |
-| Links ours / engine | 4222 / 4226 (4192 before the brush reach) | 5211 / 5198 (5199) |
-| Shared | 4209 (99.6%; 4180) | 5176 (99.6%; 5164) |
-| Ours only / engine only | 13 / 17 | 35 / 22 |
-| Hull flags differing on shared links | 187 of 21,045 | 538 of 25,880 |
+| Links ours / engine | 4222 / 4226 (4217) | 5191 / 5198 (5211) |
+| Shared | 4220 (99.9%; 4209) | 5191 (99.9%; 5176) |
+| Ours only / engine only | 2 / 6 | 0 / 7 |
+| Hull flags differing on shared links | 2 of 21,100 (170) | 27 of 25,955 (538) |
 | Floor offsets differing | 0 of 8110 (380 before the triangle solid) | 3 of 9285 (792) |
-| Time, 16 processes | 8 min | 16 min |
+| Time, 16 processes | 8 min | 18 min |
 
 Zones differ everywhere here: the engine writes universal zones. The
 mp_airbase graph checked in game below (built before the node drop and the
 indoor flag) equals TFO's rebuild in CRC, revision, hints, per-node ids and
 node flags; the builder now also writes the indoor flag, which TFO's leaves 0.
 
-Titans in titan clip (closed 11 December 2026): at mp_airbase nodes 25 and 27 the
-titan stands in an 8-unit titan clip slab, so its first move starts solid and the
-climb in `CheckStep` (0x6251e0) lifts it a full step (80). There the forward trace
-starts solid again, in the ceiling 864 up. When the move it climbs from started
-solid, the engine keeps that first climb's trace as it is (0x625c08 to 0x625c27)
-instead of halving the climb: the step ends where it began and the link fails.
-Node 29 in the same slab has no ceiling over it and keeps its links. The rule
-changed 32 mp_airbase links, every one to retail's value, and no mp_boneyard link
-or fixture link; retail marks the titan zone of 25 and 27 as "doesn't fit" (2).
-
-Still open against the rebuild: small-hull links across stairs that TFO refuses
-while keeping the titan's (mp_airbase 19-22 to 896-902, 122 and 126 to 879 and
-880). On 879-880 our human hull, going down a short flight of prop stairs, rests on
-a tread edge 14 units above the floor the narrower stand box finds. All 11
-human-hull links of mp_airbase that TFO refuses and we make cross a
-`beam_metal_hinge_imc_01` prop (a 20 by 30 beam tilted 0.76 degrees, its top about
-11 units above the floor), against 4% of the links we agree on; 7 of them also
-cross `stairs_imc01_single`. The beam's collision is loaded as the model holds it
-(one box), and on 122-879 neither walk ends on a prop, so the ground check
-(Move test, above) is not what refuses it.
-
-The ground check, tried both ways (12 December 2026): once on the last step of a
-walk, it brought mp_airbase from 170 to 162 hull flags differing against the
-rebuild and mp_boneyard from 538 to 525, with no fixture change; but the code
-runs it on every step. Run on every step, it fixed 10 of 128 differing hull
-slots in an mp_airbase sample and broke none of 500, but lost three titan links
-on the props fixture. Neither is in the builder.
+What is left is not the walk. On mp_airbase the links come from the neighbour or
+visibility step (every walk trace of the pairs tested equals the engine's); the 2
+flags are hulls that end exactly on an edge. The 27 mp_boneyard flags were not
+traced.
 
 #### Retail graphs from the BSP alone
 
@@ -569,7 +544,12 @@ Retail is TFO's builder plus what Respawn's tools added
   flagged nodes of the 17 retail graphs plus 111 extra, and is exact on 13
   maps, mp_boneyard among them. On mp_airbase it also marks 11 roof nodes that
   retail leaves (825, 826, 1372-1378, 1621, 1714). Height alone, or zones alone,
-  missed more than 1,000.
+  missed more than 1,000. What the readers do: an AI above its target by more than
+  a set height acts differently unless its node has the flag, so it marks high
+  ground. Looked at again on 12 December: grouping by another hull's links only
+  trades one set of wrong nodes for another, no trigger volume separates them, and
+  flagged and unflagged roofs are alike in size, height and exits. Respawn may have
+  picked them by hand; the rule stays as it is.
 
 `tf1_traverse_profile.py --dump ASSETS_DUMP --output profile.json` measures each
 type's offsets and move value from the retail graphs in the user's own TFO
@@ -578,29 +558,27 @@ builder writes TFO's graph: entity nodes only.
 
 Built from each BSP with the profile and compared with retail
 (`compare_retail_full.py`, 12 December 2026, with every rule above; in brackets,
-10 December):
+with the old walk):
 
 | | mp_airbase | mp_boneyard |
 | --- | --- | --- |
 | Nodes ours / retail | 1746 / 1746 | 1979 / 1979 |
-| Node positions differing | 0 | 0 (27) |
-| Floor offsets differing | 0 of 8730 | 6 of 9895 (17) |
-| Node flags differing | 11 (0) | 0 (34) |
+| Node positions differing | 0 | 0 |
+| Floor offsets differing | 0 of 8730 | 6 of 9895 |
+| Node flags differing | 11 | 0 |
 | Per-node ids, hints, entity CRC | equal | equal |
-| Links ours / retail | 4636 / 4659 | 5602 / 5609 |
-| Shared | 4628 (99.3%) | 5567 (99.3%; 5554) |
-| Ours only / retail only | 8 / 31 | 35 / 42 (45 / 55) |
+| Links ours / retail | 4640 / 4659 (4636) | 5582 / 5609 (5602) |
+| Shared | 4638 (99.5%; 4628) | 5582 (99.5%; 5567) |
+| Ours only / retail only | 2 / 21 (8 / 31) | 0 / 27 (35 / 42) |
 | Traverse links matched | 62 of 62 | 61 of 61 |
-| Hull flags differing on shared links | 181 of 23140 | 572 of 27835 |
-| Zones equal, hulls 0-4 | 1746, 1746, 1463, 1746, 1743 | 1978, 1954, 1607, 1978, 1935 |
-| Zone tables equal, hulls 0-4 | all but hull 2 | hulls 0 and 3 |
-| Time, 16 processes | 12 min | 23 min |
+| Hull flags differing on shared links | 2 of 23,190 (181) | 30 of 27,910 (572) |
+| Zones equal, hulls 0-4 | all; titan 1745 | 1979, 1979, 1969, 1979, 1974 |
+| Zone tables equal, hulls 0-4 | all (all but hull 2) | all (hulls 0 and 3) |
+| Time, 16 processes | 9 min | 18 min |
 
 mp_airbase's flag differences are the 11 roof nodes the 0x4000000 rule adds.
 The zones differ only where the links do: from retail's own links the builder's
-zones are exact. Against TFO's rebuild (entity nodes only): mp_airbase 4217 links
-against 4226, 4209 shared, 170 hull flags differing; mp_boneyard 5211 against
-5198, 5176 shared, 538 flags, 3 floor offsets.
+zones are exact.
 
 In game (TFO Core 135, Sentry patch, 10 December 2026), on retail mp_airbase with
 our graph of its entity nodes (the game reported 1622 nodes; built before the

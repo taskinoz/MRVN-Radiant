@@ -412,29 +412,42 @@ edges.
   cover bits, so none are needed. Traverse nodes now follow tilted entities and
   mp_boneyard node 1568 lands as retail's. Traverse nodes drop with the placement
   slice: all 246 on mp_airbase and mp_boneyard at retail's height (12 December).
-  The spectre skip moves dropship bits toward retail (3 nodes closer, 1 farther).
   Node bytes 16/20 are a per-hull enclosure measure (61 of 81 on mp_box with a
-  fitted rule; the builder keeps TFO's 10). Still open: small-hull links TFO
-  refuses across a tilted beam prop and prop stairs (mp_airbase 19-22 to
-  896-902, 122/126 to 879/880; the ground check 0x625f00 runs per step but,
-  modelled for static props, breaks TFO's props fixture), dropship bits on
-  mp_boneyard (11 of 24 nodes near the spectre nodes differ from retail).
-  Traverse node pairs need a profile measured from the user's retail graphs.
-  Remaining differences from TFO's builder, after
-  the move test was decoded (7 December 2026, RESPAWN_TF1_NAVIGATION.md "Move
-  test"): links all match on the door, props and patch fixtures (6 hull flags
-  on the patch mound's rim, 2 on a jersey barrier's lip). On the new brush ramp
-  fixture (15-50 degree ramps and stairs, 441 nodes) 1711 of 1713 links match
-  (was 1569; 3 extra) with 36 hull flags differing (was 229): hull 2 beside 45-50 degree
-  ramps, small hulls on diagonals across a 32-unit gap between ramps, and the
-  titan's offset where its box starts inside a 45-degree ramp. Evidence:
-  `.local/respawn/tf1-ain-gen/ramp/engine.ain` (TFO-built, sha256 3fd208aa...)
-  for `mp_mrvn_ain_ramp.bsp` (f0578c2d...), remap d5ada7cf.
+  fitted rule; the builder keeps TFO's 10). Traverse node pairs need a profile
+  measured from the user's retail graphs.
+  - **The walk as the engine does it, 12 December 2026:** decoded with a debugger
+    on TFO's builder: whole-link steps, one climb, the gap probe, the ground check,
+    the fit check, the two-diagonal stand check and the order of the steep flag.
+    Against TFO's graphs: door, props, patch and ramp fixtures, all links equal (1
+    hull flag differs on patch, 1 on ramp, was 36); e1m1 5220 of 5221 links, no flag
+    (84 were missing, 43 flags). Against TFO's rebuild: mp_airbase 4220 of 4226
+    links, 2 flags (was 170); mp_boneyard 5191 of 5198, 27 flags (was 538).
+    Against retail, built from the BSP alone: mp_airbase 4638 of 4659 links, 2
+    flags of 23,190 (was 181); mp_boneyard 5582 of 5609, 30 of 27,910 (was 572);
+    every zone table equal. This closes the small-hull stair links, the stand check
+    inside a step and the hull 2 ramp flags. Evidence:
+    `.local/respawn/tf1-ain-gen/retail/final/`, `traverse/*-traced.jsonl`.
+  - **Dropship bits, 12 December 2026:** the engine's nearest-node query (3D, with
+    a cache that reuses answers within 24 units) and the scripts' hull shape
+    decoded. Against TFO's rebuild: 512 of 512 sampled bits on mp_boneyard, 448 of
+    448 on mp_airbase, 239 of 240 around the spectre nodes; titan and pod bytes
+    6,944 of 6,958. TFO's rebuild itself differs from retail at those nodes, so the
+    mp_boneyard item is closed.
+  - **In game, 12 December 2026 (TFO Core 135, Sentry patch, mp_airbase with our
+    full graph from the new walk, ad095667...):** an atlas walked 1,750 units to
+    its goal and back and held both ends (report b1f172dd...). A grunt climbed the
+    stairwell and stood on its goal, then wandered off and died, so its run fails
+    the hold check, as it does on retail's own graph (f68e02bd...). Evidence
+    `.local/respawn/tf1-ain-gen/retail/ingame/run-mp_airbase-*-newwalk`.
+  - **Still open:** flag 0x4000000 is fitted, not decoded (nothing measured
+    separates the flagged roofs from the others; 11 extra nodes on mp_airbase);
+    6 mp_airbase and 7 mp_boneyard links TFO makes and we don't (neighbour or
+    visibility step on mp_airbase), and 21 and 27 against retail; node bytes 16/20;
+    Respawn's cluster rule.
   - **Large map, 9 December 2026:** a real level, the local Quake E1M1 port, with
     a node every 64 units on every floor (1720 nodes). 5137 of the 5221 links TFO's
     builder wrote match (98.4%), 1 is ours only, 43 differ in hull flags, 6 of
-    8600 floor offsets differ. The 84 TFO-only links come from the stand check
-    inside a step, still unresolved (RESPAWN_TF1_NAVIGATION.md). Three rules were
+    8600 floor offsets differ (12 December: 5220 match, above). Three rules were
     fixed on the way: the floor slice placement (also fixed the ramp map's titan
     offsets), stacked nodes, and edge grazes. Our builder takes 4 min 40 s.
     Evidence: `.local/respawn/tf1-ain-gen/e1m1/` (BSP f3d30cc4..., TFO's graph
@@ -484,8 +497,7 @@ edges.
     5609 links (99.0%; 45 ours only, 61 of 61 traverse links). Closed 11 December
     2026: titans in titan clip under a ceiling (`CheckStep` keeps a first climb that
     starts solid after a start-solid move; 32 mp_airbase links, all to retail's value,
-    none on mp_boneyard or the fixtures). Open: flag 0x4000000; small-hull stair
-    links TFO refuses (our hull rests on prop tread edges). Evidence: `.local/respawn/tf1-ain-gen/traverse/`.
+    none on mp_boneyard or the fixtures). Evidence: `.local/respawn/tf1-ain-gen/traverse/`.
   - **Checked in game 7 December 2026, drops on our graph:** in TFO (Core 135,
     Sentry patch) the game's own `GetSpawnPointForStyle` picked the same node
     and yaw on our graph as on the graph TFO built, in all 20 lookups (titan
@@ -545,7 +557,7 @@ edges.
     (`run-mp_airbase-grunt-retailgraph`, report f7769a8f...) also leaves the
     goal after about 10 seconds and wanders about 1,500 units, so the hold
     failure is the game's grunt AI, not our graph. On our full graph with
-    traverse nodes (`traverse/mp_airbase-ours.ain` af9cb09b...,
+    traverse nodes (`traverse/mp_airbase-ours.pre-zones.ain` af9cb09b...,
     `run-mp_airbase-grunt-oursfull`, report 314e76ea...) it reaches both ends.
     Spectres, combat and moving obstacles are still unchecked.
 

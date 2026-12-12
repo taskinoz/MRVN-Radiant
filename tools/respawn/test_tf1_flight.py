@@ -111,10 +111,27 @@ def analysis(points, w):
 
 
 class FlightTests(unittest.TestCase):
-    def test_nearest_node_is_horizontal_and_ignores_links(self):
+    def test_nearest_node_is_the_nearest_origin_in_3d(self):
         a = analysis([(0.0, 0.0, 0.0), (100.0, 0.0, 300.0)], world([]))
-        # 3D distance would pick node 0; GetNearestNodeToPos picks node 1.
+        self.assertEqual(a.nearest_node((60.0, 0.0, 0.0)), 0)
+        self.assertEqual(a.nearest_node((60.0, 0.0, 200.0)), 1)
+        self.assertEqual(a.nearest_node((0.0, 800.0, 0.0)), -1)     # outside the 720-unit box
+
+    def test_nearest_node_reuses_recent_answers(self):
+        # The engine keeps its last 32 answers and reuses one for any position within 24 units.
+        a = analysis([(0.0, 0.0, 0.0), (100.0, 0.0, 0.0)], world([]))
+        self.assertEqual(a.nearest_node((45.0, 0.0, 0.0)), 0)
+        self.assertEqual(a.nearest_node((60.0, 0.0, 0.0)), 0)
+        for i in range(32):
+            a.nearest_node((0.0, 0.0, 100.0 + 24.0 * i))
         self.assertEqual(a.nearest_node((60.0, 0.0, 0.0)), 1)
+
+    def test_neighbours_past_the_first_skip_traverse_links(self):
+        # Hull bytes 32 and 64 (traverses) lack bit 0, the one GetNeighborNodes tests.
+        nodes = [{'origin': (float(i), 0.0, 0.0), 'offsets': [0.0] * 5} for i in range(4)]
+        a = Analysis(nodes, [(0, 1, [64, 0, 0, 0, 0]), (1, 2, [64, 0, 0, 0, 0]), (1, 3, [1] * 5)], world([]), [], None)
+        self.assertEqual(a.neighbour_nodes(0), [0, 1, 3])
+        self.assertEqual(a.neighbour_nodes(0, count=2), [0, 1])
 
     def test_edge_differences_are_truncated(self):
         a = analysis([(0.0, 0.0, 0.0)], world([((-512, -512, -32), (512, 512, 0))]))

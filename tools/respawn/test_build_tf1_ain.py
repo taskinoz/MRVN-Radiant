@@ -5,8 +5,8 @@ import unittest
 
 from build_tf1_ain import traverse_nodes as find_traverse_nodes  # noqa: E402
 from build_tf1_ain import (FLOOR_EPSILON, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
-                           brush_volumes, inside_volumes, find_nodes, find_traverses, generate, ground_move, hull_mask, neighbours, place, reach, read_graph,
-                           serialize, titanless_areas, traverse_tilts, zones)
+                           brush_volumes, inside_volumes, find_nodes, find_traverses, fits, generate, ground_move, hull_mask, neighbours, place, reach, read_graph,
+                           serialize, stand, titanless_areas, traverse_tilts, usable_hulls, zones)
 
 
 def world(boxes, contents=1, cells=None):
@@ -78,9 +78,6 @@ class SweepTests(unittest.TestCase):
             t = w.trace((0, 0, 100), (0, 0, -50), (-16, -16, 0), (16, 16, 72))
             # The engine's offsets: 16 * (sec - 1) above the floor under the centre.
             self.assertAlmostEqual(t['end'][2], 16 * (1 / math.cos(math.radians(angle)) - 1), delta=0.05)
-            w.rounded = False      # script traces sweep a box, which rests on its corner
-            t = w.trace((0, 0, 100), (0, 0, -50), (-16, -16, 0), (16, 16, 72))
-            self.assertAlmostEqual(t['end'][2], 16 * math.tan(math.radians(angle)), delta=0.05)
 
     def test_steep_link_climbs_past_the_step_height(self):
         # 16 units along a 50-degree ramp rise 19; CheckStep's climb is 18. On a steep
@@ -138,18 +135,44 @@ class SweepTests(unittest.TestCase):
         self.assertAlmostEqual(points[0]['offsets'][4], -8 + FLOOR_EPSILON)
         self.assertTrue(w.sweep((0, 0, 9), (0, 0, -100), (-60, -60, 0), (60, 60, 16), mask=hull_mask(*HULLS[4][:2])) == 0.0)
 
-    def test_titan_in_titan_clip_cannot_climb_into_a_ceiling(self):
+    def test_titan_in_titan_clip_under_a_ceiling_does_not_fit(self):
         # Retail mp_airbase nodes 25 and 27: the titan stands in an 8-unit titan clip slab.
-        # Its move starts solid, so it climbs a full step; where that meets the ceiling the
-        # engine keeps the solid trace instead of halving the climb, and the walk fails.
+        # The engine's node check tries the hull a step higher, where the ceiling stops it.
         slab, ceiling = ((-400, -400, 0), (400, 400, 8)), ((-400, -400, 300), (400, 400, 320))
-        titan = HULLS[4]
-        start, end = (-100.0, 0.0, FLOOR_EPSILON), (100.0, 0.0, FLOOR_EPSILON)
-        open_room = world([FLOOR, slab], contents=[1, 0x300000])
-        self.assertTrue(ground_move(open_room, start, end, titan, hull_mask(*titan[:2])))
+        feet, titan = (0.0, 0.0, FLOOR_EPSILON), HULLS[4]
+        mask = hull_mask(*titan[:2])
+        self.assertTrue(fits(world([FLOOR, slab], contents=[1, 0x300000]), feet, titan, mask))
         low = world([FLOOR, slab, ceiling], contents=[1, 0x300000, 1])
-        self.assertFalse(ground_move(low, start, end, titan, hull_mask(*titan[:2])))
-        self.assertTrue(ground_move(low, start, end, HULLS[0], hull_mask(*HULLS[0][:2])))
+        self.assertFalse(fits(low, feet, titan, mask))
+        self.assertTrue(fits(low, feet, HULLS[0], hull_mask(*HULLS[0][:2])))
+
+    def test_walk_stops_at_a_gap(self):
+        # The floor is probed every 16 units: a 100-unit pit ends the human's walk (his hull
+        # spans 32), a 16-unit slot does not.
+        left = ((-400, -200, -300), (0, 200, 0))
+        human, a, b = HULLS[0], (-200.0, 0.0, FLOOR_EPSILON), (300.0, 0.0, FLOOR_EPSILON)
+        for gap, ok in ((16, True), (100, False)):
+            w = world([left, ((gap, -200, -300), (500, 200, 0))])
+            self.assertEqual(ground_move(w, a, b, human, hull_mask(*human[:2])), ok)
+
+    def test_standing_takes_both_quarters_of_a_diagonal(self):
+        human = HULLS[0]
+        mask, feet = hull_mask(*human[:2]), (0.0, 0.0, FLOOR_EPSILON)
+        one = ((1, 1, -32), (64, 64, 0))
+        self.assertFalse(stand(world([one]), feet, human, mask))
+        self.assertTrue(stand(world([one, ((-64, -64, -32), (-1, -1, 0))]), feet, human, mask))
+        self.assertFalse(stand(world([one, ((1, -64, -32), (64, -1, 0))]), feet, human, mask))
+
+    def test_stand_check_uses_the_previous_links_steepness(self):
+        # ComputeConnection sets the NPC's steep flag after the checks at the nodes, so a node
+        # whose ground is 1.5 steps down only passes once a steep link was tested before it.
+        human = HULLS[0]
+        w = world([((-300, -300, -32), (100, 300, 0)), ((300, -300, -59), (900, 300, -27))])
+        def at(x, z):
+            return {'origin': (x, 0.0, z), 'feet': [z] * 5, 'valid': [True] + [False] * 4}
+        points = [at(0.0, 0.0), at(20.0, 15.0), at(400.0, 0.0), at(500.0, 0.0)]
+        self.assertEqual([r[0] for r in usable_hulls(points, [(2, 3)], w)], [False])
+        self.assertEqual([r[0] for r in usable_hulls(points, [(0, 1), (2, 3)], w)], [True, False])
 
     def test_brush_entities_do_not_collide(self):
         # Geo sets listed only by a brush entity's model cell (retail: map-sized trigger

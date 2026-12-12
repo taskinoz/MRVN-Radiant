@@ -11,13 +11,13 @@ them with GetNodeScriptData_Boolean to pick drop spots.
 The scripts measure the dropship, titan and drop pod animations. Those numbers come
 from a profile captured from the user's own install (tf1_flight_profile.py); the
 rest (hull sizes, masks, distances) are the scripts' constants. Native node queries
-were matched against the engine: GetNeighborNodes walks links breadth first (any
-hull from the start node, the asked hull after), GetNearestNodeToPos is the node
-nearest in the horizontal plane. With these the bits matched TFO's own graphs bit for
-bit on two test maps (one with static props). Spectre nodes (node flag 0x2000000) are
-skipped as the dropship scripts skip IsSpectreNode (not yet compared on a map that has
-them).
+were read from TFO's server_local.dll: GetNeighborNodes walks links breadth first (any
+hull from the start node, the asked hull after), GetNearestNodeToPos is the nearest node
+in 3D behind a cache of its last answers. Spectre nodes (node flag 0x2000000) are
+skipped as the dropship scripts skip IsSpectreNode. Compared with TFO's rebuild of
+retail mp_boneyard and mp_airbase, every sampled dropship bit but one matches.
 """
+import collections
 import math
 
 DROPSHIP = 'models/vehicle/goblin_dropship/goblin_dropship.mdl'
@@ -29,6 +29,7 @@ HULL_HUMAN, HULL_TITAN = 0, 4
 OPTIMAL_ZIPNODE_DIST_SQRD = 16384.0
 SAFE_TITANFALL_DISTANCE, SAFE_TITANFALL_DISTANCE_CTF = 125.0, 270.0
 WORLD_LIMIT = 16000.0
+NEAREST_BOX, NEAREST_REUSE, NEAREST_KEPT = 720.0, 24.0, 32
 # Masks the scripts name (contents bits that only entities carry do not matter here).
 NPCWORLDSTATIC = 0x2000B
 SPECTRE_NODE = 0x2000000
@@ -107,6 +108,7 @@ class Analysis:
     def __init__(self, nodes, links, world, ents, profile):
         self.world, self.profile = world, profile or DEFAULT_PROFILE
         self.nodes = nodes
+        self.nearest_cache = collections.deque(maxlen=NEAREST_KEPT)
         self.pos = [[add(n['origin'], (0.0, 0.0, n['offsets'][h])) for h in range(5)] for n in nodes]
         self.adjacent = [[] for _ in nodes]
         for i, j, hulls in links:
@@ -121,26 +123,39 @@ class Analysis:
 
     # Native queries -------------------------------------------------------
     def nearest_node(self, pos):
-        # Matched 280 of 280 GetNearestNodeToPos samples in TFO: horizontal distance to
-        # the human position, over every node (unlinked ones too); 3D distance or
-        # skipping unlinked nodes each missed samples next to a prop.
+        """GetNearestNodeToPos (TFO server_local.dll 0x676300): the node whose origin is
+        nearest in 3D, within NEAREST_BOX on every axis, leaving out nodes without a cluster.
+
+        The engine first looks in a cache of its last 32 answers, newest first, and
+        reuses the one for any position within NEAREST_REUSE units, so the result
+        depends on the queries before it. Entries last 120 s, longer than 32 take."""
+        for where, index in self.nearest_cache:
+            if math.dist(pos, where) < NEAREST_REUSE:
+                return index
         best, index = None, -1
-        for i in range(len(self.nodes)):
-            d = math.dist(pos[:2], self.pos[i][HULL_HUMAN][:2])
+        for i, node in enumerate(self.nodes):
+            o = node['origin']
+            if any(abs(pos[k] - o[k]) > NEAREST_BOX for k in range(3)) or node.get('cluster', 0) == -1:
+                continue
+            d = math.dist(pos, o)
             if best is None or d < best:
                 best, index = d, i
+        self.nearest_cache.appendleft((pos, index))
         return index
 
     def neighbour_nodes(self, start, count=20, hull=HULL_HUMAN):
-        seen, out, queue = {start}, [start], [start]
-        while queue and len(out) < count:
-            i = queue.pop(0)
+        """GetNeighborNodes (TFO server_local.dll 0x676790): breadth first, at most
+        COUNT nodes with the start node itself as the first. Every link of the start
+        node counts; after that only links with bit 0 for HULL (not traverses, 32/64)."""
+        out, seen = [start], {start}
+        for i in out:
             for j, hulls in self.adjacent[i]:
-                if (i == start or hulls[hull]) and j not in seen:
+                if len(out) >= count:
+                    return out
+                if j not in seen and (i == start or hulls[hull] & 1):
                     seen.add(j)
                     out.append(j)
-                    queue.append(j)
-        return out[:count]
+        return out
 
     # Shared tests ---------------------------------------------------------
     def near_blocker(self, origin):
@@ -225,7 +240,7 @@ class Analysis:
         if node == -1 or self.spectre(node):
             return None
         return {n: {'origin': self.pos[n][HULL_HUMAN], 'node': n}
-                for n in self.neighbour_nodes(node) + [node] if not self.spectre(n)}
+                for n in self.neighbour_nodes(node) if not self.spectre(n)}
 
     def spectre(self, node):
         # mp/_goblin_dropship.nut skips IsSpectreNode nodes: spawnflag 0x100000 in the

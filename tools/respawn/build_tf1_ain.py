@@ -39,7 +39,9 @@ TRAILER = 19          # last int of all 17 retail and every engine-built graph
 MAX_LINK = 720.0      # retail link lengths stop at 720 units (3D)
 FLOOR_EPSILON = 0.13125  # engine-built: hull 0 offset = floor - origin + 0.13125
 MOVE_HEIGHT_EPSILON = 0.0625  # CheckStep lifts the forward trace by this (server_local 0xf96f5c)
-LOCAL_STEP = 16.0     # TestGroundMove's step length
+_F32 = struct.Struct('<f')
+PROBE_STEP = 16.0     # CheckStep looks for a floor this often along a move (server_local 0x624cc0)
+GROUND_NORMAL = 0.707  # a static prop's floor more than half a step up must be flatter than this (0x625f00)
 VISIBILITY_HULL = 1   # InitVisibility traces between GetPosition(HULL_SMALL_CENTERED)
 VISIBILITY_RAISE = 70.0  # then retries with either or both ends this much higher
 FLOOR_SEARCH = 384.0  # InitGroundNodePosition's per-hull drop (server_local 0xda1710)
@@ -90,7 +92,7 @@ def box_reach(n, mins, maxs):
 
 
 def reach(n, mins, maxs):
-    """The same for TFO's AI hulls. engine.dll pushes a plane out by r + |n_z| (ez - r)
+    """The same for a hull (AI and script traces alike) against a world brush. engine.dll pushes a plane out by r + |n_z| (ez - r)
     from the box centre (half width r, half height ez; the face of its triangle solid,
     tf1_capsule.solid_sweep). Against an axial plane that is the box. For a hull taller
     than wide it is a vertical capsule: on a slope the hull rests w * (sec(angle) - 1)
@@ -99,16 +101,16 @@ def reach(n, mins, maxs):
     it reaches no higher than its top (retail floor offsets under low brushes)."""
     if not any(mins) and not any(maxs):
         return 0.0
-    radius = max(maxs[0], maxs[1], -mins[0], -mins[1])
-    centre, half = (mins[2] + maxs[2]) / 2, (maxs[2] - mins[2]) / 2
-    return n[2] * centre - radius - abs(n[2]) * (half - radius)
+    radius = max(maxs[0] - mins[0], maxs[1] - mins[1]) / 2
+    half = (maxs[2] - mins[2]) / 2
+    return sum(n[k] * (mins[k] + maxs[k]) / 2 for k in range(3)) - radius - abs(n[2]) * (half - radius)
 
 
 class Collision:
     """CM brushes, static props and collision triangles, with a coarse XY grid.
 
     Brushes and props are convex pieces: bounds, outward planes, and per plane
-    whether it is sky; a hull meets them as a box. Triangles (patches, meshes) are
+    whether it is sky; a hull meets props as a box and brushes as `reach` says. Triangles (patches, meshes) are
     two-sided and a hull meets them as a vertical capsule (tf1_capsule), which is
     what TFO's builder does. `sweep` is the test the link rules were matched with;
     `trace` adds Source's start-solid, all-solid and hit-sky results for the flight
@@ -116,7 +118,6 @@ class Collision:
     """
 
     CELL = 256.0
-    rounded = True   # AI hull traces; script traces (tf1_flight) are boxes
 
     def __init__(self, records):
         base = records[85][0][6] if records.get(85) else 0
@@ -314,7 +315,7 @@ class Collision:
                 blo, bhi, planes = self.brushes[index]
                 if any(bhi[k] < lo[k] or blo[k] > hi[k] for k in range(3)):
                     continue
-                best = min(best, self._clip(planes, p0, p1, mins, maxs, self.rounded and index < self.world_brushes))
+                best = min(best, self._clip(planes, p0, p1, mins, maxs, index < self.world_brushes))
         if triangles and (props or TRIANGLE_VISIBILITY):
             for fraction, _, _ in self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi):
                 best = min(best, fraction)
@@ -325,7 +326,9 @@ class Collision:
         """A Source-style trace: fraction, end, start_solid, all_solid and hit_sky.
 
         As in the engine's clip, a box that starts in a piece and leaves it only
-        sets start_solid; one that never leaves it sets all_solid and fraction 0.
+        sets start_solid; one that never leaves it sets all_solid and fraction 0, but
+        the surface (hit_sky, normal) stays that of anything else it runs into (patch and
+        ramp fixtures: dropships leaving the sky shell through a corner).
         Hits stop DIST_EPSILON short along the plane (a prop: its scale / 32).
         BRUSHES and PROPS leave out the world's brushes or the props. LEAVE_SOLID: a box
         whose start point lies inside world brushes meets nothing until it has left them
@@ -350,7 +353,7 @@ class Collision:
                 stop = self.stops.get(index, DIST_EPSILON) if index >= self.world_brushes else DIST_EPSILON
                 start_out = end_out = False
                 for side, (n, d) in enumerate(planes):
-                    d = d - (reach(n, mins, maxs) if self.rounded and index < self.world_brushes else box_reach(n, mins, maxs))
+                    d = d - (reach(n, mins, maxs) if index < self.world_brushes else box_reach(n, mins, maxs))
                     a = sum(n[k] * p0[k] for k in range(3)) - d
                     b = sum(n[k] * p1[k] for k in range(3)) - d
                     start_out |= a > 0
@@ -369,8 +372,8 @@ class Collision:
                     if not start_out:
                         result['start_solid'] = True
                         if not end_out:
-                            result.update(all_solid=True, fraction=0.0, hit_sky=False)
-                            return self._finish(result, p0, p1)
+                            result['all_solid'] = True
+                            continue
                         if leave_solid and index < self.world_brushes and all(
                                 sum(n[k] * p0[k] for k in range(3)) <= d for n, d in planes):
                             left = max(left, leave)
@@ -384,6 +387,8 @@ class Collision:
         for fraction, sky, normal, prop in hits:
             if left <= fraction < result['fraction']:
                 result['fraction'], result['hit_sky'], result['normal'], result['prop'] = fraction, sky, normal, prop
+        if result['all_solid']:
+            result['fraction'] = 0.0
         return self._finish(result, p0, p1)
 
     def drop_on_triangles(self, centre, drop, radius, half_height, mask):
@@ -768,113 +773,198 @@ def place(nodes, world, warnings):
 
 
 def stand(world, p, hull, mask, drop=1.0):
-    """CAI_MoveProbe::CheckStandPosition (server_local 0x629370): ground under a flat
-    box over the middle half of the hull, swept from a step above P to DROP steps
-    below it. (The engine has a second form, taken unless NPC field 0x488 bit 0x10
-    is set, that needs ground under both halves of a diagonal; the builder's NPC takes
-    the single box: the ramp fixture's links match only that way.)"""
+    """CAI_MoveProbe::CheckStandPosition (server_local 0x629370): flat boxes swept from a
+    step above P to DROP steps below it, over the middle half of the hull, split into
+    quarters. Both quarters of one diagonal must meet ground. (With NPC field 0x488 bit
+    0x10 the engine sweeps one undivided box instead; the builder's NPC does not.)"""
     w, _, _, step = hull
     c = 0.5 * w
     up, down = (p[0], p[1], p[2] + step), (p[0], p[1], p[2] - step * drop)
-    return world.trace(up, down, (-c, -c, 0.0), (c, c, 0.0), mask)['fraction'] < 1.0
+    for diagonal in ((((-c, -c, 0.0), (0.0, 0.0, 0.0)), ((0.0, 0.0, 0.0), (c, c, 0.0))),
+                     (((-c, 0.0, 0.0), (0.0, c, 0.0)), ((0.0, -c, 0.0), (c, 0.0, 0.0)))):
+        if all(world.trace(up, down, mins, maxs, mask)['fraction'] < 1.0 for mins, maxs in diagonal):
+            return True
+    return False
+
+
+def fits(world, p, hull, mask):
+    """CAI_Pathfinder's node check (server_local 0x637570): the hull is not inside
+    anything at P, or else a step above it (titans under a low ceiling: mp_airbase)."""
+    w, h, _, step = hull
+    for z in (p[2], p[2] + step):
+        if not world.trace((p[0], p[1], z), (p[0], p[1], z + 0.01), (-w, -w, 0.0), (w, w, h), mask)['start_solid']:
+            return True
+    return False
+
+
+def f32(v):
+    """V as the engine's 32-bit float."""
+    return _F32.unpack(_F32.pack(v))[0]
+
+
+def _ahead(p, direction, size):
+    """P moved SIZE along DIRECTION, rounded as the engine does: hulls that end exactly on
+    a stair edge depend on it (ramp fixture)."""
+    return f32(p[0] + f32(direction[0] * size)), f32(p[1] + f32(direction[1] * size))
 
 
 def _blocked(t):
     return t['start_solid'] or t['fraction'] < 1.0
 
 
-def _step_up(world, t, pos, goal, direction, size, hull, mask, steep):
+def _move(world, p0, p1, mins, maxs, mask):
+    """A forward trace. One that ends on a face leaning very slightly over it (normal z
+    between -0.001 and 0) is cut back by 0.001 of its length (server_local 0x626a4d)."""
+    t = world.trace(p0, p1, mins, maxs, mask)
+    n = t['normal']
+    if t['fraction'] > 0.001 and n is not None and -0.001 < n[2] < 0.0:
+        t['fraction'] -= 0.001
+    if t['fraction'] < 1.0:
+        f = f32(t['fraction'])
+        t['end'] = tuple(f32(p0[k] + f32(f32(p1[k] - p0[k]) * f)) for k in range(3))
+    else:
+        t['end'] = p1
+    return t
+
+
+def _follow_floor(world, a, b, start, direction, hull, mask, drop):
+    """The gap probe (server_local 0x624cc0): every PROBE_STEP units from A towards B,
+    drop the hull from at most a step above the last floor (and never above A) to DROP
+    steps below it. Returns (ok, last): whether every probe met a floor, and the last
+    resting place (A if there was no probe)."""
+    w, h, _, step = hull
+    cur, left = a, math.dist(a, b)
+    while left >= PROBE_STEP:
+        left -= PROBE_STEP
+        x, y = _ahead(cur, direction, PROBE_STEP)
+        top = min(cur[2] + step, a[2]) + MOVE_HEIGHT_EPSILON
+        bottom = min(cur[2], start[2]) - step * drop - MOVE_HEIGHT_EPSILON
+        t = world.trace((x, y, top), (x, y, bottom), (-w, -w, 0.0), (w, w, h), mask)
+        if t['fraction'] >= 1.0:
+            return False, cur
+        cur = t['end']
+    return True, cur
+
+
+def _last_floor(world, a, b, direction, hull, mask, drop):
+    """The fallback when nothing lies under a move's end (server_local 0x6260f0): walk
+    A to B again and return the last drop that met a floor before one that did not, or
+    None. The search sinks DROP steps every PROBE_STEP units."""
+    w, h, _, step = hull
+    left = math.dist(a, b)
+    size = min(PROBE_STEP, left)
+    (x, y, z), found = a, None
+    while size > 0.0 and left >= size:
+        left -= size
+        x, y = _ahead((x, y), direction, size)
+        top, z = min(z + step, a[2]), z - step * drop
+        t = world.trace((x, y, top), (x, y, z), (-w, -w, 0.0), (w, w, h), mask)
+        if t['fraction'] >= 1.0:
+            break
+        found = t
+    return found
+
+
+def _step_up(world, t, pos, goal, start, direction, size, hull, mask, steep, drop):
     """The climb inside CheckStep (server_local 0x6251e0). T is the blocked forward
-    trace from POS to GOAL. Returns (ok, goal, blocked): the end of the step and
-    whether something stopped it short."""
+    trace from POS to GOAL. Returns (ok, pos, goal, blocked): the raised line to come
+    down from and whether something stopped it short; if not ok, POS is as far as the
+    floor could be followed."""
     w, h, _, step = hull
     mins, maxs = (-w, -w, 0.0), (w, w, h)
+    ok, last = _follow_floor(world, pos, t['end'], start, direction, hull, mask, drop)
+    if not ok:
+        return False, last, None, True
     remaining = size
     if not t['start_solid'] and math.dist(goal, pos) ** 2 > 1.0:
         remaining -= math.dist(t['end'], pos)
         pos = t['end']
         up = world.trace(pos, (pos[0], pos[1], pos[2] + step), mins, maxs, mask)
         if math.dist(up['end'], pos) ** 2 < 0.001:
-            return False, None, True
+            return False, last, None, True
         climbed = up['end'][2] - pos[2]
         pos = up['end']
     else:
         pos = (pos[0], pos[1], t['end'][2] + step)
         climbed = step
-    end = (pos[0] + direction[0] * remaining, pos[1] + direction[1] * remaining, pos[2])
+    end = (*_ahead(pos, direction, remaining), pos[2])
     landing = 2.0 * w / 3.0     # TestGroundMove's minimum landing: a third of the hull's width
-    retry = False
+    retry = stuck = False
     for _ in range(3):
-        f = world.trace(pos, end, mins, maxs, mask)
-        if f['start_solid'] and f['fraction'] < 1.0 and t['start_solid'] and not retry:
-            # 0x625c08: after a start-solid move, a first climb that starts solid too and hits
-            # is kept as it is (0x625c27), so the step ends where it began (titans in titan
-            # clip under a ceiling: mp_airbase nodes 25 and 27, 32 links)
-            return True, f['end'], True
+        f = _move(world, pos, end, mins, maxs, mask)
+        stuck = False
         if not f['start_solid'] and (f['fraction'] > 0.01 or math.dist(f['end'], pos) ** 2 >= 1.0):
             if steep:
                 if not retry:
-                    return True, f['end'], f['fraction'] < 1.0
+                    return True, pos, f['end'], f['fraction'] < 1.0
             elif math.hypot(end[0] - pos[0], end[1] - pos[1]) < landing:
-                ahead = (pos[0] + direction[0] * landing, pos[1] + direction[1] * landing, pos[2])
+                ahead = (*_ahead(pos, direction, landing), pos[2])
                 if world.trace(pos, ahead, mins, maxs, mask)['fraction'] >= 1.0:
-                    return True, f['end'], f['fraction'] < 1.0
-                retry = True
+                    return True, pos, f['end'], f['fraction'] < 1.0
             elif math.hypot(f['end'][0] - pos[0], f['end'][1] - pos[1]) >= landing:
-                return True, f['end'], f['fraction'] < 1.0
-            else:
-                retry = True
+                return True, pos, f['end'], f['fraction'] < 1.0
         else:
-            retry = True
+            stuck = t['start_solid']
+        retry = True
         climbed *= 0.5
         if climbed < 8.0:
             break
         pos = (pos[0], pos[1], pos[2] - climbed)
         end = (end[0], end[1], pos[2])
-    return True, t['end'], t['fraction'] < 1.0
+    if stuck:                   # the move and the last climb both started inside something
+        return False, start, None, True
+    return True, pos, t['end'], True
 
 
 def _check_step(world, start, direction, size, hull, mask, steep):
-    """CAI_MoveProbe::CheckStep (server_local 0x626730): one step of SIZE along
-    DIRECTION from START (feet). Returns (end, blocked); END is None if the step
-    failed outright.
+    """CAI_MoveProbe::CheckStep (server_local 0x626730): one move of SIZE along
+    DIRECTION from START (feet). Returns (end, blocked): where the hull ends (START if
+    the move failed outright) and whether something stopped it.
 
-    Not modelled: the ground check (0x625f00, called at 0x62707e), which refuses a
-    floor more than half a step above START with normal z below 0.707 when it is a
-    static prop (world entity, trace +0x68 > 0) or a physics prop. Applied to
-    static props it loses three titan links TFO's builder makes on the props
-    fixture, so in TFO it does not fire for them.
+    The hull sweeps the whole move at once, climbs at most one step where it is
+    stopped, then follows the floor below its path (_follow_floor), whose last height
+    sets how deep the final drop looks. The ground check (0x625f00) refuses a floor
+    more than half a step above START that is a static prop's and steeper than 45
+    degrees.
     """
     w, h, _, step = hull
     mins, maxs = (-w, -w, 0.0), (w, w, h)
     drop = 2.0 if steep else 1.0      # GetStepDownMultiplier (0x635d00) for the builder's NPC
     pos = (start[0], start[1], start[2] + MOVE_HEIGHT_EPSILON)
-    goal = (start[0] + direction[0] * size, start[1] + direction[1] * size, pos[2])
-    t = world.trace(pos, goal, mins, maxs, mask)
+    goal = (*_ahead(start, direction, size), pos[2])
+    t = _move(world, pos, goal, mins, maxs, mask)
     blocked, climbed = False, False
     if _blocked(t):
         climbed = True
-        ok, goal, blocked = _step_up(world, t, pos, goal, direction, size, hull, mask, steep)
+        ok, pos, goal, blocked = _step_up(world, t, pos, goal, start, direction, size, hull, mask, steep, drop)
         if not ok:
-            return None, True
-    bottom = start[2] - step * drop - MOVE_HEIGHT_EPSILON - (step * drop if climbed else 0.0)
+            return pos, True
+    ok, last = _follow_floor(world, pos, goal, start, direction, hull, mask, drop)
+    if not ok:
+        return last, True
+    bottom = last[2] - step * drop - MOVE_HEIGHT_EPSILON - (step * drop if climbed else 0.0)
     down = world.trace(goal, (goal[0], goal[1], bottom), mins, maxs, mask)
     if down['fraction'] >= 1.0:
-        return None, True
+        down = _last_floor(world, pos, goal, direction, hull, mask, drop)
+        if down is None:
+            return start, True
     land = down['end']
+    if (land[2] - start[2] > 0.5 * step and down['prop'] and down['normal'] is not None and
+            down['normal'][2] < GROUND_NORMAL):
+        return start, True
     if not stand(world, land, hull, mask, drop):
-        return None, True
+        return start, True
     return (land[0], land[1], land[2] + MOVE_HEIGHT_EPSILON), blocked
 
 
 def ground_move(world, start, end, hull, mask):
     """CAI_MoveProbe::TestGroundMove as InitLinks calls it (server_local 0x627350).
 
-    Steps of at most LOCAL_STEP along the horizontal direction (CheckStep). A step
-    that something stopped short still counts if the hull moved 10 units (4 on a
-    steep link); a clean step counts in full even if a climb cut it short, so on
-    steep slopes the walker can fall behind. The last step must be clean and the
-    walk must end within max(h/2, step + 0.1) of END's height.
+    Each CheckStep covers all that is left of the link. One that something stopped
+    short still counts if the hull moved 10 units (4 on a steep link), and the rest is
+    tried from there; a clean one counts in full even if the fallback drop cut it
+    short. The last must be clean, and the walk must end within max(h/2, step + 0.1)
+    of END's height.
 
     A link is steep when its rise squared exceeds a quarter of its run squared
     (ComputeConnection sets NPC flag 0x10): then down traces reach two steps,
@@ -882,39 +972,77 @@ def ground_move(world, start, end, hull, mask):
     """
     w, h, _, step = hull
     dx, dy = end[0] - start[0], end[1] - start[1]
-    total = math.hypot(dx, dy)
-    steep = (end[2] - start[2]) ** 2 > 0.25 * (dx * dx + dy * dy)
+    total = f32(math.hypot(dx, dy))
+    steep = is_steep(start, end)
     if total == 0.0:            # no steps: only the final height check (stacked nodes fail)
         return abs(start[2] - end[2]) <= max(0.5 * h, step + 0.1)
-    direction = (dx / total, dy / total)
+    direction = (f32(dx / total), f32(dy / total))
     least = 4.0 if steep else 10.0
     pos, clear, blocked = start, 0.0, False
     while total - clear >= 0.001:
-        size = min(LOCAL_STEP, total - clear)
+        size = f32(total - clear)
         land, blocked = _check_step(world, pos, direction, size, hull, mask, steep)
-        if land is None:
-            return False
         moved = math.hypot(land[0] - pos[0], land[1] - pos[1]) if blocked else size
         if blocked and moved < least:
             return False
-        clear += moved
+        clear = f32(clear + moved)
         pos = land
-    if blocked or abs(pos[2] - end[2]) > max(0.5 * h, step + 0.1):
-        return False
-    return True
+    return not blocked and abs(pos[2] - end[2]) <= max(0.5 * h, step + 0.1)
 
 
-def walkable(world, a, b, hull):
-    """CAI_NetworkBuilder::ComputeConnection for ground nodes (server_local 0x6447f0):
-    the hull stands at both nodes and walks both ways (InitLinks keeps ground movement
-    only where each direction succeeds)."""
-    index = HULLS.index(hull)
-    w, h, _, _ = hull
-    mask = hull_mask(w, h)
-    pa = (a['origin'][0], a['origin'][1], a['feet'][index] + FLOOR_EPSILON)
-    pb = (b['origin'][0], b['origin'][1], b['feet'][index] + FLOOR_EPSILON)
-    return (stand(world, pa, hull, mask) and stand(world, pb, hull, mask) and
-            ground_move(world, pa, pb, hull, mask) and ground_move(world, pb, pa, hull, mask))
+def _feet(node, index):
+    return node['origin'][0], node['origin'][1], node['feet'][index] + FLOOR_EPSILON
+
+
+def is_steep(start, end):
+    """ComputeConnection's test for NPC flag 0x10: rise squared over a quarter of run squared."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    return (end[2] - start[2]) ** 2 > 0.25 * (dx * dx + dy * dy)
+
+
+def walkable(world, a, b, index):
+    """The hull walks both ways between two nodes it can use (InitLinks keeps ground
+    movement only where each direction succeeds)."""
+    hull = HULLS[index]
+    mask = hull_mask(*hull[:2])
+    pa, pb = _feet(a, index), _feet(b, index)
+    return ground_move(world, pa, pb, hull, mask) and ground_move(world, pb, pa, hull, mask)
+
+
+def usable_hulls(nodes, pairs, world):
+    """For each candidate pair, the hulls that pass ComputeConnection's checks at the two
+    nodes (server_local 0x6447f0): the hull fits and stands at both.
+
+    The stand check looks one step down, or two if the NPC's steep flag (0x10) is set,
+    and that flag is still the one of the last connection tested that got past these
+    checks: ComputeConnection sets it only afterwards. So PAIRS must be in the engine's
+    order (InitLinks: by node, then neighbour; here each hull is tested both ways).
+    """
+    checks = []
+    for node in nodes:
+        row = []
+        for index, hull in enumerate(HULLS):
+            if not node['valid'][index]:
+                row.append(None)
+                continue
+            p, mask = _feet(node, index), hull_mask(*hull[:2])
+            row.append((stand(world, p, hull, mask), stand(world, p, hull, mask, 2.0))
+                       if fits(world, p, hull, mask) else None)
+        checks.append(row)
+    flag, result = False, []
+    for i, j in pairs:
+        row = []
+        for index in range(len(HULLS)):
+            a, b = checks[i][index], checks[j][index]
+            ok = a is not None and b is not None
+            for _ in range(2 if ok else 0):     # there, then back: the rise and run are the same
+                if a[flag] and b[flag]:
+                    flag = is_steep(_feet(nodes[i], index), _feet(nodes[j], index))
+                else:
+                    ok = False
+            row.append(ok)
+        result.append(row)
+    return result
 
 
 def visible(world, a, b):
@@ -974,8 +1102,8 @@ def neighbours(nodes, world):
     return rows
 
 
-def _pair_hulls(world, a, b):
-    return [int(a['valid'][h] and b['valid'][h] and walkable(world, a, b, HULLS[h])) for h in range(len(HULLS))]
+def _pair_hulls(world, a, b, usable):
+    return [int(usable[h] and walkable(world, a, b, h)) for h in range(len(HULLS))]
 
 
 _WORKER = {}
@@ -987,7 +1115,7 @@ def _worker_init(load):
 
 
 def _worker_pairs(chunk):
-    return [_pair_hulls(_WORKER['world'], a, b) for a, b in chunk]
+    return [_pair_hulls(_WORKER['world'], a, b, usable) for a, b, usable in chunk]
 
 
 def build_links(nodes, world, workers=1, load=None):
@@ -996,14 +1124,16 @@ def build_links(nodes, world, workers=1, load=None):
     the walk tests run in that many processes; the result is the same."""
     near = neighbours(nodes, world)
     pairs = [(i, j) for i in range(len(nodes)) for j in sorted(near[i]) if j > i and i in near[j]]
+    usable = usable_hulls(nodes, pairs, world)
     if workers > 1 and load is not None and len(pairs) >= PARALLEL_PAIRS:
-        slim = [{k: n[k] for k in ('origin', 'feet', 'valid') if k in n} for n in nodes]
+        slim = [{k: n[k] for k in ('origin', 'feet') if k in n} for n in nodes]
         size = max(1, len(pairs) // (workers * 8))
-        chunks = [[(slim[i], slim[j]) for i, j in pairs[k:k + size]] for k in range(0, len(pairs), size)]
+        chunks = [[(slim[i], slim[j], u) for (i, j), u in zip(pairs[k:k + size], usable[k:k + size])]
+                  for k in range(0, len(pairs), size)]
         with ProcessPoolExecutor(workers, initializer=_worker_init, initargs=(load,)) as pool:
             results = [h for chunk in pool.map(_worker_pairs, chunks) for h in chunk]
     else:
-        results = [_pair_hulls(world, nodes[i], nodes[j]) for i, j in pairs]
+        results = [_pair_hulls(world, nodes[i], nodes[j], u) for (i, j), u in zip(pairs, usable)]
     return [(i, j, hulls) for (i, j), hulls in zip(pairs, results) if any(hulls)]
 
 
@@ -1338,7 +1468,6 @@ def build(bsp, model_roots=(), flight_profile=None, workers=None, traverse_profi
     from tf1_flight import Analysis
     points = [dict(e, origin=tuple(float(v) for v in e.get('origin', '0 0 0').split())) for e in ents
               if e.get('classname') in ('info_hardpoint', 'info_spawnpoint_flag')]
-    world.rounded = False    # script TraceHull sweeps boxes (patch flight bits match only so)
     graph['script_bits'], flight = Analysis(nodes, graph['links'], world, points, flight_profile).run()
     if flight_profile is None:
         graph['warnings'].append('no flight profile: dropship bits left empty, titan impact offset taken as zero')

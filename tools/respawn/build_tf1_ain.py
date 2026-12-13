@@ -29,7 +29,7 @@ import zipfile
 from entity_text import parse_entities, parse_partition
 from game_lump import decode_sprp_v12, parse_directory
 from inspect_bsp import inspect
-from tf1_capsule import front_plane, hull_sweep, segment_hits_triangle, solid_drop, solid_sweep
+from tf1_capsule import front_plane, hull_sweep, segment_hits_triangle, solid_sweep
 from tf1_navigation_crc import calculate
 from tricoll import decode_bevel_lists, triangle_indices
 from validate_records import load_records
@@ -83,6 +83,12 @@ NODE_TRAVERSE_START, NODE_TRAVERSE_END = 0x800000, 0x1000000   # retail traverse
 TRAVERSE_DROP = 32.0   # traverse nodes drop a flat human-wide box from this far above the entity
 TRAVERSE_ONE_WAY = (4, 5)  # traversetypes that only let one zone reach another (all 17 retail graphs)
 NODE_SPECTRE_AREA = 0x4000000    # retail: a node that can be walked to from a spectre node
+# How enclosed a node is (0-10), per hull slot: rays in the 8 compass directions and straight
+# up from HEIGHT above the node. SCALE * (1 - mean((distance / REACH) ** POWER)) + BASE, plus up to
+# CEILING for a low ceiling. A fit to retail mp_box, mp_mia, mp_npe and mp_airbase, not decoded.
+ENCLOSED_REACH, CEILING_REACH = 800.0, 250.0
+ENCLOSED = {0: (64.0, 0.7, 12.03, 2.53, 0.26), 4: (120.0, 1.0, 9.17, 0.72, 0.25)}
+ENCLOSED_IN_SOLID = 6.0     # the titan point inside a ceiling: the mean of retail's values there
 NODE_INDOOR = 0x80000  # retail: the node lies inside a trigger_indoor_area brush (TFO's builder leaves it 0)
 NODE_TAIL = '<Bi5h5Bhh8B'  # after origin, yaw and 5 hull floor offsets (9 floats)
 
@@ -181,6 +187,17 @@ class Collision:
             grid = records[85][0]
             world_sets = sorted({k for start, count in cells[:grid[3] * grid[4] + 1]
                                  for k in range(start, start + count)})
+        self.cell_grid = None   # (cell size, first x, first y, columns, rows) of the BSP's own grid
+        self.cell_sets = []     # per grid cell, then the cell every trace tests: (set id, primitive words)
+        if records.get(85) and cells:
+            self.cell_grid = tuple(grid[:5])
+            members = {}
+            for k in world_sets:
+                _, count, word = sets[k]
+                first = (word >> 8) & 0xffff
+                members[k] = [word] if count == 1 else [p for (p,) in records[89][first:first + count]]
+            self.cell_sets = [[(sets[k][0], members[k]) for k in range(start, start + count)]
+                              for start, count in cells[:grid[3] * grid[4] + 1]]
         for k in world_sets:
             _, count, word = sets[k]
             if count == 1:
@@ -191,6 +208,7 @@ class Collision:
                     note(prim)
         self.brushes, self.contents, self.sky = [], [], []
         self.scales = {}    # prop piece index -> its scale
+        self.primitives = []    # BSP primitive (kind, index) of each world brush, then of each triangle
 
         def sky_of(prop):
             texture = prop & 0x1ff
@@ -221,6 +239,7 @@ class Collision:
             self.brushes.append((lo, hi, planes))
             self.contents.append(brush_contents[i])
             self.sky.append(sky)
+            self.primitives.append((PRIMITIVE_BRUSH, i))
         self.grid = {}
         for index, (lo, hi, _) in enumerate(self.brushes):
             for cell in self._cells(lo, hi):
@@ -241,6 +260,7 @@ class Collision:
             for k in range(count):
                 bevels = [p for p in (front_plane(corners(*t)) for t in bevel_lists.get((h, k), ())) if p is not None]
                 self.add_triangle(corners(h, k), content, sky, bevels)
+            self.primitives += [(PRIMITIVE_TRIANGLES, h)] * (len(self.brushes) + len(self.tris) - len(self.primitives))
         self.world_brushes = len(self.brushes)
 
     @property
@@ -262,7 +282,9 @@ class Collision:
             self.tri_grid.setdefault(cell, []).append(index)
 
     def _triangle_hits(self, p0, p1, mins, maxs, mask, lo, hi):
-        """(fraction, started_inside, sky) for each triangle in MASK the hull meets."""
+        """(fraction, started_inside, sky, leave, index) for each triangle in MASK the hull
+        meets. LEAVE: the fraction where a hull that starts inside is out again (its
+        fraction is then 1.0, or 0.0 if it never is)."""
         point = all(v == 0.0 for v in mins + maxs)
         radius = max(maxs[0], maxs[1], -mins[0], -mins[1])
         # The capsule's lowest point is the hull's feet; a hull lower than twice its
@@ -284,7 +306,7 @@ class Collision:
                         continue            # rays pass through a triangle's back
                     t = segment_hits_triangle(p0, p1, tri)
                     if t is not None:
-                        yield max(t - DIST_EPSILON / along, 0.0), False, sky
+                        yield max(t - DIST_EPSILON / along, 0.0), False, sky, 1.0, index
                     continue
                 if ENGINE_TRIANGLES:
                     # The trace box as engine.dll holds it: centre, x half width, half height.
@@ -293,13 +315,12 @@ class Collision:
                     hit = solid_sweep(centre, delta, (maxs[0] - mins[0]) / 2, (maxs[2] - mins[2]) / 2,
                                       tri, plane, bevels)
                     if hit is not None:
-                        fraction, inside, all_solid = hit
-                        # Starting inside sets start-solid; the fraction drops only if it never leaves.
-                        yield (0.0 if all_solid else 1.0) if inside else fraction, inside, sky
+                        fraction, inside, leave = hit
+                        yield (0.0 if leave >= 1.0 else 1.0) if inside else fraction, inside, sky, leave, index
                     continue
                 hit = hull_sweep(p0, p1, bottom, top, radius, tri, plane, bevels)
                 if hit is not None:
-                    yield hit[0], hit[1], sky
+                    yield hit[0], hit[1], sky, 1.0, index
 
     def add_convex(self, points, planes, edges=(), contents=PROP_CONTENTS, sky=None, scale=1.0):
         """Add a convex piece (static props): its points, outward planes and edges.
@@ -358,12 +379,12 @@ class Collision:
                     continue
                 best = min(best, self._clip(planes, p0, p1, mins, maxs, index < self.world_brushes))
         if triangles and (props or TRIANGLE_VISIBILITY):
-            for fraction, _, _ in self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi):
+            for fraction, *_ in self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi):
                 best = min(best, fraction)
         return best
 
     def trace(self, p0, p1, mins=(0.0, 0.0, 0.0), maxs=(0.0, 0.0, 0.0), mask=MOVE_MASK, triangles=True,
-              brushes=True, props=True, leave_solid=False):
+              brushes=True, props=True):
         """A Source-style trace: fraction, end, start_solid, all_solid and hit_sky.
 
         As in the engine's clip, a box that starts in a piece and leaves it only
@@ -371,15 +392,14 @@ class Collision:
         the surface (hit_sky, normal) stays that of anything else it runs into (patch and
         ramp fixtures: dropships leaving the sky shell through a corner).
         Hits stop DIST_EPSILON short along the plane (a prop: its scale / 32).
-        BRUSHES and PROPS leave out the world's brushes or the props. LEAVE_SOLID: a box
-        whose start point lies inside world brushes meets nothing until it has left them
-        (the node drop: 4 retail nodes inside titan clip fall through grates within it).
+        BRUSHES and PROPS leave out the world's brushes or the props. A hull that starts
+        in world brushes or triangles is answered in the engine's order (_in_order).
         """
         lo = [min(p0[k], p1[k]) + mins[k] - 1.0 for k in range(3)]
         hi = [max(p0[k], p1[k]) + maxs[k] + 1.0 for k in range(3)]
         result = {'fraction': 1.0, 'start_solid': False, 'all_solid': False, 'hit_sky': False, 'normal': None,
                   'prop': False}
-        seen, hits, pieces, left = set(), [], [], 0.0
+        seen, hits, pieces, started = set(), [], [], False
         for cell in self._cells(lo, hi):
             for index in self.grid.get(cell, ()):
                 if index in seen or not self.contents[index] & mask:
@@ -413,25 +433,25 @@ class Collision:
                         leave = min(leave, a / (a - b))
                 else:
                     if not start_out:
-                        result['start_solid'] = True
-                        if not end_out:
-                            result['all_solid'] = True
-                            continue
-                        if leave_solid and all(
-                                sum(n[k] * p0[k] for k in range(3)) <= d for n, d in planes):
-                            left = max(left, leave)
+                        started = True
+                        hits.append((0.0, False, None, index, True, leave if end_out else 1.0))
                         continue
                     if enter < leave + GRAZE and enter > -1.0 and enter < 1.0:
                         hits.append((max(enter, 0.0), lead is not None and self.sky[index][lead],
-                                     planes[lead][0] if lead is not None else None, False))
-        for fraction, inside, sky in (self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi) if triangles else ()):
-            result['start_solid'] |= inside
-            hits.append((fraction, sky, None, False))
-        for fraction, sky, normal, prop in hits:
-            if left <= fraction < result['fraction']:
-                result['fraction'], result['hit_sky'], result['normal'], result['prop'] = fraction, sky, normal, prop
-        if result['all_solid']:
-            result['fraction'] = 0.0
+                                     planes[lead][0] if lead is not None else None, index, False, 1.0))
+        for fraction, inside, sky, leave, index in (
+                self._triangle_hits(p0, p1, mins, maxs, mask, lo, hi) if triangles else ()):
+            started |= inside
+            hits.append((fraction, sky, None, self.world_brushes + index, inside, leave))
+        if started:
+            result['start_solid'] = True
+            result['fraction'], result['all_solid'], hit = self._in_order(hits, p0, p1, maxs[0])
+            if hit is not None:
+                result['hit_sky'], result['normal'] = hit[1], hit[2]
+        else:
+            for hit in hits:
+                if hit[0] < result['fraction']:
+                    result['fraction'], result['hit_sky'], result['normal'] = hit[:3]
         # Props come last, along what the world has left of the trace: a hull that lands
         # before it has slid past a prop's edge is still closing on it (see prop_contact).
         for index in sorted(pieces):
@@ -445,33 +465,84 @@ class Collision:
             if side is None:
                 result['start_solid'] = result['all_solid'] = True
                 result['fraction'] = 0.0
-            elif left <= fraction * reached < reached:
+            elif fraction * reached < reached:
                 result['fraction'], result['hit_sky'] = fraction * reached, self.sky[index][side]
                 result['normal'], result['prop'] = planes[side][0], True
         return self._finish(result, p0, p1)
 
-    def drop_on_triangles(self, centre, drop, radius, half_height, mask):
-        """engine.dll's vertical hull trace against the triangles (tf1_capsule.solid_drop):
-        the fraction of DROP where the box (half width RADIUS, half height HALF_HEIGHT,
-        centred on CENTRE) stops, 0.0 if it starts inside one, None if it meets none."""
-        x, y, z = centre
-        lo = (x - radius, y - radius, z - half_height - drop)
-        hi = (x + radius, y + radius, z + half_height)
-        best, hit, seen = 1.0, None, set()
-        for cell in self._cells(lo, hi):
-            for index in self.tri_grid.get(cell, ()):
-                if index in seen:
-                    continue
-                seen.add(index)
-                tri, tlo, thi, contents, sky, plane, bevels = self.tris[index]
-                if not contents & mask or any(thi[k] < lo[k] or tlo[k] > hi[k] for k in range(3)):
-                    continue
-                t = solid_drop(centre, drop, radius, half_height, tri, plane, bevels, best)
-                if t is not None and (hit is None or t < best):
-                    best, hit = t, t
-                    if t == 0.0:
-                        return 0.0
-        return hit
+    def _in_order(self, hits, p0, p1, half):
+        """The world's answer to a hull that starts inside some of it: (fraction, all_solid,
+        the hit that set the surface). engine.dll (0x244d80 brushes, 0x2b66e0 triangles)
+        carries one state over the primitives, so their order matters:
+
+        - a hit counts if it is nearer than the fraction so far; a brush's also only
+          beyond the furthest exit so far from what the hull started in;
+        - starting in a brush changes nothing but that exit, or ends the trace if the
+          hull never leaves it and nothing stopped it before;
+        - starting in a triangle sets the fraction to 0, and back to 1, forgetting earlier
+          hits, if the hull leaves it later than everything before it.
+        HITS: (fraction, sky, normal, brush or world_brushes + triangle, inside, leave)."""
+        order = self._engine_order(p0, p1, half)
+
+        def rank(hit):
+            primitive = self.primitives[hit[3]] if hit[3] < len(self.primitives) else None
+            return order.get(primitive, len(order)), hit[3]
+        best, left, all_solid, surface = 1.0, 0.0, False, None
+        for hit in sorted(hits, key=rank):
+            fraction, _, _, index, inside, leave = hit
+            brush = index < self.world_brushes
+            if not inside:
+                if fraction < best and (not brush or fraction > left):
+                    best = fraction
+                    if fraction > left:
+                        surface = hit
+                continue
+            leave = min(leave, best)
+            if not brush:
+                best = 0.0
+            if leave >= 1.0:
+                all_solid, best, left = True, 0.0, 1.0
+            elif not all_solid and leave > left:
+                left = leave
+                if left > best:
+                    best = 1.0
+        return best, all_solid, surface
+
+    def _engine_order(self, p0, p1, half):
+        """{(kind, index): rank} of the BSP primitives along the way of a hull of half width
+        HALF, as engine.dll (0x2442c0) lists them: the grid's cells in the direction of
+        travel, one row (or column, if it moves mostly in x) at a time and only those the
+        hull's circle passes, then the cell every trace tests; in a cell its sets in order,
+        but a set (by its id) only in the first cell that lists it."""
+        if self.cell_grid is None:
+            return {}
+        size, x0, y0, columns, rows = self.cell_grid
+        moving, spans = p0[0] != p1[0] or p0[1] != p1[1], []
+        for axis, first, count in ((0, x0, columns), (1, y0, rows)):
+            lo = math.floor((min(p0[axis], p1[axis]) - half - DIST_EPSILON) / size) - first
+            hi = math.floor((max(p0[axis], p1[axis]) + half + DIST_EPSILON) / size) - first
+            span = list(range(max(lo, 0), min(hi, count - 1) + 1))
+            spans.append(span[::-1] if moving and p0[axis] >= p1[axis] else span)
+        dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+        path = [(x, y) for y in spans[1] for x in spans[0]]
+        if moving and len(path) != 4 and min(len(spans[0]), len(spans[1])) > 1 and half < size * math.sqrt(0.5):
+            major = 0 if abs(dx) > abs(dy) else 1
+            along, across = (dx, dy) if major == 0 else (dy, dx)
+            start = (p0[0] / size - x0, p0[1] / size - y0)
+            spread = (0.5 * abs(across) + math.hypot(dx, dy) * (half + 0.046875) / size) / abs(along)
+            path = []
+            for u in spans[major]:
+                middle = (u + 0.5 - start[major]) * across / along + start[1 - major]
+                lo, hi = math.floor(middle - spread), math.floor(middle + spread)
+                path += [(u, v) if major == 0 else (v, u) for v in spans[1 - major] if lo <= v <= hi]
+        order, seen = {}, set()
+        for cell in [y * columns + x for x, y in path] + [columns * rows]:
+            sets = [(ident, words) for ident, words in self.cell_sets[cell] if not ident or ident not in seen]
+            seen.update(ident for ident, _ in sets)
+            for _, words in sets:
+                for word in words:
+                    order.setdefault((word >> 24, (word >> 8) & 0xffff), len(order))
+        return order
 
     @staticmethod
     def _finish(result, p0, p1):
@@ -711,16 +782,10 @@ def traverse_tilts(ents):
 
 def _slice_floor(world, top, depth):
     """Where the human hull's FLOOR_BOX-tall slice, dropped DEPTH from TOP, comes to rest:
-    brushes and props by the box trace, triangles by engine.dll's solid. None if nothing."""
+    None if nothing is there."""
     w = HULLS[0][0]
-    t = world.trace(top, (top[0], top[1], top[2] - depth), (-w, -w, 0.0), (w, w, FLOOR_BOX), FLOOR_MASK,
-                    triangles=False)
-    best = t['end'][2] if t['fraction'] < 1.0 else None
-    tt = world.drop_on_triangles((top[0], top[1], top[2] + FLOOR_BOX / 2), depth, w, FLOOR_BOX / 2, FLOOR_MASK)
-    if tt is not None and tt < 1.0:
-        z = top[2] - depth * tt
-        best = z if best is None else max(best, z)
-    return best
+    t = world.trace(top, (top[0], top[1], top[2] - depth), (-w, -w, 0.0), (w, w, FLOOR_BOX), FLOOR_MASK)
+    return t['end'][2] if t['fraction'] < 1.0 else None
 
 
 def traverse_nodes(traverses, profile, world, first_nodeid, warnings, tilts=None):
@@ -769,21 +834,17 @@ def place(nodes, world, warnings):
     differ: a titan's includes titan clip, which retail mp_boneyard's graph ignores here).
 
     The stored offset is the slice's resting height minus the origin, plus 0.1 and the
-    trace's 0.03125 epsilon, plus the lift of a centred hull. A prop stops the slice
-    scale/32 short along its plane (VPhysics traces it unscaled), and only props whose
-    contents meet the mask count (static_props). On triangles the slice
-    meets engine.dll's triangle solid (tf1_capsule.solid_drop), which stops the trace
-    0.03125 short along the face normal; every floor offset on triangles of retail
-    mp_boneyard then matches TFO's rebuild but one. A slice that starts in
-    solid (brush, prop or triangle) stays at the origin (offset 0.1 plus lift) and the
-    node still links: in engine-built graphs titans start in props or walls beside them
-    and walk away. Being a slice, it does not meet a low ceiling (e1m1).
+    trace's 0.03125 epsilon, plus the lift of a centred hull. Only props whose contents
+    meet the mask count (static_props). A slice that starts in solid (brush, prop or
+    triangle) stays at the origin (offset 0.1 plus lift) and the node still links: in
+    engine-built graphs titans start in props or walls beside them and walk away. Being a
+    slice, it does not meet a low ceiling (e1m1).
     First the whole human hull drops NODE_DROP from 0.1 above the node (mask 0x2400B; a
-    piece it starts in does not stop it, nor anything else until it leaves a world
-    brush that holds the node's own point: 4 retail nodes inside titan clip fall
-    through the grates in it). A drop that starts inside a static prop meets no props at
-    all (retail mp_boneyard node 1568, inside pipes above a catwalk of floor-panel props,
-    lands on the ground 350 below). If the floor is more than NODE_DROP_HEIGHT
+    brush it starts in does not stop it, nor another until it has left that one: 4 retail
+    nodes inside titan clip fall through the grates in it). A drop that starts in
+    solid meets no props at all (retail mp_boneyard node 1568, inside pipes above a catwalk
+    of floor-panel props, lands on the ground 350 below; mp_nest2 node 266 starts in
+    terrain). If the floor is more than NODE_DROP_HEIGHT
     below, the node itself moves to half the human step (9) above the trace's end:
     retail and TFO-built graphs hold that height, not the entity's (35 nodes on
     mp_airbase and mp_boneyard). Only the AIN keeps the moved node.
@@ -793,9 +854,9 @@ def place(nodes, world, warnings):
         x, y, z = node['origin']
         top = z + 0.1
         box = ((x, y, top), (x, y, top - NODE_DROP), (-w0, -w0, 0.0), (w0, w0, h0))
-        drop = world.trace(*box, mask=FLOOR_MASK, leave_solid=True)
-        if drop['start_solid'] and world.trace(*box, mask=FLOOR_MASK, brushes=False, triangles=False)['start_solid']:
-            drop = world.trace(*box, mask=FLOOR_MASK, leave_solid=True, props=False)
+        drop = world.trace(*box, mask=FLOOR_MASK)
+        if drop['start_solid']:
+            drop = world.trace(*box, mask=FLOOR_MASK, props=False)
         if top - drop['end'][2] > NODE_DROP_HEIGHT:
             z = drop['end'][2] + step0 / 2
             node['origin'] = (x, y, z)
@@ -803,34 +864,12 @@ def place(nodes, world, warnings):
         for w, h, lift, _ in HULLS:
             start, mins, maxs = (x, y, z + FLOOR_LIFT), (-w, -w, 0.0), (w, w, FLOOR_BOX)
             end = (x, y, start[2] - FLOOR_SEARCH)
-            # Brushes: sweep gives the exact contact; trace gives the start-solid flag.
-            r = world.trace(start, end, mins, maxs, mask=FLOOR_MASK, triangles=False)
-            t = world.sweep(start, end, mins, maxs, props=False, mask=FLOOR_MASK, triangles=False)
-            # Props: VPhysics stops scale / 32 short along the plane, as the trace does.
-            pt = world.trace(start, end, mins, maxs, mask=FLOOR_MASK, triangles=False, brushes=False)
-            # Triangles: the engine's own solid, which already stops 1/32 short.
-            tt = world.drop_on_triangles((x, y, start[2] + FLOOR_BOX / 2), FLOOR_SEARCH, w, FLOOR_BOX / 2, FLOOR_MASK)
-            if r['start_solid'] or t == 0.0 or tt == 0.0:
-                node['feet'].append(z)
-                node['offsets'].append(lift + 0.1)
-                node['valid'].append(True)
-                continue
-            feet = []
-            if t < 1.0:
-                feet.append((start[2] - FLOOR_SEARCH * t, FLOOR_EPSILON))
-            if tt is not None:
-                feet.append((start[2] - FLOOR_SEARCH * tt, FLOOR_EPSILON - 0.03125))
-            if pt['fraction'] < 1.0:
-                feet.append((pt['end'][2], FLOOR_EPSILON - 0.03125))
-            if not feet:
-                node['feet'].append(None)
-                node['offsets'].append(r['end'][2] - z + lift + 0.1)
-                node['valid'].append(False)
-                continue
-            foot = max(f + epsilon for f, epsilon in feet) - FLOOR_EPSILON
-            node['feet'].append(foot)
-            node['offsets'].append(foot - z + lift + FLOOR_EPSILON)
-            node['valid'].append(True)
+            r = world.trace(start, end, mins, maxs, mask=FLOOR_MASK)
+            floor = r['start_solid'] or r['fraction'] < 1.0
+            rest = z if r['start_solid'] else r['end'][2]
+            node['offsets'].append(rest - z + lift + (0.1 if floor else 0.0))
+            node['valid'].append(floor)
+            node['feet'].append(z if r['start_solid'] else rest + 0.1 - FLOOR_EPSILON if floor else None)
         node['floor'] = node['feet'][0]
         if not any(node['valid']):
             warnings.append(f'node {i}: no floor within {FLOOR_SEARCH:g} units; left unusable')
@@ -1283,8 +1322,12 @@ def clusters(nodes, links, world, zone=None, closed=()):
     2. Once more in index order, a node moves to the nearest cluster that takes it, if that
        is nearer than its own. The last member fills the hole it leaves.
 
-    Centres follow every change. Exact on retail mp_box (26 clusters) and mp_mia (115),
-    node order included, with nothing fitted; mp_npe misses on one node."""
+    Centres follow every change. Exact, node order included and nothing fitted, on retail
+    mp_box (26 clusters), mp_mia (115) and mp_nest2 (126); mp_npe (117) misses on one node.
+    On maps with more than 128 clusters Respawn's tool now and then passes over the nearest
+    cluster that would take a node, and takes the next: about 2% of the nodes placed after
+    the 128th cluster, none before it (mp_airbase, mp_boneyard, mp_relic). Nothing about the
+    node or the cluster predicts it, so it is not copied; each one moves its neighbours."""
     pos = [n['origin'] for n in nodes]
     dead = set(closed) - {(i, j) for i, j, hulls in links if hulls[0]}
     dead |= {(i, j) for i, j, hulls in links if not hulls[0]}
@@ -1461,6 +1504,29 @@ def mark_unfit(nodes, links, world):
                 node['valid'][h] = False
 
 
+def enclosure(world, node, index):
+    """How enclosed retail would call the node for hull INDEX (0 human, 4 titan), before
+    rounding and clamping to 0-10. Approximate: against the retail bytes of four maps the
+    human value is right on 70% of 1,748 nodes and within 1 on 97%, the titan value on 54%
+    and 88%. The human rays start 64 up: retail nodes with a ceiling 61 up hold 10, and
+    mp_box's under one 72 up do not."""
+    height, power, scale, ceiling, base = ENCLOSED[index]
+    x, y, z = node['origin']
+    start = (x, y, z + height)
+
+    def ray(dx, dy, dz, length):
+        return world.sweep(start, (start[0] + dx * length, start[1] + dy * length, start[2] + dz * length),
+                           mask=VISIBILITY_MASK)
+    around = [ray(math.cos(k * math.pi / 4), math.sin(k * math.pi / 4), 0.0, ENCLOSED_REACH) for k in range(8)]
+    if index and not any(around):
+        return ENCLOSED_IN_SOLID
+    return (scale * (1 - sum(f ** power for f in around) / 8) + ceiling * (1 - ray(0.0, 0.0, 1.0, CEILING_REACH)) + base)
+
+
+def whole(value):
+    return min(10, max(0, math.floor(value + 0.5)))
+
+
 def spectre_areas(nodes, links):
     """Nodes that get retail's flag 0x4000000: everything the human hull and the spectre's
     (slot 3) can both walk to from a spectre node. Exact on all 17 retail graphs given
@@ -1502,6 +1568,9 @@ def generate(nodes, world, workers=1, load=None, extra_links=()):
     zone_table, reaches = zones(nodes, links, traverses)
     for i in spectre_areas(nodes, links):
         nodes[i]['flags'] = nodes[i].get('flags', 0) | NODE_SPECTRE_AREA
+    linked = {i for link in links for i in link[:2]}
+    for i, node in enumerate(nodes):    # retail: 0 without links (27 of 32)
+        node['enclosed'] = tuple(enclosure(world, node, h) if i in linked else 0.0 for h in (0, 4))
     owner, groups, centres = clusters(nodes, links, world, zone_table[0][0], closed)
     ordered = order_links(links, traverses, join_clusters(nodes, links, groups, world))
     links = [(i, j, hulls) for i, j, hulls, _ in ordered]
@@ -1515,10 +1584,11 @@ def serialize(revision, crc, graph):
     out = bytearray(struct.pack('<4I', VERSION, revision, crc, len(nodes)))
     for i, node in enumerate(nodes):
         out += struct.pack('<9f', *node['origin'], node['yaw'], *node['offsets'])
-        # Unknown bytes as TFO's own builder writes them (CAI_Node's constructor sets 10;
-        # TFORevive's graphs agree), and no cover bits.
+        # How enclosed the node is, per hull: only the human and titan slots are set, the rest
+        # keep the 10 of CAI_Node's constructor (TFO's builder leaves all five there).
+        human, titan = (whole(v) for v in node.get('enclosed', (10, 10)))
         out += struct.pack(NODE_TAIL, NODE_GROUND, node.get('flags', 0), *(zone_table[h][0][i] for h in range(len(HULLS))),
-                           10, 10, 10, 10, 10, owner[i], -1,
+                           human, 10, 10, 10, titan, owner[i], -1,
                            *graph.get('script_bits', [0] * len(nodes))[i].to_bytes(8, 'little'))
     out += struct.pack('<I', len(graph['links']))
     for i, j, hulls in graph['links']:
@@ -1547,7 +1617,8 @@ def serialize(revision, crc, graph):
         out += struct.pack('<iB3fi', index, 0, *centre, len(members))
         out += struct.pack('<%dh' % len(members), *members)
         out += struct.pack('<i', len(mine)) + struct.pack('<%dh' % len(mine), *mine)
-        out += struct.pack('<B', 0)                 # 0 in TFO-built and TFORevive graphs
+        # Retail: the members' mean human enclosure, taken before rounding (0 in TFO-built graphs)
+        out += struct.pack('<B', whole(sum(nodes[m].get('enclosed', (0,))[0] for m in members) / max(1, len(members))))
     out += struct.pack('<i', len(pairs))
     for a, b, *tail in pairs:
         out += struct.pack('<hhf3B', a, b, math.dist(centres[a], centres[b]), *tail)

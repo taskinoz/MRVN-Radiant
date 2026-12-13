@@ -387,10 +387,15 @@ def _xy_interval(c, d, tri, r):
 
 
 def solid_sweep(c, d, r, ez, tri, plane, bevels=(), best=1.0):
-    """TFO engine.dll's hull trace against one collision triangle (RVA 0x2b66e0), for the
-    sweep of a box centred on C (half width R, half height EZ) by D. See solid_drop; a
-    sweep that moves in XY replaces the XY test with _xy_interval. Returns (fraction,
-    started_inside, all_solid) or None."""
+    """TFO engine.dll's hull trace against one collision triangle (RVA 0x2b66e0, bevels
+    0x2b5080): the sweep of a box centred on C (half width R, half height EZ) by D. The
+    triangle is a convex solid: its face as a two-sided slab expanded by R + |nz| (EZ - R),
+    three edge planes (each through an edge, perpendicular to the face) expanded as a
+    cylinder, R |m_xy| + EZ |mz|, the slab of its height +/- EZ, the planes of its bevel
+    triangles, expanded like the face, and its XY outline (_xy_near for a vertical sweep,
+    _xy_interval for one that moves in XY). Returns (the fraction where the trace stops,
+    SOLID_DIST short of the entering plane, started_inside, the fraction where it leaves)
+    or None."""
     normal, dist = plane
     clip = _Clip(best)
     cap = ez - r
@@ -438,52 +443,8 @@ def solid_sweep(c, d, r, ez, tri, plane, bevels=(), best=1.0):
     if not clip.open():
         return None
     if clip.start_out:
-        return clip.enter[0] / clip.enter[1], False, False
-    return 0.0, True, clip.leave[0] >= clip.leave[1]
-
-
-def solid_drop(c, drop, r, ez, tri, plane, bevels=(), best=1.0):
-    """TFO engine.dll's hull trace against one collision triangle (RVA 0x2b66e0, bevels
-    0x2b5080), for a vertical sweep from centre C down by DROP. The hull is the trace
-    box: half width R, half height EZ. The triangle is a convex solid: its face as a
-    two-sided slab expanded by R + |nz| (EZ - R), three edge planes (each through an edge,
-    perpendicular to the face) expanded as a cylinder, R |m_xy| + EZ |mz|, the slab of
-    its height +/- EZ, and the planes of its bevel triangles, expanded like the face.
-    Returns the fraction where the trace stops (SOLID_DIST short of the entering plane),
-    0.0 if it starts inside, or None."""
-    if not _xy_near(c, tri, r):
-        return None
-    normal, dist = plane
-    clip = _Clip(best)
-    cap = ez - r
-    expand = r + abs(normal[2]) * cap
-    height = dot(normal, c) - dist
-    motion = -normal[2] * drop
-    if motion < -SOLID_EPSILON:
-        ok = clip.plane(height + expand, -motion) and clip.plane(expand - height, motion)
-    elif motion > SOLID_EPSILON:
-        ok = clip.plane(expand - height, motion) and clip.plane(expand + height, -motion)
-    else:
-        ok = abs(height) - SOLID_EPSILON < expand
-    if not ok or not clip.open():
-        return None
-    for i in range(3):
-        a = tri[i]
-        m = cross(normal, sub(tri[(i + 1) % 3], a))
-        length = math.sqrt(dot(m, m)) + 1.17549435e-38
-        m = (m[0] / length, m[1] / length, m[2] / length)
-        if not clip.plane(math.hypot(m[0], m[1]) * r + abs(m[2]) * ez - dot(m, sub(c, a)), -m[2] * drop):
-            return None
-    top = max(v[2] for v in tri) + ez
-    bottom = min(v[2] for v in tri) - ez
-    if not clip.plane(top - c[2], -drop) or not clip.plane(c[2] - bottom, drop) or not clip.open():
-        return None
-    for n, d in bevels:
-        if not clip.plane(r + abs(n[2]) * cap - (dot(n, c) - d), -n[2] * drop):
-            return None
-    if not clip.open():
-        return None
-    return clip.enter[0] / clip.enter[1] if clip.start_out else 0.0
+        return clip.enter[0] / clip.enter[1], False, clip.leave[0] / clip.leave[1]
+    return 0.0, True, clip.leave[0] / clip.leave[1]
 
 
 def closest_to_axis(p, bottom, top, tri):

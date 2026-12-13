@@ -463,12 +463,25 @@ edges.
     links (4 flags, 6 offsets). Against TFO's rebuild: every link, 0 flags differ on
     mp_airbase, 2 on mp_boneyard. These graphs have not been run in game yet. Evidence:
     `.local/respawn/tf1-ain-gen/retail/clusters4/` and `side4/`.
-  - **Still open:** clusters differ in places on three maps (272 of 322 equal on
-    mp_airbase, 254 of 354 on mp_boneyard, 112 of 117 on mp_npe; mp_mia and mp_box are
-    exact): a few pairs retail refuses look clear to us, and neighbours follow. Node
-    bytes 16/20 (how enclosed a node is) and the cluster tail byte are not decoded; the
-    builder writes TFO's 10 and 0. A hull that starts inside a terrain triangle can get
-    another answer than in the engine (2 flags on mp_boneyard).
+  - **Trace order, enclosure, 13 December 2026:** how `engine.dll` answers a hull that
+    starts in solid is read and matched (the order it tests primitives in matters), and a
+    floor slice now stops on edges it only just touches. 964 of 967 logged traces match.
+    From the BSP alone, mp_nest2, to which nothing was fitted, equals retail in all 2491
+    links, 126 clusters and all but 1 floor offset; mp_outpost_207 in 6413 of 6447 links,
+    the rest cluster joins. Against TFO's rebuild every link is made on mp_airbase,
+    mp_boneyard and mp_relic (0, 1 and 5 hull flags differ). Node bytes 16/20 and the
+    cluster tail (how enclosed a node is) are now written from a fit: the human byte is
+    within 1 of retail on 95% of nodes, the titan's on 84%. In game (TFO Core 135, Sentry
+    patch, mp_airbase, graph 7757f88d..., remap d5ada7cf): an atlas walked its route and
+    held both ends (report edfdf909...); a grunt reached its exact goal in three runs and
+    wandered after it, as on retail's graph (2bb19cb8... came back and held the start).
+    Evidence: `.local/respawn/tf1-ain-gen/retail/order/`, `side5/`,
+    `ingame/run-mp_airbase-*-enclosed*`.
+  - **Still open:** clusters on maps with more than 128 of them (272 of 322 equal on
+    mp_airbase, 254 of 354 on mp_boneyard, 206 of 387 on mp_outpost_207): Respawn's tool
+    skips the nearest cluster for about 2% of nodes and nothing found so far predicts which.
+    The enclosure bytes are close, not exact. A few hulls that only just touch something.
+    Retail mp_relic's graph was made for older terrain than its BSP has, so it can't be matched.
   - **Large map, 9 December 2026:** a real level, the local Quake E1M1 port, with
     a node every 64 units on every floor (1720 nodes). 5137 of the 5221 links TFO's
     builder wrote match (98.4%), 1 is ours only, 43 differ in hull flags, 6 of

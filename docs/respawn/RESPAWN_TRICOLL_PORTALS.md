@@ -54,7 +54,7 @@ partition space; these are not render-to-texture or teleportation portals.
 | Lump | Layout | Interpretation |
 | --- | --- | --- |
 | 66 TRICOLL_TRIS (v2) | `uint32` | low 10 bits A; 7-bit B and C positive deltas; upper 8 bits flags |
-| 68 TRICOLL_NODES (v1) | 16 bytes | packed acceleration bounds; writer repeats conservative header bounds |
+| 68 TRICOLL_NODES (v1) | `8h`, 16 bytes | box turned about z: centre x y z, -32768 cos, half size x y z, 32768 sin (below); writer repeats conservative header bounds |
 | 69 TRICOLL_HEADERS (v1) | `6H4i4f`, 44 bytes | flags, surface flags, texture, vertex/triangle/bevel counts; four offsets; origin and scale |
 | 96 TRICOLL_BEVEL_STARTS | `uint16` per triangle | parallel to packed triangles |
 | 97 TRICOLL_BEVEL_INDICES | packed `uint32` words | 11 bits per index; word count rounds up |
@@ -64,6 +64,17 @@ contents-table index in bits 0..7. Triangle positions come directly from
 `VERTICES[firstVert + A/B/C]`; origin and scale describe packed-node coordinates,
 not a transform to apply to triangle positions. The original signed 5/9/9/9
 bitfield has been corrected to unsigned 10/7/7/8.
+
+**The tree** (TFO `engine.dll` 0x2b7dd0, read 13 December 2026, checked on mp_relic). A
+node's box is in packed units: `packed = position * scale + origin` with the header's
+frame. For `n` triangles, `single = 5 - (n + 3) % 6` leaves hold one triangle and
+`pairs = (n - single) / 2` hold two, pairs first, in triangle order; with
+`leaves = pairs + single` there are `(leaves - 4) / 3` inner nodes, stored before the
+leaves. The first four nodes are the roots and node `c` has children `4c + 4` to `4c + 7`.
+A trace meets a node if its box, turned into the node's frame and grown by the hull plus
+0.046875, passes a separating-axis test (three axes and three edge products). Leaves are
+visited in index order, so triangles are tested in index order. The bounds of geo sets
+(lump 88) and primitives (lump 90) are the same 16 bytes in whole world units.
 
 The loader uses **zero nodes for 1..3 triangles**, otherwise
 `4 * ((triangleCount + 3) // 6)` 16-byte nodes. Bevel words require

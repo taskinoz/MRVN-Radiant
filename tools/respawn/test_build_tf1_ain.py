@@ -8,7 +8,7 @@ from unittest import mock
 import build_tf1_ain
 from build_tf1_ain import traverse_nodes as find_traverse_nodes  # noqa: E402
 from build_tf1_ain import (_beside, FLOOR_EPSILON, Collision, HULLS, ZONE_INVALID, ZONE_SOLO, add_props, angle_matrix,
-                           brush_volumes, inside_volumes, find_nodes, find_traverses, fits, generate, ground_move, hull_mask, neighbours, place, prop_contact, reach, read_graph,
+                           brush_volumes, enclosure, inside_volumes, find_nodes, find_traverses, fits, generate, ground_move, hull_mask, neighbours, place, prop_contact, reach, read_graph,
                            serialize, spectre_areas, stand, traverse_tilts, usable_hulls, zones)
 
 
@@ -458,14 +458,43 @@ class GraphTests(unittest.TestCase):
 
     def test_node_drop_leaves_the_brush_it_starts_in_before_landing(self):
         # Retail mp_airbase: a node in a titan clip brush with a plate inside it lands on
-        # the floor below both; a trace that starts only in the plate's neighbour stops.
+        # the floor below both: a brush it enters before leaving the one it starts in is no hit.
         w = world([FLOOR, ((-128, -128, 272), (128, 128, 288)), ((-100, -100, 282), (100, 100, 286))],
                   [1, 0x230000, 0x10000008])
         node = nodes([(0, 0, 286)])[0]
         place([node], w, [])
         self.assertAlmostEqual(node['origin'][2], 0.03125 + 9.0, places=4)
-        t = w.trace((0, 0, 286.1), (0, 0, -100), (-16, -16, 0), (16, 16, 72), mask=0x2400B)
-        self.assertAlmostEqual(t['end'][2], 286.03125, places=3)
+
+    def test_start_in_triangles_depends_on_their_order(self):
+        # engine.dll's state: a triangle the hull starts in forgets the hits before it and
+        # keeps those after it, if it is left later than all before; else the hull is stuck.
+        w = world([FLOOR])
+        inside = lambda index, leave: (1.0, False, None, index, True, leave)
+        hit = lambda index, at: (at, False, None, index, False, 1.0)
+        answer = lambda *hits: w._in_order(hits, (0, 0, 0), (100, 0, 0), 16.0)[:2]
+        self.assertEqual(answer(hit(1, 0.5), inside(2, 0.2)), (1.0, False))
+        self.assertEqual(answer(inside(1, 0.2), hit(2, 0.5)), (0.5, False))
+        self.assertEqual(answer(inside(1, 0.2), inside(2, 0.1)), (0.0, False))
+        self.assertEqual(answer(inside(1, 0.1), inside(2, 0.2)), (1.0, False))
+        self.assertEqual(answer(inside(1, 1.0)), (0.0, True))
+
+    def test_hull_order_follows_the_grid_in_the_direction_of_travel(self):
+        w = world([FLOOR])
+        w.cell_grid = (256.0, -1, 0, 2, 1)
+        w.cell_sets = [[(0, [0x100])], [(7, [0x200]), (7, [0x100])], [(7, [0x400]), (0, [0x300])]]
+        order = lambda *way: [index for _, index in w._engine_order(*way, 16.0)]
+        self.assertEqual(order((-100, 100, 0), (100, 100, 0)), [1, 2, 3])
+        self.assertEqual(order((100, 100, 0), (-100, 100, 0)), [2, 1, 3])
+        self.assertEqual(order((100, 100, 0), (100, 100, -50)), [2, 1, 3])
+
+    def test_floor_slice_stops_on_an_edge_it_only_just_meets(self):
+        # Retail mp_nest2 and mp_outpost_207: a step exactly beside the slice holds it, as
+        # the trace's 1/32 reach does; without a floor the offset has no 0.1.
+        w = world([FLOOR, ((16, -100, 0), (200, 100, 4))])
+        points = nodes([(0, 0, 8), (5000, 0, 8)])
+        place(points, w, [])
+        self.assertAlmostEqual(points[0]['offsets'][0], -4 + FLOOR_EPSILON)
+        self.assertAlmostEqual(points[1]['offsets'][2], 38 + 1 - 384)
 
     def test_node_drop_inside_a_prop_meets_no_props(self):
         # Retail mp_boneyard node 1568: inside pipe props above a catwalk of floor-panel
@@ -544,6 +573,29 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(forward, (0.0, 1.0, 0.0))
         m = angle_matrix(90.0, 0.0, 0.0)               # positive pitch looks down
         self.assertEqual(tuple(round(m[r][0], 6) for r in range(3)), (0.0, 0.0, -1.0))
+
+    def test_enclosure_bytes(self):
+        # Retail node bytes 16 and 20 (human, titan): low in the open, 10 in a closet, and 10
+        # where the point 64 above the node is inside a ceiling. The cluster tail is their mean.
+        floor = ((-4000, -4000, -32), (4000, 4000, 0))
+        node = {'origin': (0.0, 0.0, 8.0)}
+        self.assertLess(enclosure(world([floor]), node, 0), 0.5)
+        closet = [((-96, -96, 0), (-64, 96, 400)), ((64, -96, 0), (96, 96, 400)),
+                  ((-96, -96, 0), (96, -64, 400)), ((-96, 64, 0), (96, 96, 400))]
+        self.assertGreater(enclosure(world([floor] + closet), node, 0), 9.5)
+        self.assertGreater(enclosure(world([floor, ((-64, -64, 69), (64, 64, 90))]), node, 0), 9.5)
+        # one wall at 400 closes some of the 8 directions, and a low one only the human's
+        wall, low = ((400, -4000, 0), (416, 4000, 400)), ((400, -4000, 0), (416, 4000, 100))
+        self.assertTrue(0.5 < enclosure(world([floor, wall]), node, 4) < 5)
+        self.assertLess(enclosure(world([floor, low]), node, 4), 0.5)
+        self.assertGreater(enclosure(world([floor, low]), node, 0), 0.5)
+        graph = generate(nodes([(-100, 0, 8), (100, 0, 8), (3900, 3900, 8)]), world([floor, wall]))
+        back = read_graph(serialize(6, 0, graph))
+        self.assertEqual([n[17:20] for n in back['nodes']], [(10, 10, 10)] * 3)
+        self.assertEqual((back['nodes'][2][16], back['nodes'][2][20]), (0, 0))     # no links
+        mean = (graph['nodes'][0]['enclosed'][0] + graph['nodes'][1]['enclosed'][0]) / 2
+        self.assertEqual(back['clusters'][0]['tail'], math.floor(mean + 0.5))
+        self.assertGreater(back['clusters'][0]['tail'], 0)
 
     def test_read_graph_rejects_trailing_and_truncated_data(self):
         data = serialize(6, 0, generate(nodes(POINTS), world([FLOOR, PILLAR])))

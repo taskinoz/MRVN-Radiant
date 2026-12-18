@@ -477,7 +477,7 @@ edges.
     wandered after it, as on retail's graph (2bb19cb8... came back and held the start).
     Evidence: `.local/respawn/tf1-ain-gen/retail/order/`, `side5/`,
     `ingame/run-mp_airbase-*-enclosed*`.
-  - **Respawn's builder, read from TF2, 18 December 2026 (offline):** Titanfall 2's
+  - **Respawn's builder, read from TF2, 18 December 2026:** Titanfall 2's
     `server.dll` still holds the whole AI network build that TF1 and TFO ship without. From
     it: the two cluster passes with float32 centres; the skipped clusters, which come from
     MSVC `qsort` with a comparator that never returns -1 (lists of more than 8 candidate
@@ -486,8 +486,13 @@ edges.
     the median of its members' human safety. From the BSP alone, against retail, every
     cluster has retail's members on mp_airbase (322), mp_boneyard (354), mp_mia, mp_npe,
     mp_nest2 and mp_box; mp_airbase has all 4659 links, mp_boneyard 5608 of 5609. Human
-    safety byte exact on 98-100% of nodes, titan on 84-100%. Not checked in game yet.
+    safety byte exact on 98-100% of nodes, titan on 84-100%.
     Evidence: `.local/respawn/tf1-ain-gen/retail/decoded/`, `traverse/*-result.json`.
+    In game (TFO Core 135, Sentry patch, mp_airbase, graph 5d7184d2..., remap d5ada7cf): an
+    atlas walked its route and held both ends (report 624fb5c6...). A grunt reached its exact
+    goal in three runs and wandered after it, as on retail's graph. In the third it came back
+    and held the start (d1fafffa...); in the other two it died. Evidence
+    `.local/respawn/tf1-ain-gen/retail/ingame/run-mp_airbase-*-decoded*`.
   - **Still open:** cluster centres differ in their last bits where node positions do by a
     few ulp, which shifts the cluster indices after them (229 of 322 clusters equal to the
     byte on mp_airbase). mp_outpost_207 has one cluster more than retail (365 of 387 with

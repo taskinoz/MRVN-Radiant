@@ -737,6 +737,13 @@ node drop, which moves 6 of them):
   on retail's graph; in the third it came back and held the start (2bb19cb8...), in the
   other two it died after leaving the goal (what killed it was not logged).
 
+- with clusters, cluster links and safety bytes read from TF2's `server.dll` (18 December
+  2026, `run-mp_airbase-*-decoded*`, graph 5d7184d2..., the builder of commit 3e1ace7): the
+  atlas walked its route and held both ends, 18 from the goal and 1 from the start (report
+  624fb5c6...). The grunt reached its exact goal in all three runs and then wandered, as on
+  retail's graph. In the third it came back and held the start, 6 units off (d1fafffa...).
+  In the other two it died while wandering, more than 1000 units from the goal.
+
 Evidence: `.local/respawn/tf1-ain-gen/retail/ingame/` and `traverse/`.
 
 Builder fixes that came out of it: brush entities' collision cells (map-sized

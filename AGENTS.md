@@ -50,8 +50,9 @@ that the rule is fitted.
 - **Titanfall Online** is TF1's free-to-play spinoff for Korea. It never left beta and still
   holds development leftovers, including the local server (`server_local.dll`) that R1Delta
   runs on. TFORevive, the TFO modding project, is unreleased. The maintainer is on its team
-  and has the builds used here: never publish them or their code. Its `Hook/` sources show
-  what it calls in the game.
+  and has the builds used here: never publish them or their code. It is the baseline for
+  TF1 work: more moddable and more open than R1Delta, with more debug and development tools.
+  Its `Hook/` sources show what it calls in the game.
 - **Titanfall 2** extends the TF1 engine: RPak archives built for streaming, PBR, the Miles
   sound engine, a newer Squirrel VM. It still holds TF1 leftovers: functions not stripped
   (Respawn's AI network builder is in `server.dll`) and assets (all of TF1's sounds are in its

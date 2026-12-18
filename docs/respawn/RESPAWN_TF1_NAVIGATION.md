@@ -179,11 +179,34 @@ function addresses are RVAs in TFO's `server_local.dll`.
   Each adds 0.775 x (1 - fraction)^3. One ray up 260 units from full height adds
   1.5 x (1 - fraction)^2. An indoor node (flag 0x80000) multiplies the sum by 1.2. Byte =
   min(10, floor(sum + 0.5)). A ray starting in solid uses the engine trace's fraction.
-  Slots 1-3 hold 10. The loop has no test, so nodes without links get a value too. Retail
-  has 32 unlinked nodes, all on mp_nest and mp_nest2. 27 of them hold 0, and those also
-  have no cluster and sit 1527 units down, where there is probably nothing for a ray to hit.
-  mp_nest's BSP is not in TFO, so that is untested. mp_nest2's two hold 8 and 3 (node 10)
-  and 1 and 1 (node 266); the rule gives 10 and 3, and 2 and 3. Until 18 December 2026 the
+  Slots 1-3 hold 10.
+  The rays (0x272460) go through the engine's line trace, which TFO's `engine.dll` routes
+  to its own brush and triangle functions (table 0x61e678, row 3: brush 0x245520,
+  triangle 0x2462e0), not the hull ones. The brush function differs from the hull's in one
+  test (0x245b32-0x245b77): a brush whose entering side's texture has flag 0x80 (nodraw),
+  and whose contents under the mask are exactly 1 (solid), is not hit. The ray passes into
+  it; starting inside it still counts. Found by replaying 1,360 safety rays of retail
+  mp_airbase through TFO's own `TraceLine` (`retail/rays-airbase/`): the rule raised our
+  agreement with the engine's fractions from 1,233 to 1,327 of 1,360. 30 of the other 33
+  stopped on a static prop where the engine's ray went on. The reason is in TraceRay
+  (`engine.dll` 0x2543d0, vtable index 5 of the trace interface at 0x6606e0): after the
+  world trace (0x241330) it returns at once if that trace started in solid (trace byte
+  0x3b), so props and entities are never tested. 28 of the 30 rays start inside a world
+  brush. A ray started 640 units further back does hit the prop in game
+  (`retail/rays-airbase/lenprobe/`); that ray starts outside. With the rule (every
+  trace, not only rays), 1,355 of 1,360 agree. Ruled out on the way: the entity list
+  is `CEntityListAlongRay<1024>` (0x253450 stops at 0x400), but these rays cross at
+  most 10 prop boxes; the partition's voxel walk (0x29ab10, four levels, 2 bits apart)
+  and its box test (0x298690) are exact; every prop model has one `.phy` solid, so
+  Source's `solids[0]` limit doesn't apply. Of the 5 left, rays 125 and 159 run exactly
+  along a prop's top face (the engine doesn't count touching), and 952, 959 and 991
+  start in world solid among triangles: the line trace's triangle function (0x2462e0)
+  probably orders start-solid hits differently from the hull's (0x2b66e0).
+  The loop has no test, so nodes without links get a value too. Retail has 32 unlinked
+  nodes, all on mp_nest and mp_nest2. 27 of them hold 0, and those also have no cluster
+  and sit 1527 units down, where there is probably nothing for a ray to hit. mp_nest's
+  BSP is not in TFO, so that is untested. mp_nest2's two hold 8 and 3 (node 10) and 1
+  and 1 (node 266); the rule gives 10 and 3, and 2 and 3. Until 18 December 2026 the
   builder wrote 0 for every unlinked node. `build_tf1_ain.enclosure`, `safety_byte`.
 - Cluster tail byte (0x386b10): the median of the human safety bytes of the members
   whose human zone is not 2; for an even count, floor((a + b) x 0.5 + 0.5) of the two
@@ -329,6 +352,9 @@ against logged traces, 13 December 2026):
 - The engine tests props on what the world leaves of the trace. A hull that lands before
   it has slid past a prop's edge is therefore held, one that drops further is not.
 - A start inside a prop is all-solid, whether or not the hull would leave it.
+- A trace that starts inside the world's solid never tests props: TraceRay
+  (`engine.dll` 0x2543d0) returns after the world trace when its start-solid byte is set
+  (19 December 2026; see the safety rays above).
 
 A hull leaves a world brush at the exact plane crossing, without an epsilon.
 
@@ -643,9 +669,11 @@ type's offsets and move value from the retail graphs in the user's own TFO
 builder writes TFO's graph: entity nodes only.
 
 Built from each BSP with the profile and compared with retail
-(`compare_retail_full.py`, `run_decoded.sh`, 18 December 2026, with the clusters, cluster links
-and safety values read from TF2's `server.dll`; nothing was fitted to mp_nest2 or
-mp_outpost_207). Times are with two builds running at once.
+(`compare_retail_full.py`, `run_decoded.sh`, 19 December 2026, with the clusters, cluster links
+and safety values read from TF2's `server.dll`, and the engine's line-trace rules for nodraw
+sides and start-solid traces; nothing was fitted to mp_nest2 or mp_outpost_207). Traces run
+in C++ (`tools/respawn/tf1coll`), one build at a time; the 18 December times, all in Python
+with workers decoding the BSP again, are in brackets.
 
 | | mp_airbase | mp_boneyard | mp_mia | mp_npe | mp_nest2 | mp_outpost_207 | mp_box |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -661,13 +689,17 @@ mp_outpost_207). Times are with two builds running at once.
 | Zone tables equal | all | all | all | all | all | all but hull 2 | all |
 | Clusters ours / retail | 322 / 322 | 354 / 354 | 115 / 115 | 117 / 117 | 126 / 126 | 388 / 387 | 26 / 26 |
 | Clusters with retail's members | 322 | 354 | 115 | 117 | 126 | 365 | 26 |
-| Clusters equal to the byte (index, order, centre, links, tail) | 229 | 265 | 111 | 116 | 115 | 35 | 26 |
+| Clusters equal to the byte (index, order, centre, links, tail) | 230 | 267 | 111 | 116 | 117 | 35 | 26 |
 | Cluster joins ours / retail / shared | 16 / 16 / 16 | 21 / 21 / 20 | none | 3 / 3 / 3 | 1 / 1 / 1 | 55 / 53 / 48 | 1 / 1 / 1 |
 | Cluster links equal but for distance / with distance / retail | 612 / 324 / 612 | 691 / 459 / 691 | 268 / 268 / 268 | 211 / 210 / 211 | 204 / 186 / 204 | 115 / 77 / 714 | 46 / 46 / 46 |
-| Human safety byte exact / within 1 | 1708 / 1741 | 1931 / 1974 | 641 / 641 | 446 / 446 | 817 / 823 | 2303 / 2311 | 81 / 81 |
-| Titan safety byte exact / within 1 | 1622 / 1691 | 1671 / 1868 | 641 / 641 | 429 / 436 | 822 / 823 | 2029 / 2194 | 80 / 81 |
-| Cluster tail exact / within 1 (of clusters with retail's members) | 317 / 321 | 347 / 354 | 115 / 115 | 117 / 117 | 124 / 125 | 360 / 364 | 26 / 26 |
-| Time, 16 processes | 19 min | 41 min | 8 min | 9 min | 6 min | 55 min | 4 s |
+| Human safety byte exact / within 1 | 1716 / 1742 | 1943 / 1977 | 641 / 641 | 446 / 446 | 819 / 824 | 2310 / 2315 | 81 / 81 |
+| Titan safety byte exact / within 1 | 1727 / 1742 | 1914 / 1976 | 641 / 641 | 445 / 445 | 823 / 824 | 2275 / 2308 | 80 / 81 |
+| Cluster tail exact / within 1 (of clusters with retail's members) | 318 / 321 | 350 / 354 | 115 / 115 | 117 / 117 | 126 / 126 | 364 / 365 | 26 / 26 |
+| Time, 16 processes | 90 s (19 min) | 152 s (41 min) | 56 s (8 min) | 54 s (9 min) | 58 s (6 min) | 158 s (55 min) | 2 s (4 s) |
+
+Safety bytes before the two line-trace rules (18 December, `retail/decoded-prenodraw/`):
+titan exact 1622, 1671, 429, 822 and 2029 on mp_airbase, mp_boneyard, mp_npe, mp_nest2 and
+mp_outpost_207; with nodraw alone (`retail/decoded-nodraw/`) 1691, 1871, 442 and 823.
 
 Before (13 December, fitted safety, clusters without the qsort quirk): clusters equal 272 of
 322 on mp_airbase, 254 of 354 on mp_boneyard, 206 of 387 on mp_outpost_207; human byte exact
@@ -704,10 +736,12 @@ after the graph was made, so this map can only be compared with the rebuild.
 What is left: 11 floor offsets on the six maps, 4 of them on one misplaced traverse node
 (mp_outpost_207 2300), the others hulls that only just touch or only just start in
 something (such as mp_boneyard 1804, 1860, 1901, 1932); 3 of 967 logged traces; the
-centres' last bits and mp_outpost_207's extra cluster (above); and titan safety rays that
-start inside walls, 60 units out from the node: the engine trace gives retail's byte on
-84-100% of nodes. A fitted rule for those rays (a line runs on from the furthest exit) did
-about 1% better on the titan but broke mp_box's human bytes, and was dropped.
+centres' last bits and mp_outpost_207's extra cluster (above); and the last safety bytes
+(titan exact on 97-100% of nodes, human on 98-100%). The fitted rule tried earlier for titan
+rays that start inside walls (a line runs on from the furthest exit) was dropped; the
+engine's own rules (nodraw sides, no props after a start in solid) replaced it. Of 1,360
+logged mp_airbase rays 5 still differ: two lie in a prop's top-face plane, three start in
+world solid among triangles (the ray's triangle function 0x2462e0 is not read yet).
 
 In game (TFO Core 135, Sentry patch, 10 December 2026), on retail mp_airbase with
 our graph of its entity nodes (the game reported 1622 nodes; built before the

@@ -22,6 +22,7 @@ import json
 import math
 import os
 from pathlib import Path
+import pickle
 import struct
 import sys
 import zipfile
@@ -31,6 +32,7 @@ from game_lump import decode_sprp_v12, parse_directory
 from inspect_bsp import inspect
 from tf1_capsule import front_plane, hull_sweep, segment_hits_triangle, solid_sweep
 from tf1_navigation_crc import calculate
+import tf1coll
 from tricoll import decode_bevel_lists, triangle_indices
 from validate_records import load_records
 
@@ -69,6 +71,7 @@ MOVE_MASK, TITAN_MASK, VISIBILITY_MASK = 0x2000B, 0x20000B, 0x20003
 BLOCKING = 0x1 | 0x2 | 0x8 | 0x4000 | 0x10000 | 0x20000 | 0x200000
 PROP_CONTENTS = 0x1
 SKY_FLAGS = 0x2 | 0x4          # TEXTURE_DATA flags SURF_SKY2D, SURF_SKY
+NODRAW_FLAG = 0x80             # TEXTURE_DATA flag SURF_NODRAW: a line trace passes into a brush there
 DIST_EPSILON = 0.03125
 SNAP_NORMAL = 1e-5      # prop plane normal components smaller than this are rounding: zero
 PROP_CLOSING = 1e-4    # vphysics: a box that nears a prop by less than this over a trace only slides past
@@ -171,6 +174,19 @@ class Collision:
     """
 
     CELL = 256.0
+    _native = None      # tf1coll.Native once use_native() is called
+
+    def __getstate__(self):
+        state = dict(self.__dict__)
+        state.pop('_native', None)
+        return state
+
+    def use_native(self):
+        """Run trace and sweep in tf1coll (C++, same results bit for bit) if it is built and
+        TF1COLL is not 'off'. Call once the world is complete: later changes are not seen."""
+        if tf1coll.library() is not None:
+            self._native = tf1coll.Native(self)
+        return self._native is not None
 
     def __init__(self, records):
         base = records[85][0][6] if records.get(85) else 0
@@ -212,12 +228,17 @@ class Collision:
                 for (prim,) in records[89][start:start + count]:
                     note(prim)
         self.brushes, self.contents, self.sky = [], [], []
+        self.nodraw = []    # per world brush and side (the trace's plane order): texture flag NODRAW_FLAG
         self.scales = {}    # prop piece index -> its scale
         self.primitives = []    # BSP primitive (kind, index) of each world brush, then of each triangle
 
         def sky_of(prop):
             texture = prop & 0x1ff
             return texture < len(flags) and bool(flags[texture] & SKY_FLAGS)
+
+        def nodraw_of(prop):
+            texture = prop & 0x3fff
+            return texture < len(flags) and bool(flags[texture] & NODRAW_FLAG)
         properties = records.get(94, [])
         for i, b in enumerate(records.get(92, [])):
             if not brush_contents.get(i, 0) & BLOCKING:
@@ -226,24 +247,28 @@ class Collision:
             props = [p[0] for p in properties[start:start + 6 + b[4]]]
             # Side properties list the axial sides as -x, +x, -y, +y, -z, +z.
             axial_sky = [sky_of(props[k]) if k < len(props) else False for k in range(6)]
-            planes, sky = [], []
+            axial_nodraw = [nodraw_of(props[k]) if k < len(props) else False for k in range(6)]
+            planes, sky, nodraw = [], [], []
             for axis in range(3):
                 for sign in (1, -1):
                     normal = [0.0, 0.0, 0.0]
                     normal[axis] = float(sign)
                     planes.append((tuple(normal), sign * b[axis] + b[axis + 6]))
                     sky.append(axial_sky[2 * axis + (1 if sign > 0 else 0)])
+                    nodraw.append(axial_nodraw[2 * axis + (1 if sign > 0 else 0)])
             for j in range(b[4]):
                 offset = b[9] + j
                 p = records[1][base + offset - records[93][offset][0]]
                 planes.append((tuple(p[:3]), p[3]))
                 prop = props[6 + j] if 6 + j < len(props) else 0x4000
                 sky.append(not prop & 0x4000 and sky_of(prop))
+                nodraw.append(6 + j < len(props) and nodraw_of(prop))
             lo = tuple(b[k] - b[k + 6] for k in range(3))
             hi = tuple(b[k] + b[k + 6] for k in range(3))
             self.brushes.append((lo, hi, planes))
             self.contents.append(brush_contents[i])
             self.sky.append(sky)
+            self.nodraw.append(nodraw)
             self.primitives.append((PRIMITIVE_BRUSH, i))
         self.grid = {}
         for index, (lo, hi, _) in enumerate(self.brushes):
@@ -371,6 +396,8 @@ class Collision:
 
     def sweep(self, p0, p1, mins=(0.0, 0.0, 0.0), maxs=(0.0, 0.0, 0.0), props=True, mask=MOVE_MASK, triangles=True):
         """Return the fraction of p0->p1 a box travels before touching a brush in MASK (or a prop)."""
+        if self._native is not None:
+            return self._native.sweep(p0, p1, mins, maxs, props, mask, triangles and (props or TRIANGLE_VISIBILITY))
         lo = [min(p0[k], p1[k]) + mins[k] for k in range(3)]
         hi = [max(p0[k], p1[k]) + maxs[k] for k in range(3)]
         seen, best = set(), 1.0
@@ -398,13 +425,20 @@ class Collision:
         ramp fixtures: dropships leaving the sky shell through a corner).
         Hits stop DIST_EPSILON short along the plane (a prop: its scale / 32).
         BRUSHES and PROPS leave out the world's brushes or the props. A hull that starts
-        in world brushes or triangles is answered in the engine's order (_in_order).
+        in world brushes or triangles is answered in the engine's order (_in_order), and
+        props are not tested at all: engine.dll's TraceRay (0x2543d0) returns after the
+        world trace when it started in solid.
+        A line (MINS == MAXS) is the engine's ray (engine.dll 0x245520): it is not stopped
+        entering a brush of only solid contents (under MASK) through a nodraw side.
         """
+        if self._native is not None:
+            return self._native.trace(p0, p1, mins, maxs, mask, triangles, brushes, props)
         lo = [min(p0[k], p1[k]) + mins[k] - 1.0 for k in range(3)]
         hi = [max(p0[k], p1[k]) + maxs[k] + 1.0 for k in range(3)]
         result = {'fraction': 1.0, 'start_solid': False, 'all_solid': False, 'hit_sky': False, 'normal': None,
                   'prop': False}
         seen, hits, pieces, started = set(), [], [], False
+        line = tuple(mins) == tuple(maxs)
         for cell in self._cells(lo, hi):
             for index in self.grid.get(cell, ()):
                 if index in seen or not self.contents[index] & mask:
@@ -441,6 +475,8 @@ class Collision:
                         started = True
                         hits.append((0.0, False, None, index, True, leave if end_out else 1.0))
                         continue
+                    if line and lead is not None and self.nodraw[index][lead] and mask & self.contents[index] == 1:
+                        continue
                     if enter < leave + GRAZE and enter > -1.0 and enter < 1.0:
                         hits.append((max(enter, 0.0), lead is not None and self.sky[index][lead],
                                      planes[lead][0] if lead is not None else None, index, False, 1.0))
@@ -459,7 +495,8 @@ class Collision:
                     result['fraction'], result['hit_sky'], result['normal'] = hit[:3]
         # Props come last, along what the world has left of the trace: a hull that lands
         # before it has slid past a prop's edge is still closing on it (see prop_contact).
-        for index in sorted(pieces):
+        # A trace that started in the world's solid never gets to them.
+        for index in sorted(pieces) if not result['start_solid'] else ():
             reached = result['fraction']
             planes = self.brushes[index][2]
             met = prop_contact(planes, p0, tuple(p0[k] + (p1[k] - p0[k]) * reached for k in range(3)),
@@ -1863,6 +1900,7 @@ def load_world(bsp, roots, warnings=None):
     world = Collision(load_records(bsp, inventory))
     props, collision = static_props(bsp, inventory, roots)
     add_props(world, props, collision, [] if warnings is None else warnings)
+    world.use_native()
     return world, props
 
 
@@ -1911,6 +1949,14 @@ def load_world_only(bsp, roots):
     return load_world(bsp, roots)[0]
 
 
+def unpickle_world(blob):
+    """A worker's copy of the world the main process decoded (decoding the BSP again takes
+    tens of seconds on a large map, unpickling about one)."""
+    world = pickle.loads(blob)
+    world.use_native()
+    return world
+
+
 def build(bsp, model_roots=(), flight_profile=None, workers=None, traverse_profile=None):
     """Generate a graph for BSP. Static prop collision comes from each model's .phy,
     looked up in the BSP pakfile, then MODEL_ROOTS, then beside the map (<mod>/ and
@@ -1939,7 +1985,8 @@ def build(bsp, model_roots=(), flight_profile=None, workers=None, traverse_profi
         if len(nodes) > 32767:
             raise ValueError('more than 32767 nodes with the traverse nodes')
         extra_links = [(first + i, first + j, hulls, kind) for i, j, hulls, kind in pairs]
-    graph = generate(nodes, world, workers or os.cpu_count() or 1, functools.partial(load_world_only, bsp, roots),
+    graph = generate(nodes, world, workers or os.cpu_count() or 1,
+                     functools.partial(unpickle_world, pickle.dumps(world, protocol=pickle.HIGHEST_PROTOCOL)),
                      extra_links)
     indoor = brush_volumes(load_records(bsp, inventory), ents, 'trigger_indoor_area')
     for node in nodes:      # placed, as retail tests them

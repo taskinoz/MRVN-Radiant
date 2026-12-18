@@ -486,8 +486,22 @@ edges.
     the median of its members' human safety. From the BSP alone, against retail, every
     cluster has retail's members on mp_airbase (322), mp_boneyard (354), mp_mia, mp_npe,
     mp_nest2 and mp_box; mp_airbase has all 4659 links, mp_boneyard 5608 of 5609. Human
-    safety byte exact on 98-100% of nodes, titan on 84-100%.
+    safety byte exact on 98-100% of nodes, titan on 97-100% (84-100% before the line-trace
+    rules below).
     Evidence: `.local/respawn/tf1-ain-gen/retail/decoded/`, `traverse/*-result.json`.
+  - **The engine's line traces, 18-19 December 2026:** read in TFO's `engine.dll` and checked
+    against TFO's own `TraceLine` on 1,360 retail mp_airbase safety rays (TFO Core 135, Sentry
+    patch): a ray is not stopped entering a solid brush through a nodraw side (0x245520), and
+    a trace that starts in world solid never tests props (TraceRay 0x2543d0 returns after the
+    world). 1,355 of 1,360 rays agree (1,233 before). Titan safety exact on mp_airbase 1727 of
+    1746 (1622 before), mp_boneyard 1914 of 1979 (1671), mp_outpost_207 2275 of 2316 (2029);
+    no link, zone or cluster got worse. Evidence: `.local/respawn/tf1-ain-gen/retail/rays-airbase/`
+    (`run/`, `propprobe/`, `lenprobe/`), `retail/decoded/`, `decoded-nodraw/`,
+    `decoded-prenodraw/`.
+  - **Speed, 19 December 2026:** the collision traces run in C++ (`tools/respawn/tf1coll`,
+    bit-identical to the Python on 5,000 retail traces and sweeps, about 70x faster per trace)
+    and workers get the decoded world instead of decoding the BSP again. A full build against
+    retail takes 54-158 s per map instead of 6-55 min; all seven maps in 9.5 minutes.
     In game (TFO Core 135, Sentry patch, mp_airbase, graph 5d7184d2..., remap d5ada7cf): an
     atlas walked its route and held both ends (report 624fb5c6...). A grunt reached its exact
     goal in three runs and wandered after it, as on retail's graph. In the third it came back
@@ -496,8 +510,9 @@ edges.
   - **Still open:** cluster centres differ in their last bits where node positions do by a
     few ulp, which shifts the cluster indices after them (229 of 322 clusters equal to the
     byte on mp_airbase). mp_outpost_207 has one cluster more than retail (365 of 387 with
-    retail's members); the cause was not found. Titan safety rays that start inside walls
-    (84% exact on mp_boneyard). A few hulls that only just touch something. Retail
+    retail's members); the cause was not found. 5 of 1,360 safety rays (two lying in a prop
+    face's plane, three starting in solid among triangles). A few hulls that only just touch
+    something. Retail
     mp_relic's graph was made for older terrain than its BSP has, so it can't be matched.
   - **Large map, 9 December 2026:** a real level, the local Quake E1M1 port, with
     a node every 64 units on every floor (1720 nodes). 5137 of the 5221 links TFO's
@@ -932,6 +947,11 @@ also work.
     - **Packaged with ports** (`--mod`, or `--navmesh-tools` in the builders): 16 of
       16 grunts arrive on Source Nuke (0 without) and Minecraft Glitch, 10 on E1M1,
       and 0 on Trainstation 02 and Academy 2, whose areas a human cannot connect.
+    - **On the BSP, 19 December 2026:** the bakers are libraries (`r2navbake`,
+      `r5navbake`); `build_navmesh.py` hands them the BSP's collision in memory, with no
+      `.navg` file between. Brush faces are cut in C++ (tf1coll). Retail sp_crashsite bakes
+      in 54 s instead of 165 s; all 13 navmeshes of sp_crashsite and the two fixtures are
+      byte-identical to the old executables' (not run in game again, as nothing changed).
   - Still open: titan and reaper routes, Frontier Defense.
 
 ---

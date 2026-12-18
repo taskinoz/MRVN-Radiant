@@ -12,7 +12,7 @@ the runtime accepts the map and nothing renders, collides or plays wrongly.
 | Release | Target | Runtime pin |
 | --- | --- | --- |
 | 1.0 | Titanfall 1 | R1Delta 5.0.10 (`%LOCALAPPDATA%/R1Delta/current`; informative only since 5 December 2026: it now loads TF2 maps and its players use this project, so it can't check TF1 claims) |
-| 1.0 | Titanfall Online | TFORevive Core `135` with the local Sentry patch (`tfo_sentry_patch.py run --`): the TF1-format benchmark |
+| 1.0 | Titanfall Online | TFORevive Core `135` with the local Sentry patch (left applied; `tfo_sentry_patch.py revert` undoes it): the TF1-format benchmark |
 | 1.0 | Titanfall 2 | Northstar (`R2OneHashReplay` / `R2MapHarness` profiles; pin by `Northstar.dll` hash) |
 | 1.0 | Apex Legends Season 3 | R5Reloaded SDK 2.3, `R5pc_r5launch_N1094_CL456479` |
 | 1.1 | Apex Legends via R5Flowstate | `R5pc_r5-301_J28_CL11570498_FSv30_1`, game version `v3.0.1.28`, SDK `R5FlowstateSDK005` |

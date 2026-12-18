@@ -155,7 +155,7 @@ All seven hold on all 46 maps (`tf1_checks.py`; the 29 TF1 maps were added on
 
 R1Delta now loads Titanfall 2 maps, and its players use this project, so it no longer
 checks TF1 claims independently. TF1 tests use Titanfall Online with the Sentry patch
-(`tfo_sentry_patch.py run -- tfo_harness.py`). Unpatched, TFO overflows its stack in the
+(`tfo_sentry_patch.py apply`, left applied; `revert` undoes it). Unpatched, TFO overflows its stack in the
 NVIDIA driver before the menu.
 
 - **Setup:** retail `mp_angel_city` from TFO's `assets_dump`, with one change made by

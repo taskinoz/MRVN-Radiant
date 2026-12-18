@@ -195,8 +195,9 @@ Still to watch:
     compile under the final level name.
 - **TFO needs the Sentry patch.** Unpatched, TFORevive overflows its stack in
   `nvwgf2umx.dll` right after the game window appears (exit `0xC00000FD`), before any map
-  loads. Run the harness inside `tfo_sentry_patch.py --game ... run -- python
-  tfo_harness.py ...`; it patches `Bin/sentry.dll` for the run and restores it afterwards.
+  loads. The patch to `Bin/sentry.dll` stays applied (`tfo_sentry_patch.py --game ...
+  apply`; `revert` restores the stock DLL). `tfo_harness.py` warns when it is missing, for
+  example after a TFORevive update.
 - **R1Delta's VPKs need the patched tf2vpk.** Since 4 December 2026, R1Delta repacks the
   Titanfall `vpk/` folder. Stock tf2vpk then stops with "non-eof chunk terminator must
   equal the block index".

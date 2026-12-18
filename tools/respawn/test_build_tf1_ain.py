@@ -66,6 +66,20 @@ ENGINE_LINKS = [(0, 1, [1] * 5), (0, 2, [1, 1, 1, 1, 0]), (0, 5, [1] * 5), (0, 6
 
 
 class SweepTests(unittest.TestCase):
+    def test_turrets_meet_only_the_safety_rays(self):
+        import tf1_flight
+        b = build_tf1_ain
+        self.assertTrue(b.TURRET_CONTENTS & b.SAFETY_MASK)
+        for mask in (b.MOVE_MASK, b.TITAN_MASK, b.VISIBILITY_MASK, b.FLOOR_MASK, tf1_flight.EDGE_MASK,
+                     *(hull_mask(*h[:2]) for h in HULLS)):
+            self.assertFalse(b.TURRET_CONTENTS & mask, hex(mask))
+        w = world([((-512, -512, -32), (512, 512, 0))])
+        add_props(w, [('turret', (128.0, 0.0, 0.0), (0.0, 0.0, 0.0), 1.0, b.TURRET_CONTENTS)],
+                  {'turret': [cube_piece(32.0)]}, [])
+        ray = ((0.0, 0.0, 32.0), (512.0, 0.0, 32.0))
+        self.assertLess(w.trace(*ray, mask=b.SAFETY_MASK)['fraction'], 0.5)
+        self.assertEqual(w.trace(*ray, mask=b.MOVE_MASK)['fraction'], 1.0)
+
     def test_point_and_box_sweeps(self):
         w = world([((0, -64, 0), (32, 64, 128))])
         self.assertAlmostEqual(w.sweep((-100, 0, 10), (100, 0, 10)), 0.5, places=3)

@@ -498,6 +498,15 @@ edges.
     no link, zone or cluster got worse. Evidence: `.local/respawn/tf1-ain-gen/retail/rays-airbase/`
     (`run/`, `propprobe/`, `lenprobe/`), `retail/decoded/`, `decoded-nodraw/`,
     `decoded-prenodraw/`.
+  - **Mega turrets in the safety rays, 19 December 2026:** TFO's `TraceLine` on 3,162 retail
+    mp_boneyard safety rays agreed with ours on 3,148, yet left 89 node bytes one short of
+    retail, all around the map's two `npc_turret_mega`. Respawn built the graphs with the
+    turrets standing: with their `.phy` in the safety rays (contents only the safety mask
+    has), human safety exact on mp_boneyard 1978 of 1979 (1943 before), titan 1967 (1914);
+    mp_airbase human 1725 (1716), titan 1741 of 1746 (1727); mp_outpost_207 titan 2300
+    (2275); all of mp_boneyard's 354 cluster tails. Links, offsets, zones unchanged. So
+    mp_boneyard's geometry was not changed after its graph was built. Evidence:
+    `.local/respawn/tf1-ain-gen/retail/rays-boneyard/`, `retail/decoded/`, `decoded-preturret/`.
   - **Speed, 19 December 2026:** the collision traces run in C++ (`tools/respawn/tf1coll`,
     bit-identical to the Python on 5,000 retail traces and sweeps, about 70x faster per trace)
     and workers get the decoded world instead of decoding the BSP again. A full build against
@@ -510,8 +519,9 @@ edges.
   - **Still open:** cluster centres differ in their last bits where node positions do by a
     few ulp, which shifts the cluster indices after them (229 of 322 clusters equal to the
     byte on mp_airbase). mp_outpost_207 has one cluster more than retail (365 of 387 with
-    retail's members); the cause was not found. 5 of 1,360 safety rays (two lying in a prop
-    face's plane, three starting in solid among triangles). A few hulls that only just touch
+    retail's members); the cause was not found. 5 of 1,360 mp_airbase and 14 of 3,162
+    mp_boneyard safety rays (two lying in a prop face's plane, the rest titan rays starting
+    in solid among triangles: the line trace's triangle function 0x2462e0 is not read). A few hulls that only just touch
     something. Retail
     mp_relic's graph was made for older terrain than its BSP has, so it can't be matched.
   - **Large map, 9 December 2026:** a real level, the local Quake E1M1 port, with

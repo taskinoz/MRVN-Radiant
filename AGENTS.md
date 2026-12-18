@@ -35,6 +35,60 @@ text must check that each old string occurs exactly once and that the write fini
 anything runs on the result: chain with `&&`, not `;`, so a failed edit never leads to
 testing old code.
 
+## Read the game's code before fitting to data
+
+The engines share most of their code, so a rule usually exists as code somewhere: in this
+game, in a sibling game, or in a modding framework that has already reversed or hooked it.
+Look there first. Fit to retail data only when no code can be found, and say in the docs
+that the rule is fitted.
+
+### How the games relate
+
+- **Titanfall 1** branched from the Portal 2 engine (Source). Valve's public Source SDK
+  code (for example `ai_networkbuilder.cpp`, `ai_node.h`) is often the starting point for
+  Respawn's functions.
+- **Titanfall Online** is TF1's free-to-play spinoff for Korea. It never left beta and still
+  holds development leftovers, including the local server (`server_local.dll`) that R1Delta
+  runs on. TFORevive, the TFO modding project, is unreleased. The maintainer is on its team
+  and has the builds used here: never publish them or their code. Its `Hook/` sources show
+  what it calls in the game.
+- **Titanfall 2** extends the TF1 engine: RPak archives built for streaming, PBR, the Miles
+  sound engine, a newer Squirrel VM. It still holds TF1 leftovers: functions not stripped
+  (Respawn's AI network builder is in `server.dll`) and assets (all of TF1's sounds are in its
+  Miles banks).
+- **Northstar** adds mod support and self-hosted multiplayer to TF2 through the campaign's
+  local server. It grew out of the Icepick framework, alongside early R5Reloaded work. Its
+  sources (`primedev/`) name and hook many engine functions.
+- **Apex Legends** upgrades the engine further than TF1 to TF2 did. RPaks replace most VPKs,
+  it has newer PBR, and its BSP holds bigger maps with more models. Up to Season 3 the game
+  shipped its server, which R5Reloaded uses. R5Flowstate runs a Season 30 client against
+  that Season 3 server.
+
+### Where to look
+
+1. **Strings in the game's own DLLs.** Progress and error messages often survive in
+   stripped builds (TF2's "Initializing node safety values" leads to the function). Search
+   them, then follow the cross-references.
+2. **The same function in a sibling build.** Code removed from one game is often still in
+   another: TFO's `server_local.dll` (TF1 server code), TF2's `server.dll` (Respawn's tools
+   code), the Apex Season 3 server. Compare constants and structure layouts across them.
+3. **Modding frameworks' sources:** R1Delta, TFORevive, Northstar, Icepick, R5Reloaded,
+   Flowstate. They name functions, give RVAs and show struct layouts.
+4. **Scripts** (`.nut` in the VPKs and RPaks) and console variables. They often say what
+   the code reads (`AIN_REV` in `_consts.nut`).
+5. Only then fit a rule to retail files, and keep looking for the code.
+
+Disassemble with Python `pefile` and `capstone` (RVA in, instructions out). A debugger on
+the running game (TFO, Northstar) confirms values that static reading leaves open. Record
+the RVAs, the DLL and its sha256 in the docs and in Gravemind. Never commit decompiled
+code or anything extracted from a game.
+
+Example: the TF1 AI graph builder (`build_tf1_ain.py`) fitted its cluster and safety rules
+to retail graphs for days, and a cluster skip on big maps stayed unexplained. All of it was
+in TF2's `server.dll`. Read from there, every cluster on six retail maps has retail's
+members, where about 2% of nodes had been in the wrong cluster
+([notes](docs/respawn/RESPAWN_TF1_NAVIGATION.md)).
+
 ## Building a map, by engine
 
 A short reference; the linked notes in [docs/respawn](docs/respawn/README.md) hold the

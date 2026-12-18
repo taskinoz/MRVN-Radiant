@@ -16,6 +16,7 @@ import shutil
 import struct
 
 from decompile_bsp import collision_owners, payload, parse_entities
+import tf1coll
 from inspect_bsp import inspect, FormatError
 from pack_vpk import pack_files
 from tricoll import triangle_indices
@@ -139,8 +140,14 @@ def entity(values):
 def brush_faces(planes, lo, hi):
     """(plane, corners) of the convex solid n.p <= d, counter-clockwise from outside.
 
-    Each plane's square is cut by the others, so any number of planes works.
+    Each plane's square is cut by the others, so any number of planes works. Runs in
+    tf1coll (C++, the same results) when it is built.
     """
+    faces = tf1coll.brush_faces(planes, lo, hi)
+    return iter(faces) if faces is not None else _brush_faces_python(planes, lo, hi)
+
+
+def _brush_faces_python(planes, lo, hi):
     center = [(a + b) / 2 for a, b in zip(lo, hi)]
     reach = math.dist(lo, hi) + 16
     for k, (*n, d) in enumerate(planes):

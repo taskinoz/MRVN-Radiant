@@ -3,8 +3,9 @@
 
 Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 
-Reads the collision the engine uses and runs tools/respawn/navmesh's r2nav (v37) or
-r5nav (v47) for each hull. Ground that can be walked, jumped or climbed to from a
+Reads the collision the engine uses straight from the BSP and hands it, in memory, to
+tools/respawn/navmesh's r2navbake (v37) or r5navbake (v47) library for each hull; no
+other file format is written on the way. Ground that can be walked, jumped or climbed to from a
 spawn point is kept; player clip stops jumps, so they do not leave the playable area.
 The files go in a Northstar mod's mod/maps/navmesh/ (--mod adds them to a built mod)
 or an Apex game's maps/navmesh/.
@@ -18,13 +19,13 @@ there are left out and listed. Brush entities are not read.
       --tools BUILD/Release --output MOD/mod/maps/navmesh
 """
 import argparse
+from array import array
+import ctypes
 import json
 import math
 import re
 import struct
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from inspect_bsp import FormatError, inspect
@@ -34,7 +35,7 @@ from tricoll import triangle_indices
 from validate_records import load_raw_payload, load_records
 
 HULLS = ('small', 'med_short', 'medium', 'large', 'extra_large')
-GAMES = {37: ('r2nav', HULLS[:4]), 47: ('r5nav', HULLS)}
+GAMES = {37: ('r2navbake', HULLS[:4]), 47: ('r5navbake', HULLS)}
 SOLID = 0x1 | 0x2 | 0x8  # SOLID, WINDOW, GRATE
 PLAYER_CLIP, NPC_CLIP, TITAN_CLIP = 0x10000, 0x20000, 0x200000
 SEED_CLASS = re.compile(r'info_spawnpoint_(?!combatrange_)|info_player_start$')
@@ -116,19 +117,46 @@ def apex_triangles(models, vertices, masks, props, nodes, leaves, packed, prop=N
 
 
 def geometry(scene, seed_points, mask, reach):
-    """NAVG bytes: triangles matching mask, near the seeds' heights, with player clip as blockers."""
+    """(solid, blockers, count): float arrays of 9 per triangle, those matching MASK and those
+    of player clip only (they stop jumps), near the seeds' heights."""
     low = min((s[2] for s in seed_points), default=-math.inf) - reach
     high = max((s[2] for s in seed_points), default=math.inf) + reach
-    solid, blockers = bytearray(), bytearray()
+    solid, blockers = array('f'), array('f')
     for contents, t in scene:
         if contents & (mask | PLAYER_CLIP) and min(p[2] for p in t) >= low and max(p[2] for p in t) <= high:
-            target = solid if contents & mask else blockers
-            target += struct.pack('<9f', *(v for p in t for v in p))
-    count = len(solid) // 36
+            (solid if contents & mask else blockers).extend(v for p in t for v in p)
+    count = len(solid) // 9
     if not count:
         raise FormatError('no solid collision triangles')
-    head = b'NAVG' + struct.pack('<3I', count, len(blockers) // 36, len(seed_points))
-    return head + bytes(solid + blockers) + b''.join(struct.pack('<3f', *s) for s in seed_points), count
+    return solid, blockers, count
+
+
+def baker(tools, name):
+    """The navbake library NAME (r2navbake, r5navbake) in the folder TOOLS."""
+    for path in (tools / f'{name}.dll', tools / f'{name}.so', tools / f'lib{name}.so'):
+        if path.is_file():
+            lib = ctypes.CDLL(str(path.resolve()))
+            floats = ctypes.POINTER(ctypes.c_float)
+            lib.nb_bake.argtypes = [floats, ctypes.c_uint32, floats, ctypes.c_uint32, floats, ctypes.c_uint32,
+                                    ctypes.c_char_p, ctypes.c_char_p, ctypes.c_float, ctypes.c_char_p, ctypes.c_int]
+            lib.nb_bake.restype = ctypes.c_int
+            return lib
+    return None
+
+
+def bake(lib, solid, blockers, seed_points, hull, target, outside):
+    """Run the baker on the arrays; returns its report (dict) or raises FormatError."""
+    def pointer(values):
+        data = (ctypes.c_float * max(len(values), 1)).from_buffer(values if len(values) else array('f', [0.0]))
+        return ctypes.cast(data, ctypes.POINTER(ctypes.c_float))
+    seeds = array('f', (v for s in seed_points for v in s))
+    message = ctypes.create_string_buffer(4096)
+    status = lib.nb_bake(pointer(solid), len(solid) // 9, pointer(blockers), len(blockers) // 9, pointer(seeds),
+                         len(seed_points), hull.encode(), str(target).encode('utf-8'), outside, message, len(message))
+    text = message.value.decode('utf-8', 'replace')
+    if status:
+        raise FormatError(text)
+    return json.loads(text)
 
 
 def load_scene(bsp, inventory, folders=()):
@@ -159,8 +187,8 @@ def build(bsp, tools, output, hulls=None, extra_seeds=(), reach=6000.0, models=(
     if inventory['version_raw'] not in GAMES:
         raise FormatError('navmeshes need a Titanfall 2 (v37) or Apex Season 3 (v47) BSP')
     name, available = GAMES[inventory['version_raw']]
-    tool = next((t for t in (tools / f'{name}.exe', tools / name) if t.is_file()), None)
-    if not tool:
+    lib = baker(Path(tools), name)
+    if lib is None:
         raise FormatError(f'{name} is not in {tools}')
     points = sorted({*seeds(bsp, inventory), *(tuple(map(float, s)) for s in extra_seeds)})
     if not points:
@@ -168,21 +196,17 @@ def build(bsp, tools, output, hulls=None, extra_seeds=(), reach=6000.0, models=(
     scene, props = load_scene(bsp, inventory, models)
     output.mkdir(parents=True, exist_ok=True)
     reports = []
-    with tempfile.TemporaryDirectory() as folder:
-        for hull in hulls or available:
-            mask = SOLID | (TITAN_CLIP if hull == 'large' and name == 'r2nav' else NPC_CLIP)
-            data, count = geometry(scene, points, mask, reach)
-            path = Path(folder) / f'{hull}.navg'
-            path.write_bytes(data)
-            target = output / f'{bsp.stem}_{hull}.nm'
-            result = subprocess.run([str(tool), str(path), hull, str(target), str(outside)], capture_output=True, text=True)
-            report = {'hull': hull, 'triangles': count, 'seeds_given': len(points), **props}
-            if result.returncode:
-                target.unlink(missing_ok=True)
-                report['error'] = result.stderr.strip()
-            else:
-                report.update(json.loads(result.stdout.strip().splitlines()[-1]), bytes=target.stat().st_size)
-            reports.append(report)
+    for hull in hulls or available:
+        mask = SOLID | (TITAN_CLIP if hull == 'large' and name == 'r2navbake' else NPC_CLIP)
+        solid, blockers, count = geometry(scene, points, mask, reach)
+        target = output / f'{bsp.stem}_{hull}.nm'
+        report = {'hull': hull, 'triangles': count, 'seeds_given': len(points), **props}
+        try:
+            report.update(bake(lib, solid, blockers, points, hull, target, outside), bytes=target.stat().st_size)
+        except FormatError as e:
+            target.unlink(missing_ok=True)
+            report['error'] = f'navbake: {e}'
+        reports.append(report)
     return reports
 
 
@@ -207,7 +231,7 @@ def add_to_mod(mod, tools, models=()):
 def add_arguments(parser):
     """The options of a port builder that packages navmeshes."""
     parser.add_argument('--navmesh-tools', type=Path, metavar='FOLDER',
-                        help='folder of r2nav (tools/respawn/navmesh): add navmeshes to the mod')
+                        help='folder of r2navbake (tools/respawn/navmesh): add navmeshes to the mod')
     parser.add_argument('--navmesh-models', type=Path, action='append', default=[], metavar='FOLDER',
                         help='folder of .mdl files for static prop collision (repeatable)')
 
@@ -223,7 +247,7 @@ def main(argv=None):
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument('--bsp', type=Path)
     source.add_argument('--mod', type=Path, help='a built Northstar mod folder: add navmeshes for its maps to it')
-    p.add_argument('--tools', type=Path, required=True, help='folder of r2nav and r5nav')
+    p.add_argument('--tools', type=Path, required=True, help='folder of the r2navbake and r5navbake libraries')
     p.add_argument('--output', type=Path, help='folder for the .nm files (with --bsp)')
     p.add_argument('--hull', action='append', choices=HULLS, help='only these hulls (default: all)')
     p.add_argument('--seed', nargs=3, type=float, action='append', default=[], metavar=('X', 'Y', 'Z'),

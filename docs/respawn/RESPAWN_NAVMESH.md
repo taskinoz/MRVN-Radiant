@@ -2,7 +2,12 @@
 
 `tools/respawn/build_navmesh.py` bakes `<map>_<hull>.nm` from a compiled v37
 (Titanfall 2) or v47 (Apex Season 3) BSP. It drives `tools/respawn/navmesh/navbake.cpp`,
-a headless baker built as `r2nav` (set version 5) and `r5nav` (set version 8).
+a headless baker built as the shared libraries `r2navbake` (set version 5) and
+`r5navbake` (set version 8). The script decodes the BSP's own collision and hands the
+triangles, player-clip blockers and spawn seeds to the library in memory (`nb_bake`).
+No intermediate file is written: until 19 December 2026 a `.navg` file per hull went to
+a separate `r2nav`/`r5nav` executable. The libraries bake byte-identical navmeshes
+(retail sp_crashsite, the Titanfall 2 and Apex fixtures; 13 files).
 
 ```
 cmake -S tools/respawn/navmesh -B BUILD
@@ -86,7 +91,7 @@ Northstar loads the files from any mod's `mod/maps/navmesh/`. For Apex, put them
   link, per hull; they grow with the agent's radius. The large hull has none. Retail
   links each pair of polygons at most once.
 - Flags: 1 walk, 2 too small, 4 linked to another tile. Retail Titanfall 2's rule for
-  2 is not a plain area limit; `r2nav` uses area < 1,000 and `r5nav` r5sdk's 6,000.
+  2 is not a plain area limit; `r2navbake` uses area < 1,000 and `r5navbake` r5sdk's 6,000.
 - R5Reloaded's own `.nm` files for `mp_rr_canyonlands_staging` are early community
   bakes with halved agent sizes and no links. R5Flowstate's are r5sdk bakes, set 8.
 

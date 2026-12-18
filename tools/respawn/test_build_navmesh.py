@@ -1,4 +1,4 @@
-"""Navmesh front-end tests without game assets or the r2nav executable."""
+"""Navmesh front-end tests without game assets or the navbake libraries."""
 import struct
 import tempfile
 import unittest
@@ -15,12 +15,10 @@ HIGH = tuple((x, y, 9000.0) for x, y, _ in TRI)
 class NavmeshTests(unittest.TestCase):
     def test_geometry_filters_contents_and_height(self):
         scene = [(1, TRI), (0x10000, TRI), (0x20000, TRI), (1, HIGH)]
-        data, count = nav.geometry(scene, [(0.0, 0.0, 8.0)], nav.SOLID | nav.NPC_CLIP, 6000.0)
+        solid, blockers, count = nav.geometry(scene, [(0.0, 0.0, 8.0)], nav.SOLID | nav.NPC_CLIP, 6000.0)
         self.assertEqual(count, 2)  # far geometry is left out and player clip only blocks jumps
-        self.assertEqual(data[:4], b'NAVG')
-        self.assertEqual(struct.unpack_from('<3I', data, 4), (2, 1, 1))
-        self.assertEqual(len(data), 16 + 3 * 36 + 12)
-        self.assertEqual(struct.unpack_from('<9f', data, 16), tuple(v for p in TRI for v in p))
+        self.assertEqual((len(solid), len(blockers)), (18, 9))
+        self.assertEqual(tuple(solid[:9]), tuple(v for p in TRI for v in p))
 
     def test_geometry_without_solids_is_rejected(self):
         with self.assertRaises(FormatError):

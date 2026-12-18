@@ -3,10 +3,9 @@
     navbake: headless navmesh baker for Titanfall 2 (r2nav, set version 5) and
     Apex Season 3 / R5Flowstate (r5nav, set version 8).
 
-    usage: r2nav|r5nav GEOMETRY HULL OUTPUT.nm
-
-    GEOMETRY (little endian, from build_navmesh.py): "NAVG", u32 triangles,
-    u32 blockers, u32 seeds, then 9 floats per triangle (counter-clockwise from its
+    A shared library (r2navbake, r5navbake) with one call, nb_bake. build_navmesh.py
+    decodes the BSP's own collision and hands it over in memory; there is no
+    intermediate file. The arrays: 9 floats per triangle (counter-clockwise from its
     walkable side, z up), 9 per blocker (a triangle that only stops jump links, such
     as player clip) and 3 per seed. Ground a seed can walk to is kept, and
     ground it can then jump to if that lies within the bounds of the former (plus
@@ -114,21 +113,13 @@ static_assert(sizeof(rdVec3D) == 12, "packed vectors");
 struct Closer { void operator()(FILE *f) const { if (f) std::fclose(f); } };
 using File = std::unique_ptr<FILE, Closer>;
 
-Geometry load(const char *path) {
-    File file(std::fopen(path, "rb"));
-    char magic[4];
-    uint32_t counts[3];
-    if (!file || std::fread(magic, 1, 4, file.get()) != 4 || std::memcmp(magic, "NAVG", 4) || std::fread(counts, 4, 3, file.get()) != 3)
-        throw std::runtime_error("not a navigation geometry file");
-    if (!counts[0] || counts[0] > 20000000 || counts[1] > 20000000 || counts[2] > 100000) throw std::runtime_error("bad triangle or seed count");
+Geometry load(const float *tris, uint32_t count, const float *blockers, uint32_t blockerCount, const float *seeds,
+              uint32_t seedCount) {
+    if (!count || count > 20000000 || blockerCount > 20000000 || seedCount > 100000) throw std::runtime_error("bad triangle or seed count");
     Geometry g;
-    g.verts.resize(size_t(counts[0]) * 9);
-    g.walls.resize(size_t(counts[1]) * 9);
-    g.seeds.resize(size_t(counts[2]) * 3);
-    if (std::fread(g.verts.data(), 4, g.verts.size(), file.get()) != g.verts.size() ||
-        std::fread(g.walls.data(), 4, g.walls.size(), file.get()) != g.walls.size() ||
-        std::fread(g.seeds.data(), 4, g.seeds.size(), file.get()) != g.seeds.size())
-        throw std::runtime_error("navigation geometry is truncated");
+    g.verts.assign(tris, tris + size_t(count) * 9);
+    if (blockerCount) g.walls.assign(blockers, blockers + size_t(blockerCount) * 9);
+    if (seedCount) g.seeds.assign(seeds, seeds + size_t(seedCount) * 3);
     for (int k = 0; k < 3; ++k) { g.lo[k] = 1e30f; g.hi[k] = -1e30f; }
     for (size_t i = 0; i < g.verts.size(); ++i) {
         if (!std::isfinite(g.verts[i])) throw std::runtime_error("nonfinite vertex");
@@ -452,11 +443,10 @@ std::vector<unsigned char> tileBytes(dtNavMesh &mesh, const dtMeshTile &tile) {
     return out;
 }
 
-void run(const char *input, const char *hullName, const char *output) {
+std::string run(const Geometry &g, const char *hullName, const char *output) {
     const Hull *hull = nullptr;
     for (const Hull &h : hulls) if (!std::strcmp(h.name, hullName)) hull = &h;
     if (!hull) throw std::runtime_error("unknown hull for this game");
-    const Geometry g = load(input);
     const float span = hull->cell * TileCells;
     const int width = std::max(1, int(std::ceil((g.hi[0] - g.lo[0]) / span))), height = std::max(1, int(std::ceil((g.hi[1] - g.lo[1]) / span)));
     int tileBits = 8;
@@ -662,15 +652,34 @@ void run(const char *input, const char *hullName, const char *output) {
     if (std::fclose(file.release())) throw std::runtime_error("cannot flush the navmesh");
     std::string kinds;
     for (const auto &m : made) kinds += (kinds.empty() ? "\"" : ", \"") + std::to_string(m.first) + "\": " + std::to_string(m.second);
-    std::printf("{\"hull\": \"%s\", \"tiles\": %d, \"polygons\": %d, \"reachable\": %d, \"groups\": %d, \"seeds\": %d, \"traverses\": {%s}}\n",
-                hull->name, tiles, total, kept, groups - 2, placed, kinds.c_str());
+    char report[512];
+    std::snprintf(report, sizeof(report), "{\"hull\": \"%s\", \"tiles\": %d, \"polygons\": %d, \"reachable\": %d, \"groups\": %d, \"seeds\": %d, \"traverses\": {%s}}",
+                  hull->name, tiles, total, kept, groups - 2, placed, kinds.c_str());
+    return report;
 }
 }
 
-int main(int argc, char **argv) {
-    if (argc != 4 && argc != 5) { std::fprintf(stderr, "usage: navbake GEOMETRY HULL OUTPUT.nm [OUTSIDE]\n"); return 2; }
-    if (argc == 5) OutsideMargin = std::strtof(argv[4], nullptr);
-    try { run(argv[1], argv[2], argv[3]); }
-    catch (const std::exception &e) { std::fprintf(stderr, "navbake: %s\n", e.what()); return 1; }
-    return 0;
+#if defined(_WIN32)
+#define NAVBAKE_API extern "C" __declspec(dllexport)
+#else
+#define NAVBAKE_API extern "C" __attribute__((visibility("default")))
+#endif
+
+// Bake HULL's navmesh to OUTPUT. Returns 0 and a JSON report in MESSAGE, or 1 and the error.
+NAVBAKE_API int nb_bake(const float *tris, uint32_t count, const float *blockers, uint32_t blockerCount, const float *seeds,
+                        uint32_t seedCount, const char *hull, const char *output, float outside, char *message, int size) {
+    std::string text;
+    int status = 0;
+    try {
+        OutsideMargin = outside;
+        text = run(load(tris, count, blockers, blockerCount, seeds, seedCount), hull, output);
+    } catch (const std::exception &e) {
+        text = e.what();
+        status = 1;
+    }
+    if (size > 0) {
+        std::strncpy(message, text.c_str(), size_t(size) - 1);
+        message[size - 1] = 0;
+    }
+    return status;
 }

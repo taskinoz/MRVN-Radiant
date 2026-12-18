@@ -1,4 +1,5 @@
-# r2nav (Titanfall 2) and r5nav (Apex Season 3, R5Flowstate): headless navmesh bakers, see navbake.cpp.
+# r2navbake (Titanfall 2) and r5navbake (Apex Season 3, R5Flowstate): headless navmesh bakers,
+# shared libraries that build_navmesh.py hands the BSP's collision to in memory (navbake.cpp).
 # Recast/Detour come from Mauler125/r5sdk (zlib licence), which carries Respawn's layouts.
 # Pass -DR5SDK_DIR=<checkout> to build offline.
 cmake_minimum_required(VERSION 3.16)
@@ -40,7 +41,10 @@ function(add_baker name version)
     # r5sdk relies on its precompiled header, which also pulls in FastLZ; nothing used here needs it.
     file(WRITE ${copy}/thirdparty/fastlz/fastlz.h "")
     file(GLOB sources ${copy}/Recast/Source/*.cpp ${copy}/Detour/Source/*.cpp ${copy}/Shared/Source/Shared*.cpp)
-    add_executable(${name} navbake.cpp ${sources})
+    add_library(${name} SHARED navbake.cpp ${sources})
+    if(NOT MSVC)
+        set_target_properties(${name} PROPERTIES PREFIX "")
+    endif()
     target_include_directories(${name} PRIVATE ${copy})
     if(MSVC)
         target_compile_definitions(${name} PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -49,5 +53,5 @@ function(add_baker name version)
         target_compile_options(${name} PRIVATE -include Shared/Include/Pch.h)
     endif()
 endfunction()
-add_baker(r2nav 5)
-add_baker(r5nav 8)
+add_baker(r2navbake 5)
+add_baker(r5navbake 8)

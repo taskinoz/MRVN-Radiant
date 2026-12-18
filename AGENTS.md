@@ -35,6 +35,28 @@ text must check that each old string occurs exactly once and that the write fini
 anything runs on the result: chain with `&&`, not `;`, so a failed edit never leads to
 testing old code.
 
+## Running the work
+
+Learned from the user's repeated requests (survey in
+[RESPAWN_PITFALLS.md](docs/respawn/RESPAWN_PITFALLS.md#survey-of-18-december-2026)):
+
+- **Finish what was asked before ending a turn.** "Work on the open items" means all of
+  them: keep going until each is done or blocked. Items blocked on the user go into the
+  GOALS.md "Blocked on you" table, then move on. End with what changed and what is
+  blocked, not with a menu of next steps. The user asked "fix the still open parts" three
+  times in one day on 12 December 2026.
+- **Validate on several retail maps of different kinds.** A rule taken from Coliseum and
+  Stacks, or from the dev map mp_box, did not hold elsewhere. Use maps shipped in both TF1
+  and TFO for TF1 work, and include a large one (mp_boneyard, mp_outpost_207).
+- **Use the benchmark that cannot agree with us by construction.** R1Delta runs this
+  project's code, so for TF1 the check is TFO with the Sentry patch, which stays applied.
+- **Keep the state on disk.** Long threads get summarised and lose detail. Update GOALS.md
+  and the topic note as results come in, with evidence paths, so a resumed session reads
+  them rather than working them out again.
+- **Check the tools are current.** Compare `install/Release/remap.exe`'s date with
+  `git log -1 -- tools/remap` before an in-game test. Finish and test an edit before
+  starting background builds on it.
+
 ## Read the game's code before fitting to data
 
 The engines share most of their code, so a rule usually exists as code somewhere: in this
@@ -77,7 +99,11 @@ that the rule is fitted.
    Flowstate. They name functions, give RVAs and show struct layouts.
 4. **Scripts** (`.nut` in the VPKs and RPaks) and console variables. They often say what
    the code reads (`AIN_REV` in `_consts.nut`).
-5. Only then fit a rule to retail files, and keep looking for the code.
+5. **The game's own commands and functions, run in game.** Developer commands often do the
+   job already (TFO and Northstar rebuild an AI graph in game). The game's functions answer
+   exact questions: TFO's own `TraceLine`, called from the harness, gave the engine's
+   fraction for 1,360 safety rays and showed which rule was missing.
+6. Only then fit a rule to retail files, and keep looking for the code.
 
 Disassemble with Python `pefile` and `capstone` (RVA in, instructions out). A debugger on
 the running game (TFO, Northstar) confirms values that static reading leaves open. Record
@@ -167,7 +193,7 @@ which refuses a mod that ships files outside its own id.
 | Prop editor copies | RSX Cast export, then `cast_to_obj.py` (`models/mdl/x.obj` beside `mdl/x.rmdl`) |
 | Model compilers | Season 3 RMDL: r5-model-compiler (`r5studiomdl`). MDL v53: r2-model-compiler (`r2studiomdl`); `tf1_models.py` uses it to port TF1 props. Season 30: `flowstate_props.py` converts S3 static props |
 | Source 1 / Source 2 content | `source_engine.py`; Source2Viewer-CLI |
-| Navmesh | `build_navmesh.py` with `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_ain.py` (offline AIN; the packager runs it) |
+| Navmesh | `build_navmesh.py` with the `r2navbake`/`r5navbake` libraries from `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_ain.py` (offline AIN; the packager runs it), its traces in C++ through `tools/respawn/tf1coll` |
 | Package | `build_northstar_test_mod.py` and the port builders (TF2), `build_tf1_package.py`, `stage_r5_map.py` (R5R), `build_flowstate_map.py` |
 | Check in game | ARES `harnesses/adapters/*` (R1Delta, TFO, Northstar, Flowstate), `r5_harness.py`. Use their isolated runtimes; leave the user's installs alone |
 
@@ -195,6 +221,7 @@ Check that a path exists before using it; another machine will differ.
 | Apex | `F:/Games/Apex Detours/`: `R5Reloaded`, `Flowstate`, `.ares-flowstate` (isolated Flowstate runtime), `Apex s0`-`s3` |
 | ARES harnesses | sibling checkout `../ARES/harnesses/adapters/` |
 | remap build | `cmake --build .local/respawn/remap-build --config Release --target remap`, using Visual Studio's own `cmake.exe` (`.../2022/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/`); output `install/Release/remap.exe` |
+| Native tool builds | same `cmake.exe`: `-S tools/respawn/tf1coll -B .local/respawn/tf1coll-build` (found there by `tf1coll.py`); `-S tools/respawn/navmesh -B .local/respawn/navbake-build -DR5SDK_DIR=.local/respawn/navmesh/build2/r5sdk` (pass `--tools .local/respawn/navbake-build/Release`) |
 | tf2vpk | `.local/respawn/tf2vpk.exe`; R1Delta build `.local/respawn/tf2vpk-r1delta/tf2vpk.exe` |
 | RePak | `.local/respawn/tools/repak/bin/Release/repak.exe` |
 | RSX | `.local/respawn/tools/rsx-2.4.0/rsx.exe`; patched CLI `.local/respawn/rsx/app/rsx.exe` |
@@ -237,6 +264,16 @@ The full list, with the error text each one prints, is
 - **Move the user's state aside and back:** the installed Flowstate mod and `mods.vdf`, the
   R1Delta `addonlist.txt`. Restore them when done.
 - **Scripts that delete their output folder** lose earlier evidence; keep evidence elsewhere.
+- **remap ignores `surfaceparm`.** Use `$compileflag` and `$contentflag`; a trigger shader
+  is `$compileflag nodraw`.
+- **Searches:** use the Grep tool, not `grep` with escaped `\|` in Bash (the most common
+  hook denial). Never search all of `.local/` or a game install; name a sub-folder.
+- **`t3_background_wait`** only takes a task started in this session that is still
+  running. After its completion notice, read the output instead.
+- **Gravemind:** read the document before updating, copy the section heading exactly, and
+  remember that replacing a section replaces its subsections.
+- **Start a new map's TFO run with few checks.** A full check set hung a fresh map after
+  `_mapspawn`; trace checks alone finished.
 
 ### What every map needs
 

@@ -216,3 +216,55 @@ Still to watch:
   be floats (`0.0`, not `0`).
 - A build script that deletes its output folder deletes the last run's evidence. Keep
   evidence outside it.
+
+## Survey of 18 December 2026
+
+A second survey covered the Claude Code transcripts from 3 to 18 December 2026: 8 sessions,
+4,975 tool calls, 127 failures and 52 user messages. It also covered the T3 threads
+"Titanfall 1 Map port" and "MRVN Error Correction". Tool failures were rarer than in the
+first survey. Most of the waste came from how the work was run, not from failed commands.
+
+### Requests the user had to repeat
+
+| Count | Request | What went wrong | Do instead |
+| --- | --- | --- | --- |
+| 13 | "Work on the open items", "Fix the still open parts" (three times on 12 December), "Continue where you left off", "What else is missing" | Turns ended after one step, with a list of open items that needed no decision from the user | Keep working until each item is done or blocked. Log items blocked on the user in GOALS "Blocked on you". End a turn with what changed and what is blocked, not with a menu of next steps |
+| 2 | "Check the engine for generation code. Northstar also has ain code ported" (7 December), then "refer to the game code" (18 December) | The AI graph builder fitted clusters and safety to retail graphs for 11 days. All of it was in TF2's `server.dll` | Before fitting, search the game DLLs, sibling builds and modding sources (AGENTS.md, "Read the game's code before fitting to data") |
+| 1 | "There is a command to build the ain file in game" (9 December) | Nobody looked for the game's own developer commands | List the game's commands and convars (strings in the DLLs, `find` in the console) before writing a replacement |
+| 2 | "Go through all the maps", "re-validate your assumptions ... against all the retail maps" (5 December) | Lighting rules came from Coliseum and Stacks, two small maps | Check a rule on several retail maps of different kinds (large, indoor, single player) before calling it general |
+| 1 | "mp_box is a dev map, look at something retail TF1 and TFO have" (9 December) | A dev map was taken as the reference | Compare against a retail map shipped in both games |
+| 1 | "use the patched tfo as the titanfall 1 test" (5 December) | R1Delta runs code from this project, so passing there proved little | TFO with the Sentry patch is the TF1 benchmark |
+| 1 | "leave the patched sentry in tfo" (18 December) | Every TFO run applied and reverted the patch | The patch stays applied; `tfo_sentry_patch.py revert` undoes it |
+
+### Tool failures
+
+| Count | Message | Cause | Fix |
+| --- | --- | --- | --- |
+| 24 | hook denies the command (backslash) | Still the most common failure: grep patterns with escaped `\|`, and the same text inside a heredoc meant for a doc | Use the Grep tool for searches and Edit or Write for docs |
+| 27 | `t3_background_wait`: `task_not_found`, or "None of these IDs is running background work on this thread" | Waiting on a task that had already finished, or one from another session | Wait only on a task started in this session that has not reported completion; after the completion notice, read its output |
+| 4 | Read: file does not exist | Guessed evidence paths (`spots-compare.png`) | List the folder first |
+| 3 | hook denies the command (too long) | A `cat > file <<EOF` over about 7,500 characters | Write tool |
+| 2 | Gravemind update: section not found | The section name did not match the heading exactly | Read the document first and copy the heading; replacing a section replaces its subsections too |
+| 1 | Grep timed out | Searched all of `.local/` (many GB of extracted game data) | Search a named sub-folder |
+| 1 | `sleep` blocked | Waited on a game with `sleep` | Background task or Monitor |
+
+### Other time lost
+
+- **A stale `install/Release/remap.exe`.** It was older than the last compiler commit, and
+  the working tree held another session's uncommitted change. Building from a clean
+  checkout needed the untracked `windeps/` folder linked in, and a tools-only configure
+  (Glib2 is missing). Compare `remap.exe`'s date with `git log -1 -- tools/remap` before
+  a test.
+- **remap ignores `surfaceparm`.** Shaders need `$compileflag` and `$contentflag` lines. A
+  trigger shader is `$compileflag nodraw`.
+- **Background builds that started on old code.** A rebuild that began before an edit
+  landed ran the old rule, and 16 orphaned workers had to be stopped by PID. Finish and
+  test the edit first, and never edit a module while workers import it.
+- **References that were not comparable.** mp_relic's retail graph was compared with TFO's
+  entity-only rebuild. Say which reference a number comes from, and leave out ones that
+  cannot match.
+- **Long threads.** The main thread passed 19,000 items and was summarised many times; each
+  summary loses detail. Keep the state in GOALS.md and the topic note as work goes, so a
+  resumed session reads it there instead of working it out again.
+- **A TFO run with many checks hung** after `_mapspawn`; the same map with trace checks
+  only finished. Start a new map with a small check set and add to it.

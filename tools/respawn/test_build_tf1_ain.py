@@ -318,9 +318,24 @@ class GraphTests(unittest.TestCase):
                          [(0, 2, 0), (0, 1, 0), (1, 0, 0), (3, 0, 255)])
         centres = [(0.0, 0.0, 0.0), (500.0, 0.0, 0.0), (250.0, 20.0, 0.0)]
         groups = [[0], [1], [2], ]
+        leaving = []
+        pairs = build_tf1_ain.cluster_links([(0, 1, walk, 0), (0, 2, walk, 0), (2, 1, walk, 0)], [0, 1, 2], groups,
+                                            centres, leaving)
+        # 2 lies on the way from 1 to 0, seen from 1 when it is done, and 2 is joined to 0 both
+        # ways: the longer 0-1 is redundant
+        self.assertEqual(pairs, [(0, 1, 1, 1, 1), (0, 2, 0, 1, 1), (1, 2, 0, 1, 1)])
+        self.assertEqual(leaving, [[0, 1], [0, 2], [1, 2]])
+        # 2-1 one way only: 1 has no way to 2, so nothing is redundant
         pairs = build_tf1_ain.cluster_links([(0, 1, walk, 0), (0, 2, walk, 0), (2, 1, drop, 255)], [0, 1, 2], groups, centres)
-        # 2 lies on the way from 1 to 0 (seen from 1): 0-1 is redundant. 2-1 goes one way only
-        self.assertEqual(pairs, [(0, 1, 1, 1, 1), (0, 2, 0, 1, 1), (2, 1, 0, 32, 0)])
+        self.assertEqual(pairs, [(0, 1, 0, 1, 1), (0, 2, 0, 1, 1), (2, 1, 0, 32, 0)])
+
+    def test_respawn_qsort_leaves_long_lists_unsorted(self):
+        # The builder's distance comparator never answers "less": up to 8 sort, longer may not
+        greater = lambda a, b: a > b
+        self.assertEqual(build_tf1_ain._qsort([5, 3, 8, 1, 7, 2, 6, 4], greater), [1, 2, 3, 4, 5, 6, 7, 8])
+        self.assertEqual(build_tf1_ain._qsort([9, 3, 8, 1, 7, 2, 6, 4, 5, 0], greater), [0, 2, 1, 3, 4, 5, 6, 7, 8, 9])
+        # the nearest of ten candidate clusters is passed over for a farther one
+        self.assertEqual(build_tf1_ain._qsort([2, 0, 1, 3, 4, 5, 6, 7, 8, 9], greater)[0], 2)
 
     def test_wall_splits_zones_and_unusable_nodes(self):
         wall = ((-16, -512, 0), (16, 512, 256))
@@ -575,26 +590,36 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(tuple(round(m[r][0], 6) for r in range(3)), (0.0, 0.0, -1.0))
 
     def test_enclosure_bytes(self):
-        # Retail node bytes 16 and 20 (human, titan): low in the open, 10 in a closet, and 10
-        # where the point 64 above the node is inside a ceiling. The cluster tail is their mean.
+        # Retail node bytes 16 and 20 (human, titan), the builder's safety values: 16 level rays
+        # of 1300 and one of 260 up. Nothing near: 0; a closed closet with a roof: the most.
         floor = ((-4000, -4000, -32), (4000, 4000, 0))
         node = {'origin': (0.0, 0.0, 8.0)}
-        self.assertLess(enclosure(world([floor]), node, 0), 0.5)
+        self.assertEqual(enclosure(world([floor]), node, 0), 0.0)
         closet = [((-96, -96, 0), (-64, 96, 400)), ((64, -96, 0), (96, 96, 400)),
-                  ((-96, -96, 0), (96, -64, 400)), ((-96, 64, 0), (96, 96, 400))]
-        self.assertGreater(enclosure(world([floor] + closet), node, 0), 9.5)
-        self.assertGreater(enclosure(world([floor, ((-64, -64, 69), (64, 64, 90))]), node, 0), 9.5)
-        # one wall at 400 closes some of the 8 directions, and a low one only the human's
-        wall, low = ((400, -4000, 0), (416, 4000, 400)), ((400, -4000, 0), (416, 4000, 100))
-        self.assertTrue(0.5 < enclosure(world([floor, wall]), node, 4) < 5)
-        self.assertLess(enclosure(world([floor, low]), node, 4), 0.5)
+                  ((-96, -96, 0), (96, -64, 400)), ((-96, 64, 0), (96, 96, 400)), ((-96, -96, 100), (96, 96, 120))]
+        self.assertGreater(enclosure(world([floor] + closet), node, 0), 12.0)
+        # a ceiling the human's rays start inside: they run on from where they leave it
+        self.assertEqual(enclosure(world([floor, ((-64, -64, 70), (64, 64, 90))]), node, 0), 0.0)
+        # ... and count as closed where they never leave it
+        self.assertAlmostEqual(enclosure(world([floor, ((-4000, -4000, 70), (4000, 4000, 90))]), node, 0), 8 * 0.775)
+        # a wall 400 away closes 3 of the 8 directions; a low one only the human's lower rays
+        wall, low = ((400, -4000, 0), (416, 4000, 400)), ((400, -4000, 0), (416, 4000, 60))
+        # 6 of the titan's 16 rays: 2 x (0.775 * (1 - 340/1300) ** 3 + 2 * 0.775 * (1 - 481/1300) ** 3)
+        self.assertAlmostEqual(enclosure(world([floor, wall]), node, 4), 1.40, places=2)
+        self.assertEqual(enclosure(world([floor, low]), node, 4), 0.0)
         self.assertGreater(enclosure(world([floor, low]), node, 0), 0.5)
+        indoor = {'enclosed': (2.0, 0.0), 'flags': build_tf1_ain.NODE_INDOOR}
+        self.assertEqual(build_tf1_ain.safety_byte(indoor, 0), 2)       # 2.4
+        self.assertEqual(build_tf1_ain.safety_byte({'enclosed': (2.1, 0.0), 'flags': build_tf1_ain.NODE_INDOOR}, 0), 3)
+        some = [{'enclosed': (v, 0.0)} for v in (1.0, 9.0, 4.0, 5.0)]
+        self.assertEqual(build_tf1_ain.cluster_safety(some, [0, 1, 2, 3], [4] * 4), 5)   # (4 + 5) / 2, rounded up
+        self.assertEqual(build_tf1_ain.cluster_safety(some, [0, 1, 2], [4] * 4), 4)
         graph = generate(nodes([(-100, 0, 8), (100, 0, 8), (3900, 3900, 8)]), world([floor, wall]))
         back = read_graph(serialize(6, 0, graph))
         self.assertEqual([n[17:20] for n in back['nodes']], [(10, 10, 10)] * 3)
         self.assertEqual((back['nodes'][2][16], back['nodes'][2][20]), (0, 0))     # no links
-        mean = (graph['nodes'][0]['enclosed'][0] + graph['nodes'][1]['enclosed'][0]) / 2
-        self.assertEqual(back['clusters'][0]['tail'], math.floor(mean + 0.5))
+        human = sorted(build_tf1_ain.safety_byte(graph['nodes'][k], 0) for k in (0, 1))
+        self.assertEqual(back['clusters'][0]['tail'], math.floor(sum(human) / 2 + 0.5))
         self.assertGreater(back['clusters'][0]['tail'], 0)
 
     def test_read_graph_rejects_trailing_and_truncated_data(self):

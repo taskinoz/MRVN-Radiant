@@ -83,12 +83,17 @@ NODE_TRAVERSE_START, NODE_TRAVERSE_END = 0x800000, 0x1000000   # retail traverse
 TRAVERSE_DROP = 32.0   # traverse nodes drop a flat human-wide box from this far above the entity
 TRAVERSE_ONE_WAY = (4, 5)  # traversetypes that only let one zone reach another (all 17 retail graphs)
 NODE_SPECTRE_AREA = 0x4000000    # retail: a node that can be walked to from a spectre node
-# How enclosed a node is (0-10), per hull slot: rays in the 8 compass directions and straight
-# up from HEIGHT above the node. SCALE * (1 - mean((distance / REACH) ** POWER)) + BASE, plus up to
-# CEILING for a low ceiling. A fit to retail mp_box, mp_mia, mp_npe and mp_airbase, not decoded.
-ENCLOSED_REACH, CEILING_REACH = 800.0, 250.0
-ENCLOSED = {0: (64.0, 0.7, 12.03, 2.53, 0.26), 4: (120.0, 1.0, 9.17, 0.72, 0.25)}
-ENCLOSED_IN_SOLID = 6.0     # the titan point inside a ceiling: the mean of retail's values there
+# How enclosed a node is, 0-10 ("safety" in Respawn's builder: CAI_NetworkBuilder's "Initializing
+# node safety values", decoded from TF2's server.dll at RVA 0x390ae0, which still holds it). Per hull
+# (human, titan): 16 rays of SAFETY_REACH in the 8 directions below, from the hull's side or corner
+# at its full and half height, each adding SAFETY_SIDE * (1 - fraction) ** 3, and one ray of
+# SAFETY_UP from its full height adding SAFETY_CEILING * (1 - fraction) ** 2. Inside a
+# trigger_indoor_area the total is multiplied by SAFETY_INDOOR; the byte is the total rounded,
+# at most 10. All rays use SAFETY_MASK.
+SAFETY_DIRECTIONS = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
+SAFETY_REACH, SAFETY_UP = 1300.0, 260.0
+SAFETY_SIDE, SAFETY_CEILING, SAFETY_INDOOR = 0.775, 1.5, 1.2
+SAFETY_MASK = 0x4404031
 NODE_INDOOR = 0x80000  # retail: the node lies inside a trigger_indoor_area brush (TFO's builder leaves it 0)
 NODE_TAIL = '<Bi5h5Bhh8B'  # after origin, yaw and 5 hull floor offsets (9 floats)
 
@@ -507,6 +512,10 @@ class Collision:
                 if left > best:
                     best = 1.0
         return best, all_solid, surface
+
+    def ray(self, p0, p1, mask):
+        """The fraction of a line trace (the safety rays: the engine's trace, in its order)."""
+        return self.trace(p0, p1, mask=mask)['fraction']
 
     def _engine_order(self, p0, p1, half):
         """{(kind, index): rank} of the BSP primitives along the way of a hull of half width
@@ -1170,7 +1179,44 @@ def visible(world, a, b, raises=SIGHT_PLAIN + SIGHT_RAISED):
     return False
 
 
-def neighbours(nodes, world):
+def _worker_sights(chunk):
+    world = _WORKER['world']
+    return [_sight(world, a, b) for a, b in chunk]
+
+
+def _sight(world, a, b):
+    """0: not visible, 1: over the plain line, 2: only over a raised one."""
+    if visible(world, a, b, raises=SIGHT_PLAIN):
+        return 1
+    return 2 if visible(world, a, b, raises=SIGHT_RAISED) else 0
+
+
+def sights(nodes, world, workers=1, load=None):
+    """InitVisibility for every pair of nodes within MAX_LINK: per node, (the nodes seen over
+    the first, plain line, the nodes seen over any line). The clusters use the first, the
+    neighbours the second. WORKERS and LOAD as for build_links."""
+    pos = [n['origin'] for n in nodes]
+    pairs = [(i, j) for i in range(len(nodes)) for j in range(i + 1, len(nodes)) if math.dist(pos[i], pos[j]) <= MAX_LINK]
+    if workers > 1 and load is not None and len(pairs) >= PARALLEL_PAIRS:
+        slim = [{k: n[k] for k in ('origin', 'offsets', 'side') if k in n} for n in nodes]
+        size = max(1, len(pairs) // (workers * 8))
+        chunks = [[(slim[i], slim[j]) for i, j in pairs[k:k + size]] for k in range(0, len(pairs), size)]
+        with ProcessPoolExecutor(workers, initializer=_worker_init, initargs=(load,)) as pool:
+            results = [r for chunk in pool.map(_worker_sights, chunks) for r in chunk]
+    else:
+        results = [_sight(world, nodes[i], nodes[j]) for i, j in pairs]
+    plain, seen = [set() for _ in nodes], [set() for _ in nodes]
+    for (i, j), r in zip(pairs, results):
+        if r:
+            seen[i].add(j)
+            seen[j].add(i)
+        if r == 1:
+            plain[i].add(j)
+            plain[j].add(i)
+    return plain, seen
+
+
+def neighbours(nodes, world, seen=None):
     """Per node, the nodes the engine considers linking (CAI_NetworkBuilder::InitNeighbors,
     server_local 0x6441e0).
 
@@ -1184,12 +1230,8 @@ def neighbours(nodes, world):
     if any('offsets' not in n for n in nodes):
         place(nodes, world, [])
     pos = [n['origin'] for n in nodes]
-    seen = [set() for _ in nodes]
-    for i in range(len(nodes)):
-        for j in range(i + 1, len(nodes)):
-            if math.dist(pos[i], pos[j]) <= MAX_LINK and visible(world, nodes[i], nodes[j]):
-                seen[i].add(j)
-                seen[j].add(i)
+    if seen is None:
+        seen = sights(nodes, world)[1]
     rows = [None] * len(nodes)
     for s in range(len(nodes)):
         row = {j for j in seen[s] if rows[j] is None or s in rows[j]}
@@ -1230,12 +1272,13 @@ def _worker_pairs(chunk):
     return [_pair_hulls(_WORKER['world'], a, b, usable) for a, b, usable in chunk]
 
 
-def build_links(nodes, world, workers=1, load=None, closed=None):
+def build_links(nodes, world, workers=1, load=None, closed=None, seen=None):
     """Link mutual neighbours that some hull can walk between (matches the engine-built graphs).
     With WORKERS > 1 and LOAD (a picklable function returning the same collision world),
     the walk tests run in that many processes; the result is the same. CLOSED, a set, gets
-    the neighbours a human cannot walk between, linked for another hull or not."""
-    near = neighbours(nodes, world)
+    the neighbours a human cannot walk between, linked for another hull or not. SEEN: per
+    node, the nodes visible from it (sights), if already known."""
+    near = neighbours(nodes, world, seen)
     pairs = [(i, j) for i in range(len(nodes)) for j in sorted(near[i]) if j > i and i in near[j]]
     usable = usable_hulls(nodes, pairs, world)
     if workers > 1 and load is not None and len(pairs) >= PARALLEL_PAIRS:
@@ -1309,72 +1352,173 @@ def zones(nodes, links, traverses=None):
     return result, reaches
 
 
-def clusters(nodes, links, world, zone=None, closed=()):
-    """Group nodes as Respawn's tools do (worked out from the retail graphs, December 2026):
+def _qsort(items, greater):
+    """The C runtime's qsort (MSVC, as linked into Respawn's builder) with a comparator that
+    is 1 when GREATER(a, b) and 0 otherwise. Lists of up to 8 come out sorted; in longer ones
+    the partition takes every item below the pivot for one equal to it and leaves it out of
+    both halves, so those stay in whatever order the partition left them."""
+    a = list(items)
+    if len(a) < 2:
+        return a
+    stack, lo, hi = [], 0, len(a) - 1
+    while True:
+        if hi - lo + 1 <= 8:
+            top = hi
+            while top > lo:
+                best = lo
+                for p in range(lo + 1, top + 1):
+                    if greater(a[p], a[best]):
+                        best = p
+                a[best], a[top] = a[top], a[best]
+                top -= 1
+        else:
+            mid = lo + (hi - lo + 1) // 2
+            for x, y in ((lo, mid), (lo, hi), (mid, hi)):
+                if greater(a[x], a[y]):
+                    a[x], a[y] = a[y], a[x]
+            low, high = lo, hi
+            while True:
+                stopped = False
+                if mid > low:
+                    while True:
+                        low += 1
+                        if low >= mid:
+                            break
+                        if greater(a[low], a[mid]):
+                            stopped = True
+                            break
+                if not stopped:
+                    while True:
+                        low += 1
+                        if low > hi or greater(a[low], a[mid]):
+                            break
+                while True:
+                    high -= 1
+                    if high <= mid or not greater(a[high], a[mid]):
+                        break
+                if high < low:
+                    break
+                a[low], a[high] = a[high], a[low]
+                if mid == high:
+                    mid = low
+            high += 1
+            if mid < high:
+                while True:
+                    high -= 1
+                    if high <= mid or greater(a[high], a[mid]):
+                        break
+            if mid >= high:
+                while True:
+                    high -= 1
+                    if high <= lo or greater(a[high], a[mid]):
+                        break
+            if high - lo >= hi - low:
+                if lo < high:
+                    stack.append((lo, high))
+                if low < hi:
+                    lo = low
+                    continue
+            else:
+                if low < hi:
+                    stack.append((low, hi))
+                if lo < high:
+                    hi = high
+                    continue
+        if not stack:
+            return a
+        lo, hi = stack.pop()
 
-    1. In index order, a node joins the cluster with the nearest centre that takes it, or
-       starts a new one; of two equally near, the later. A cluster takes a node if every
-       member does (cluster_pair) and is not a neighbour without a human link to it
-       (CLOSED, from build_links, or a link for other hulls only). Pairs that were never
-       neighbours need no link: retail clusters on five maps hold 6,480 of those and no
-       closed neighbours. ZONE, the human walk zone per node, must
-       be the same: no retail cluster mixes two.
-    2. Once more in index order, a node moves to the nearest cluster that takes it, if that
-       is nearer than its own. The last member fills the hole it leaves.
 
-    Centres follow every change. Exact, node order included and nothing fitted, on retail
-    mp_box (26 clusters), mp_mia (115) and mp_nest2 (126); mp_npe (117) misses on one node.
-    On maps with more than 128 clusters Respawn's tool now and then passes over the nearest
-    cluster that would take a node, and takes the next: about 2% of the nodes placed after
-    the 128th cluster, none before it (mp_airbase, mp_boneyard, mp_relic). Nothing about the
-    node or the cluster predicts it, so it is not copied; each one moves its neighbours."""
-    pos = [n['origin'] for n in nodes]
+def _distance2(point, centre):
+    x, y, z = (f32(c - p) for c, p in zip(centre, point))
+    return f32(f32(f32(x * x) + f32(y * y)) + f32(z * z))
+
+
+def clusters(nodes, links, world, zone=None, closed=(), plain=None):
+    """Group nodes as Respawn's builder does ("Initializing clusters...", decoded from TF2's
+    server.dll, RVA 0x38f020 and 0x38cf30, which still holds it; December 2026):
+
+    1. In index order, a node lists the clusters of the nodes it sees over the plain line
+       (PLAIN, from sights), in the order of those nodes, sorts them by distance to their
+       centre with a comparator that never answers "less" (_qsort: lists longer than 8 come
+       out partly unsorted), and joins the first that takes it, or starts a new cluster.
+       A cluster takes a node if it sees every member and, for each, the lower of the two
+       walks to the higher for a human (cluster_pair), they share ZONE (the human walk zone)
+       and are not neighbours without a human link (CLOSED, from build_links, or a link for
+       other hulls only: the link stage leaves that answer for the pair).
+    2. Once more in index order, a node lists the clusters of the nodes it sees, nearer than
+       its own, nearest first (a plain insertion), and moves to the first that takes it. The
+       last member fills the hole it leaves.
+
+    Centres are 32-bit floats, updated as the engine does on every change. With the sort's
+    flaw this matches retail's clusters, member order included, on mp_box, mp_npe, mp_mia,
+    mp_nest2 and mp_airbase (all 322); before it, maps with more than 128 clusters missed about
+    2% of nodes, the ones with more than 8 candidate clusters. Without PLAIN every pair within
+    MAX_LINK counts as seen (cluster_pair still tests the line)."""
+    pos = [tuple(f32(v) for v in n['origin']) for n in nodes]
+    if plain is None:
+        plain = [{j for j in range(len(nodes)) if j != i and math.dist(pos[i], pos[j]) <= MAX_LINK}
+                 for i in range(len(nodes))]
     dead = set(closed) - {(i, j) for i, j, hulls in links if hulls[0]}
     dead |= {(i, j) for i, j, hulls in links if not hulls[0]}
     known = {}
 
     def takes(members, i):
         for j in members:
-            if (j, i) not in known:
-                known[(j, i)] = ((zone is None or zone[i] == zone[j]) and (min(i, j), max(i, j)) not in dead and
-                                 cluster_pair(world, nodes[j], nodes[i]))
-            if not known[(j, i)]:
+            if j not in plain[i]:
+                return False
+            pair = (min(i, j), max(i, j))
+            if pair not in known:
+                known[pair] = ((zone is None or zone[pair[0]] == zone[pair[1]]) and pair not in dead and
+                               cluster_pair(world, nodes[pair[0]], nodes[pair[1]]))
+            if not known[pair]:
                 return False
         return True
 
-    def nearest(point, ids):
-        return sorted(((math.dist(point, centres[k]), k) for k in ids), key=lambda c: (c[0], -c[1]))
+    owner, groups, centres = [-1] * len(nodes), [], []
 
-    def middle(members):
-        return tuple(sum(pos[m][k] for m in members) / len(members) for k in range(3))
+    def add(k, i):
+        members = groups[k]
+        count, share = f32(len(members)), f32(1.0 / (len(members) + 1))
+        centres[k] = tuple(f32(f32(f32(c * count) + p) * share) for c, p in zip(centres[k], pos[i]))
+        members.append(i)
+        owner[i] = k
 
-    owner, groups, centres = [], [], []
     for i in range(len(nodes)):
-        for d, k in nearest(pos[i], range(len(centres))):
-            if d <= MAX_LINK and takes(groups[k], i):
-                groups[k].append(i)
-                centres[k] = middle(groups[k])
+        found = []
+        for j in sorted(plain[i]):
+            if owner[j] >= 0 and owner[j] not in found:
+                found.append(owner[j])
+        far = {k: _distance2(pos[i], centres[k]) for k in found}
+        for k in _qsort(found, lambda a, b: far[a] > far[b]):
+            if takes(groups[k], i):
+                add(k, i)
                 break
         else:
-            k = len(groups)
+            owner[i] = len(groups)
             groups.append([i])
-            centres.append(tuple(pos[i]))
-        owner.append(k)
+            centres.append(pos[i])
     for i in range(len(nodes)):
         old = owner[i]
-        if len(groups[old]) == 1:
-            continue
-        own = math.dist(pos[i], centres[old])
-        for d, k in nearest(pos[i], (k for k in range(len(groups)) if k != old)):
-            if d >= own:
-                break
+        own, nearer = _distance2(pos[i], centres[old]), []
+        for j in sorted(plain[i]):
+            k = owner[j]
+            if k == old or any(q == k for q, _ in nearer):
+                continue
+            d = _distance2(pos[i], centres[k])
+            if own > d:
+                at = next((n for n, (_, e) in enumerate(nearer) if e > d), len(nearer))
+                nearer.insert(at, (k, d))
+        for k, _ in nearer:
             if takes(groups[k], i):
                 members = groups[old]
+                count = f32(len(members))
+                if len(members) > 1:
+                    share = f32(1.0 / (len(members) - 1))
+                    centres[old] = tuple(f32(f32(f32(c * count) - p) * share) for c, p in zip(centres[old], pos[i]))
                 members[members.index(i)] = members[-1]
                 members.pop()
-                groups[k].append(i)
-                owner[i] = k
-                centres[old], centres[k] = middle(members), middle(groups[k])
+                add(k, i)
                 break
     return owner, groups, centres
 
@@ -1441,45 +1585,69 @@ def order_links(links, traverses, joins):
     return [link for _, link in sorted(out, key=lambda item: item[0])]
 
 
-def cluster_links(links, owner, groups, centres):
-    """Cluster pairs joined by a link a human can take, in the order of a walk over every
-    cluster's members and their links: (a, b, redundant, moves a to b, moves b to a), the
-    moves being the links' human values together. Pairs, order and moves are exact on all 17
-    retail graphs (12,971 cluster links) given their clusters.
+def cluster_links(links, owner, groups, centres, leaving=None):
+    """Cluster links as Respawn's builder makes them ("Determining cluster links...", TF2
+    server.dll RVA 0x38eb40): (a, b, redundant, moves a to b, moves b to a), the moves being
+    the human values of the node links between them, per direction.
 
-    Redundant: a nearer cluster linked to both lies within 22.5 degrees of the link, seen
-    from any corner of the triangle but its lowest index."""
+    Cluster by cluster, its members' links in order (a node's traverses first): a link a
+    human can take from this member to another cluster adds its move to the cluster link
+    between them, made on first use; one made over a one-way link holds no way back until a
+    link back is found. When a cluster is done, of two of its cluster links within 22.5
+    degrees of each other, seen from it, whose far ends are joined by a two-way cluster link
+    made so far, the longer is redundant. LEAVING, a list, gets per cluster the links it can
+    be left by, in the order they reached it."""
     beside = [[] for _ in owner]
     for i, j, hulls, way in links:
         if hulls[0]:
             rank = int(hulls[0] == 1)       # traverses come first for both their nodes
-            beside[i].append((rank, j, hulls[0]))
-            beside[j].append((rank, i, 0 if way else hulls[0]))
-    found = {}
+            beside[i].append((rank, j, hulls[0], bool(way)))
+            beside[j].append((rank, i, 0 if way else hulls[0], bool(way)))
+    made, lists = [], [[] for _ in groups]
+
+    def other(e, k):
+        return made[e][1] if made[e][0] == k else made[e][0]
+
     for k, members in enumerate(groups):
         for i in members:
-            for _, j, move in sorted(beside[i], key=lambda item: item[0]):
+            for _, j, move, one_way in sorted(beside[i], key=lambda item: item[0]):
                 q = owner[j]
                 if q == k or not move:
                     continue
-                if (q, k) in found:
-                    found[(q, k)][1] |= move
+                e = next((e for e in lists[k] if (made[e][4] and other(e, k) == q) or
+                          (not made[e][4] and made[e][0] == k and made[e][1] == q)), None)
+                if e is None:
+                    e = next((e for e in lists[q] if not made[e][4] and made[e][0] == q and made[e][1] == k), None)
+                    if e is not None:
+                        lists[k].append(e)
+                if e is None:
+                    made.append([k, q, 0, move, 0 if one_way else move])
+                    lists[k].append(len(made) - 1)
+                    if not one_way:
+                        lists[q].append(len(made) - 1)
+                elif made[e][0] == k:
+                    made[e][3] |= move
                 else:
-                    found.setdefault((k, q), [0, 0])[0] |= move
-    near = {}
-    for a, b in found:
-        near.setdefault(a, set()).add(b)
-        near.setdefault(b, set()).add(a)
-
-    def hidden(s, t):
-        d = math.dist(centres[s], centres[t])
-        for q in near[s] & near[t]:
-            dq = math.dist(centres[s], centres[q])
-            if s > min(t, q) and 0.0 < dq < d and NEIGHBOUR_DOT * d * dq <= sum(
-                    (centres[t][m] - centres[s][m]) * (centres[q][m] - centres[s][m]) for m in range(3)):
-                return True
-        return False
-    return [(a, b, int(hidden(a, b) or hidden(b, a)), *moves) for (a, b), moves in found.items()]
+                    made[e][4] |= move
+        mine = lists[k]
+        for x in mine:
+            if made[x][2]:
+                continue
+            t = other(x, k)
+            dt = math.dist(centres[t], centres[k])
+            for y in mine:
+                if y == x or made[y][2]:
+                    continue
+                q = other(y, k)
+                if not any(made[z][4] and other(z, q) == t for z in lists[q]):
+                    continue
+                dq = math.dist(centres[q], centres[k])
+                if NEIGHBOUR_DOT * max(dt, 1e-9) * max(dq, 1e-9) <= sum(
+                        (centres[t][m] - centres[k][m]) * (centres[q][m] - centres[k][m]) for m in range(3)):
+                    made[x if dt > dq else y][2] = 1
+    if leaving is not None:
+        leaving[:] = lists
+    return [tuple(e) for e in made]
 
 
 def mark_unfit(nodes, links, world):
@@ -1505,22 +1673,39 @@ def mark_unfit(nodes, links, world):
 
 
 def enclosure(world, node, index):
-    """How enclosed retail would call the node for hull INDEX (0 human, 4 titan), before
-    rounding and clamping to 0-10. Approximate: against the retail bytes of four maps the
-    human value is right on 70% of 1,748 nodes and within 1 on 97%, the titan value on 54%
-    and 88%. The human rays start 64 up: retail nodes with a ceiling 61 up hold 10, and
-    mp_box's under one 72 up do not."""
-    height, power, scale, ceiling, base = ENCLOSED[index]
+    """The node's safety value for hull INDEX (0 human, 4 titan) before the indoor factor and
+    rounding (constants above). A ray that starts in solid gets the engine trace's fraction."""
+    w, h = HULLS[index][:2]
     x, y, z = node['origin']
-    start = (x, y, z + height)
+    total = 0.0
+    for k in range(16):
+        dx, dy = SAFETY_DIRECTIONS[k % 8]
+        n = math.hypot(dx, dy)
+        start = (x + dx * w, y + dy * w, z + (h if k < 8 else h * 0.5))
+        end = (start[0] + dx / n * SAFETY_REACH, start[1] + dy / n * SAFETY_REACH, start[2])
+        total += SAFETY_SIDE * min(1.0, max(0.0, 1.0 - world.ray(start, end, SAFETY_MASK))) ** 3
+    up = world.ray((x, y, z + h), (x, y, z + h + SAFETY_UP), SAFETY_MASK)
+    return total + SAFETY_CEILING * min(1.0, max(0.0, 1.0 - up)) ** 2
 
-    def ray(dx, dy, dz, length):
-        return world.sweep(start, (start[0] + dx * length, start[1] + dy * length, start[2] + dz * length),
-                           mask=VISIBILITY_MASK)
-    around = [ray(math.cos(k * math.pi / 4), math.sin(k * math.pi / 4), 0.0, ENCLOSED_REACH) for k in range(8)]
-    if index and not any(around):
-        return ENCLOSED_IN_SOLID
-    return (scale * (1 - sum(f ** power for f in around) / 8) + ceiling * (1 - ray(0.0, 0.0, 1.0, CEILING_REACH)) + base)
+
+def safety_byte(node, slot):
+    """The node byte for enclosed[SLOT] (0 human, 1 titan)."""
+    value = node.get('enclosed', (10.0, 10.0))[slot]
+    if node.get('flags', 0) & NODE_INDOOR:
+        value *= SAFETY_INDOOR
+    return whole(value)
+
+
+def cluster_safety(nodes, members, zone):
+    """A cluster's last byte (TF2 server.dll RVA 0x386b10): the median human safety byte of
+    the members that fit the human hull, the two middle ones averaged and rounded."""
+    values = sorted(safety_byte(nodes[m], 0) for m in members if zone[m] != ZONE_INVALID)
+    if not values:
+        return 0
+    half = len(values) // 2
+    if len(values) % 2:
+        return values[half]
+    return math.floor((values[half - 1] + values[half]) * 0.5 + 0.5)
 
 
 def whole(value):
@@ -1553,8 +1738,9 @@ def generate(nodes, world, workers=1, load=None, extra_links=()):
     traverse links hold only the move value: 123 of 123 on mp_airbase and mp_boneyard)."""
     warnings = []
     place(nodes, world, warnings)
+    plain, seen = sights(nodes, world, workers, load)
     closed = set()
-    links = build_links(nodes, world, workers, load, closed)
+    links = build_links(nodes, world, workers, load, closed, seen)
     traverses = {}
     if extra_links:
         merged = {(i, j): list(h) for i, j, h in links}
@@ -1568,15 +1754,16 @@ def generate(nodes, world, workers=1, load=None, extra_links=()):
     zone_table, reaches = zones(nodes, links, traverses)
     for i in spectre_areas(nodes, links):
         nodes[i]['flags'] = nodes[i].get('flags', 0) | NODE_SPECTRE_AREA
-    linked = {i for link in links for i in link[:2]}
-    for i, node in enumerate(nodes):    # retail: 0 without links (27 of 32)
-        node['enclosed'] = tuple(enclosure(world, node, h) if i in linked else 0.0 for h in (0, 4))
-    owner, groups, centres = clusters(nodes, links, world, zone_table[0][0], closed)
+    for node in nodes:      # every node, linked or not (no test in TF2's 0x390ae0)
+        node['enclosed'] = tuple(enclosure(world, node, h) for h in (0, 4))
+    owner, groups, centres = clusters(nodes, links, world, zone_table[0][0], closed, plain)
     ordered = order_links(links, traverses, join_clusters(nodes, links, groups, world))
     links = [(i, j, hulls) for i, j, hulls, _ in ordered]
+    leaving = []
+    pairs = cluster_links(ordered, owner, groups, centres, leaving)
     return {'nodes': nodes, 'links': links, 'one_way': {(i, j) for i, j, _, way in ordered if way},
             'zones': zone_table, 'reach': reaches, 'owner': owner, 'clusters': groups, 'centres': centres,
-            'cluster_links': cluster_links(ordered, owner, groups, centres), 'warnings': warnings}
+            'cluster_links': pairs, 'leaving': leaving, 'warnings': warnings}
 
 
 def serialize(revision, crc, graph):
@@ -1584,9 +1771,9 @@ def serialize(revision, crc, graph):
     out = bytearray(struct.pack('<4I', VERSION, revision, crc, len(nodes)))
     for i, node in enumerate(nodes):
         out += struct.pack('<9f', *node['origin'], node['yaw'], *node['offsets'])
-        # How enclosed the node is, per hull: only the human and titan slots are set, the rest
-        # keep the 10 of CAI_Node's constructor (TFO's builder leaves all five there).
-        human, titan = (whole(v) for v in node.get('enclosed', (10, 10)))
+        # Safety, per hull: only the human and titan slots are set, the rest keep the 10 of
+        # CAI_Node's constructor (TFO's builder leaves all five there).
+        human, titan = safety_byte(node, 0), safety_byte(node, 1)
         out += struct.pack(NODE_TAIL, NODE_GROUND, node.get('flags', 0), *(zone_table[h][0][i] for h in range(len(HULLS))),
                            human, 10, 10, 10, titan, owner[i], -1,
                            *graph.get('script_bits', [0] * len(nodes))[i].to_bytes(8, 'little'))
@@ -1606,22 +1793,25 @@ def serialize(revision, crc, graph):
         out += struct.pack('<ihh', count, bits, words)
         out += struct.pack('<%dI' % words, *((value >> (32 * k)) & 0xffffffff for k in range(words)))
     centres, pairs = graph['centres'], graph['cluster_links']
-    leaving = [[] for _ in centres]     # per cluster, the links it can be left by
-    for k, (a, b, _, _, back) in enumerate(pairs):
-        leaving[a].append(k)
-        if back:
-            leaving[b].append(k)
+    leaving = graph.get('leaving')     # per cluster, the links it can be left by
+    if leaving is None:
+        leaving = [[] for _ in centres]
+        for k, (a, b, _, _, back) in enumerate(pairs):
+            leaving[a].append(k)
+            if back:
+                leaving[b].append(k)
     out += struct.pack('<i', len(graph['clusters']))
     for index, (members, centre) in enumerate(zip(graph['clusters'], centres)):
         mine = leaving[index]
         out += struct.pack('<iB3fi', index, 0, *centre, len(members))
         out += struct.pack('<%dh' % len(members), *members)
         out += struct.pack('<i', len(mine)) + struct.pack('<%dh' % len(mine), *mine)
-        # Retail: the members' mean human enclosure, taken before rounding (0 in TFO-built graphs)
-        out += struct.pack('<B', whole(sum(nodes[m].get('enclosed', (0,))[0] for m in members) / max(1, len(members))))
+        # Retail: the members' median human safety (0 in TFO-built graphs)
+        out += struct.pack('<B', cluster_safety(nodes, members, zone_table[0][0]))
     out += struct.pack('<i', len(pairs))
     for a, b, *tail in pairs:
-        out += struct.pack('<hhf3B', a, b, math.dist(centres[a], centres[b]), *tail)
+        span = _distance2(centres[a], centres[b])
+        out += struct.pack('<hhf3B', a, b, f32(math.sqrt(span)), *tail)
     out += struct.pack('<i', TRAILER)
     return bytes(out)
 

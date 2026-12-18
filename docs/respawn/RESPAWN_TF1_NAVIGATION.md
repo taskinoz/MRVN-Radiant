@@ -44,12 +44,12 @@ Decoded from the 17 retail TF1 graphs and the engine-built fixture graphs.
 | Block | Layout | Notes |
 | --- | --- | --- |
 | Header | `int version (54), int map revision, uint entity CRC, int node count` | CRC as in `tf1_navigation_crc.py` |
-| Node (68 bytes) | `float x, y, z, yaw; float floor offset[5]; u8 type; int flags; short zone[5]; u8 enclosed[5]; short cluster; short unknown (-1); u8 extra[8]` | type 2 = ground (every retail node). Zones start at 4; 1 = no link for that hull, 2 = hull doesn't fit, 3 = universal. Offsets: see placement below. `enclosed`: how enclosed the node is, 0-10, for the human (slot 0) and the titan (slot 4); the rest, and all of TFO's, hold the 10 `CAI_Node`'s constructor sets (Enclosure, below). `extra` holds the flight-path bits, one byte per script analysis. Flags: 0x80000 inside a `trigger_indoor_area` brush (retail only), 0x800000 / 0x1000000 traverse start / end (retail only), 0x2000000 spectre node (spawnflag 0x100000), 0x4000000 reachable on foot from a spectre node (retail only, below) |
+| Node (68 bytes) | `float x, y, z, yaw; float floor offset[5]; u8 type; int flags; short zone[5]; u8 enclosed[5]; short cluster; short unknown (-1); u8 extra[8]` | type 2 = ground (every retail node). Zones start at 4; 1 = no link for that hull, 2 = hull doesn't fit, 3 = universal. Offsets: see placement below. `enclosed`: Respawn's safety value, how enclosed the node is, 0-10, for the human (slot 0) and the titan (slot 4); the rest, and all of TFO's, hold the 10 `CAI_Node`'s constructor sets (Safety, below). `extra` holds the flight-path bits, one byte per script analysis. Flags: 0x80000 inside a `trigger_indoor_area` brush (retail only), 0x800000 / 0x1000000 traverse start / end (retail only), 0x2000000 spectre node (spawnflag 0x100000), 0x4000000 reachable on foot from a spectre node (retail only, below) |
 | Links | `int count; {short a, b; u8 way; u8 hull[5]}` | `way` is 255 for a traverse only `a` can start (types 4 and 5), else 0. By start node: its traverses, then walk links by end node (a < b), then cluster joins (a can be the higher). 1 = that hull may use it (retail also uses 32/64 in slot 0). Retail lengths stop at 720 units; at most 14 links per node |
 | Per node | `int[node count]` | each node entity's `nodeid` key (every retail entity has 1); Respawn's traverse nodes count on from the largest |
 | Traverse hints | `short count; {float x, y, z, yaw; int type}` | one per `traverse` entity, in entity order (TFO's builder writes them too); retail 0-242 records |
 | Zones | per hull: `int zones; short bits (zones^2); short words; uint bitset[words]` | zone-to-zone reachability, bit `a * zones + b`: zone a reaches b; the identity plus one-way traverses (rules below) |
-| Clusters | `int count; {int index; u8 0; float centre[3]; int n; short node[n]; int m; short link[m]; u8 enclosed}` | centre = mean of the member nodes; `link` lists the cluster links this cluster can be left by; last byte 0 when TFO builds it, in retail the mean of the members' human enclosure before it is rounded and clamped |
+| Clusters | `int count; {int index; u8 0; float centre[3]; int n; short node[n]; int m; short link[m]; u8 enclosed}` | centre = mean of the member nodes; `link` lists the cluster links this cluster can be left by; last byte 0 when TFO builds it, in retail the median of the members' human safety bytes (rules below) |
 | Cluster links | `int count; {short a, b; float distance; u8 redundant, there, back}` | distance between cluster centres; `there` and `back` are the human move values of the node links between them, per direction (rules below) |
 | Trailer | `int 19` | the vscript `AIN_REV` (`_consts.nut`) |
 
@@ -131,61 +131,68 @@ function addresses are RVAs in TFO's `server_local.dll`.
   above the node's resting height for that hull, starts in solid (hull move mask).
   On mp_airbase and mp_boneyard that matches retail on all but 8 of 18,625
   node-hull slots.
-- Clusters, as Respawn's tools wrote them (worked out from the retail graphs, 13
-  December 2026; nothing fitted). In index order a node joins the cluster with the
-  nearest centre that takes it, or starts one. Then, once more in index order, each
-  node moves to the nearest cluster that takes it, if that centre is nearer than its
-  own; the last member fills the hole it leaves. Centres (the members' mean) follow
-  every change. A cluster takes a node if, for every member: they are at most 720
-  apart, in the same human walk zone, not neighbours without a human link (pairs that
-  were never neighbours need none), the first visibility line (no raised retries) is clear, and a human walks from the
-  member to the node. Of two equally near centres the later cluster wins (mp_npe
-  node 400, 256 units from both).
-- Skipped clusters: the rule above is right for every node placed while a map has at
-  most 128 clusters. After that Respawn's tool passes over the nearest cluster that would
-  take a node now and then (about 2% of nodes: mp_airbase first at node 490, its 128th
-  cluster came at 438; mp_boneyard 562 and 474; mp_relic 526 and 378) and takes the next
-  one. The second pass puts several of those nodes in the skipped cluster after all, so
-  the pairs themselves are fine. What picks them is not known: geometry, clearance,
-  entities, volumes, cluster size, distance and index patterns were tested and ruled out.
-  The builder does not copy it; its clusters follow the rule. One skip fits no pattern:
-  mp_npe node 224, with 63 clusters.
+- Respawn's builder survives in TF2: Titanfall 2's `server.dll` still holds the whole
+  AI network build that TF1 and TFO ship without (RVAs: build 0x385e20, node safety
+  0x390ae0, neighbours 0x3904b0, links 0x390070, cluster pass 1 0x38f020, pass 2
+  0x38cf30, joins 0x38b9d0, cluster links 0x38eb40, cluster safety 0x386b10). The rules
+  below for clusters, cluster links and safety are read from it (18 December 2026) and
+  match the TF1 retail graphs.
+- Clusters. Pass 1, nodes in index order: the candidates are the clusters of the nodes
+  this node sees over the plain visibility line (no raised retries), in node order. They
+  are sorted by distance from the node to the cluster's centre and the node joins the
+  first that takes it, or starts a cluster. A cluster takes a node if the node sees every
+  member over the plain line, they share a human zone, and for each member pair (lower
+  index, higher) a human walks from the lower to the higher (pairs that were neighbours
+  without a two-way human link count as not walking). Pass 2, again in index order: the
+  candidates are the clusters of seen nodes whose centre is nearer than the node's own,
+  nearest first (ties: the earlier candidate); the node moves to the first that takes it,
+  and the last member of its old cluster fills the hole. Centres are float32 and change
+  incrementally: adding p gives (c x n + p) x (1 / (n + 1)), removing gives
+  (c x n - p) x (1 / (n - 1)). Bit-exact on retail.
+- Skipped clusters, explained. Pass 1 sorts with the C runtime's `qsort` and a comparator
+  (0x3979d0) that returns 0 or 1, never -1. MSVC's `qsort` sorts lists of up to 8 items
+  by insertion and gets them right; longer lists go through its quicksort, whose loops
+  for equal keys then leave items below the pivot unsorted. A node passes over its
+  nearest cluster only when it sees more than 8 candidate clusters, which happens on big
+  maps: that is the "128 clusters" threshold seen before. `build_tf1_ain._qsort` copies
+  the MSVC routine, so the builder skips the same clusters.
 - Cluster joins: after that, each member in list order gets a human-only link
   (1 0 0 0 0) to every member it can't reach over links inside the cluster, if a
   human can walk there. These were most of the retail links the builder missed: 449
   on the 17 maps, none of them in clusters that hold together without one.
-- Cluster links: one for each two clusters joined by a node link a human can take, in
-  the order of a walk over every cluster's members and their links. Given retail's
-  clusters, all 12,971 pairs, their order and both move bytes are exact. `redundant`
-  is 1 when a nearer cluster linked to both lies within 22.5 degrees of the link, seen
-  from any corner of the triangle but its lowest index (8 of 12,971 differ).
-- Enclosure (node bytes 16 and 20, cluster tail byte): how closed in the node is, 0-10.
-  Fitted to retail, not decoded (13 December 2026). Rays in the 8 compass directions
-  (world axes) from 64 above the node origin for the human and 120 for the titan, capped
-  at 800 units, and a ray up, capped at 250: near walls and a low ceiling raise the value.
-  A human's height of 61 to 72 is certain from ceilings that cut the rays. Nodes without
-  links hold 0, slots 1-3 always 10. On six retail maps the human byte is exact on 63% of
-  nodes and within 1 on 95%, the titan byte on 47% and 84%; the constant 10 that TFO
-  writes is right on about 5%. The graph's readers are not known, so this is for likeness
-  to retail. `build_tf1_ain.enclosure`.
+- Cluster links (0x38eb40), cluster by cluster, each member's links in order, for links
+  leaving to another cluster T. An existing link of this cluster to T is reused: two-way
+  with T at the other end, or one-way from this cluster to T. Failing that, a one-way link
+  of T's back to this cluster is taken into this cluster's list. If one is found, the
+  human move value is ORed into `there` if this cluster is its `a`, else into `back`.
+  Otherwise a new link (this cluster, T, move, and move back if the node link is two-way,
+  else 0) goes into this cluster's list, and into T's if two-way. After each cluster, for
+  two of its links x and y not yet redundant: if y's far cluster has a two-way link to
+  x's far cluster and the two directions are within 22.5 degrees (dot >= 0.92388), the
+  longer of x and y is redundant. Each cluster's link list in the file is its own list.
+  Distance: between the float32 centres.
+- Safety (node bytes 16 and 20; Respawn's "node safety values", 0x390ae0). Per hull
+  (human 16 wide and 72 tall, titan 60 and 235), 16 rays of 1300 units with mask
+  0x4404031 in the directions (1,0), (1,1), (0,1), (-1,1), (-1,0), (-1,-1), (0,-1),
+  (1,-1), each starting at the node plus the direction times the half width (a corner for
+  the diagonals), the first 8 at the hull's full height, the second 8 at half height.
+  Each adds 0.775 x (1 - fraction)^3. One ray up 260 units from full height adds
+  1.5 x (1 - fraction)^2. An indoor node (flag 0x80000) multiplies the sum by 1.2. Byte =
+  min(10, floor(sum + 0.5)). A ray starting in solid uses the engine trace's fraction.
+  Slots 1-3 hold 10. The loop has no test, so nodes without links get a value too. Retail
+  has 32 unlinked nodes, all on mp_nest and mp_nest2. 27 of them hold 0, and those also
+  have no cluster and sit 1527 units down, where there is probably nothing for a ray to hit.
+  mp_nest's BSP is not in TFO, so that is untested. mp_nest2's two hold 8 and 3 (node 10)
+  and 1 and 1 (node 266); the rule gives 10 and 3, and 2 and 3. Until 18 December 2026 the
+  builder wrote 0 for every unlinked node. `build_tf1_ain.enclosure`, `safety_byte`.
+- Cluster tail byte (0x386b10): the median of the human safety bytes of the members
+  whose human zone is not 2; for an even count, floor((a + b) x 0.5 + 0.5) of the two
+  middle ones.
 - Flight-path bits as below; per-node ints 0. Retail graphs hold no cover bits: the
   `info_node_cover_*` and `info_node_safe_hint` nodes of the retail maps differ from
   plain nodes in no graph byte (checked on mp_boneyard and mp_haven), and no retail
   map has air or climb nodes (all 17 graphs: type 2 only; no `info_node_air` or
   `info_node_climb` entity in any retail BSP).
-
-  as below; per-node ints 0. Retail graphs hold no cover bits: the
-  `info_node_cover_*` and `info_node_safe_hint` nodes of the retail maps differ from
-  plain nodes in no graph byte (checked on mp_boneyard and mp_haven), and no retail
-  map has air or climb nodes (all 17 graphs: type 2 only; no `info_node_air` or
-  `info_node_climb` entity in any retail BSP). Retail's unknown bytes are one per
-  hull: slots 1-3 always hold 10, slots 0 (human) and 4 (titan) hold 0-10 and
-  stay within about 1 of each other; nodes without links hold 0. They measure how
-  enclosed the node is. Best fit, 13 December 2026: hull traces in the 8 compass
-  directions, capped at about 700 units, 11.45 x (1 - mean / 700), plus up to 3.3 for a
-  ceiling lower than about 130 above, clamped at 10 and rounded: right on at most 340 of
-  the 409 mp_npe nodes below 10, nearly all others off by 1. Not exact, so the builder
-  writes 10, as TFO's builder does.
 
 ### Move test
 
@@ -636,29 +643,49 @@ type's offsets and move value from the retail graphs in the user's own TFO
 builder writes TFO's graph: entity nodes only.
 
 Built from each BSP with the profile and compared with retail
-(`compare_retail_full.py`, 13 December 2026, after the engine's trace order; nothing was
-fitted to mp_nest2 or mp_outpost_207):
+(`compare_retail_full.py`, `run_decoded.sh`, 18 December 2026, with the clusters, cluster links
+and safety values read from TF2's `server.dll`; nothing was fitted to mp_nest2 or
+mp_outpost_207). Times are with two builds running at once.
 
-| | mp_airbase | mp_boneyard | mp_mia | mp_npe | mp_nest2 | mp_outpost_207 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Nodes | 1746 | 1979 | 641 | 446 | 824 | 2316 |
-| Node flags, ids, hints, CRC | equal | equal | equal | equal | equal | equal |
-| Positions differing | 0 | 0 | 0 | 0 | 0 | 1 |
-| Floor offsets differing (5 per node) | 0 | 4 | 0 | 1 | 1 | 5 |
-| Links shared / retail | 4657 / 4659 | 5601 / 5609 | 2118 / 2118 | 1122 / 1122 | 2491 / 2491 | 6413 / 6447 |
-| Ours only | 3 | 6 | 0 | 0 | 0 | 23 |
-| Traverse links matched | 62 of 62 | 61 of 61 | none | none | 3 of 3 | 50 of 50 |
-| Hull flags differing on shared links | 0 | 3 | 0 | 1 | 0 | 1 |
-| Zones differing, all hulls | 1 | 8 | 0 | 2 | 3 | 103 |
-| Zone tables equal | all | all | all | all | all | all but hull 2 |
-| Clusters equal, member order included | 272 of 322 | 254 of 354 | 115 of 115 | 112 of 117 | 126 of 126 | 206 of 387 |
-| Human enclosure byte exact / within 1 | 1013 / 1634 | 1283 / 1889 | 504 / 640 | 325 / 434 | 588 / 818 | 1299 / 2145 |
-| Titan enclosure byte exact / within 1 | 733 / 1461 | 925 / 1634 | 474 / 623 | 167 / 332 | 469 / 781 | 944 / 1823 |
-| Time, 16 processes | 13 min | 26 min | 3 min | 4 min | 3 min | 55 min |
+| | mp_airbase | mp_boneyard | mp_mia | mp_npe | mp_nest2 | mp_outpost_207 | mp_box |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Nodes | 1746 | 1979 | 641 | 446 | 824 | 2316 | 81 |
+| Node flags, ids, hints, CRC | equal | equal | equal | equal | equal | equal | equal |
+| Positions differing | 0 | 0 | 0 | 0 | 0 | 1 | 0 |
+| Floor offsets differing (5 per node) | 0 | 4 | 0 | 1 | 1 | 5 | 0 |
+| Links shared / retail | 4659 / 4659 | 5608 / 5609 | 2118 / 2118 | 1122 / 1122 | 2491 / 2491 | 6442 / 6447 | 176 / 176 |
+| Ours only | 0 | 1 | 0 | 0 | 0 | 7 | 0 |
+| Traverse links matched | 62 of 62 | 61 of 61 | none | none | 3 of 3 | 50 of 50 | none |
+| Hull flags differing on shared links | 0 | 3 | 0 | 1 | 0 | 1 | 0 |
+| Zones differing, all hulls | 1 | 8 | 0 | 2 | 3 | 103 | 0 |
+| Zone tables equal | all | all | all | all | all | all but hull 2 | all |
+| Clusters ours / retail | 322 / 322 | 354 / 354 | 115 / 115 | 117 / 117 | 126 / 126 | 388 / 387 | 26 / 26 |
+| Clusters with retail's members | 322 | 354 | 115 | 117 | 126 | 365 | 26 |
+| Clusters equal to the byte (index, order, centre, links, tail) | 229 | 265 | 111 | 116 | 115 | 35 | 26 |
+| Cluster joins ours / retail / shared | 16 / 16 / 16 | 21 / 21 / 20 | none | 3 / 3 / 3 | 1 / 1 / 1 | 55 / 53 / 48 | 1 / 1 / 1 |
+| Cluster links equal but for distance / with distance / retail | 612 / 324 / 612 | 691 / 459 / 691 | 268 / 268 / 268 | 211 / 210 / 211 | 204 / 186 / 204 | 115 / 77 / 714 | 46 / 46 / 46 |
+| Human safety byte exact / within 1 | 1708 / 1741 | 1931 / 1974 | 641 / 641 | 446 / 446 | 817 / 823 | 2303 / 2311 | 81 / 81 |
+| Titan safety byte exact / within 1 | 1622 / 1691 | 1671 / 1868 | 641 / 641 | 429 / 436 | 822 / 823 | 2029 / 2194 | 80 / 81 |
+| Cluster tail exact / within 1 (of clusters with retail's members) | 317 / 321 | 347 / 354 | 115 / 115 | 117 / 117 | 124 / 125 | 360 / 364 | 26 / 26 |
+| Time, 16 processes | 19 min | 41 min | 8 min | 9 min | 6 min | 55 min | 4 s |
 
-Every link that differs is a cluster join, so it follows from the clusters, and those
-differ where Respawn's tool skips one (Skipped clusters, above). mp_box's 26 clusters are
-exact too, from retail's own links.
+Before (13 December, fitted safety, clusters without the qsort quirk): clusters equal 272 of
+322 on mp_airbase, 254 of 354 on mp_boneyard, 206 of 387 on mp_outpost_207; human byte exact
+on 58-79% of nodes, titan on 37-74%.
+
+Every link that differs is a cluster join, so it follows from the clusters. Clusters with
+retail's members but not equal to the byte differ in their centres' last bits
+(and so in the cluster link distances, and the indices of everything after). Those come from
+node positions that differ in the last bit or two: dropped nodes' heights by a few ulp, and
+traverse nodes by about a millimetre (mp_nest2 13 nodes, mp_airbase 125). Emulating the drop
+in float32 did not help. On mp_outpost_207 our builder makes one cluster more than retail,
+which shifts every index after it. The first visible difference is node 99: retail moves it
+into cluster 211 in pass 2, ours does not, because our 211 also holds node 1260, which retail
+puts elsewhere. Where that starts was not found.
+
+mp_relic (1635 nodes) can only be compared with TFO's rebuild, which has the entity nodes
+alone, TFORevive's clusters and universal zones. Positions match and 1 floor offset differs;
+the link comparison is below.
 
 Against TFO's own rebuild of three maps (entity nodes only, `retail/side5/`):
 
@@ -676,7 +703,11 @@ after the graph was made, so this map can only be compared with the rebuild.
 
 What is left: 11 floor offsets on the six maps, 4 of them on one misplaced traverse node
 (mp_outpost_207 2300), the others hulls that only just touch or only just start in
-something (such as mp_boneyard 1804, 1860, 1901, 1932); and 3 of 967 logged traces.
+something (such as mp_boneyard 1804, 1860, 1901, 1932); 3 of 967 logged traces; the
+centres' last bits and mp_outpost_207's extra cluster (above); and titan safety rays that
+start inside walls, 60 units out from the node: the engine trace gives retail's byte on
+84-100% of nodes. A fitted rule for those rays (a line runs on from the furthest exit) did
+about 1% better on the titan but broke mp_box's human bytes, and was dropped.
 
 In game (TFO Core 135, Sentry patch, 10 December 2026), on retail mp_airbase with
 our graph of its entity nodes (the game reported 1622 nodes; built before the

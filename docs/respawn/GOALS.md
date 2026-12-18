@@ -412,8 +412,8 @@ edges.
   cover bits, so none are needed. Traverse nodes now follow tilted entities and
   mp_boneyard node 1568 lands as retail's. Traverse nodes drop with the placement
   slice: all 246 on mp_airbase and mp_boneyard at retail's height (12 December).
-  Node bytes 16/20 are a per-hull enclosure measure (61 of 81 on mp_box with a
-  fitted rule; the builder keeps TFO's 10). Traverse node pairs need a profile
+  Node bytes 16/20 are Respawn's per-hull safety value, decoded from TF2's
+  `server.dll` (18 December 2026). Traverse node pairs need a profile
   measured from the user's retail graphs.
   - **The walk as the engine does it, 12 December 2026:** decoded with a debugger
     on TFO's builder: whole-link steps, one climb, the gap probe, the ground check,
@@ -477,11 +477,23 @@ edges.
     wandered after it, as on retail's graph (2bb19cb8... came back and held the start).
     Evidence: `.local/respawn/tf1-ain-gen/retail/order/`, `side5/`,
     `ingame/run-mp_airbase-*-enclosed*`.
-  - **Still open:** clusters on maps with more than 128 of them (272 of 322 equal on
-    mp_airbase, 254 of 354 on mp_boneyard, 206 of 387 on mp_outpost_207): Respawn's tool
-    skips the nearest cluster for about 2% of nodes and nothing found so far predicts which.
-    The enclosure bytes are close, not exact. A few hulls that only just touch something.
-    Retail mp_relic's graph was made for older terrain than its BSP has, so it can't be matched.
+  - **Respawn's builder, read from TF2, 18 December 2026 (offline):** Titanfall 2's
+    `server.dll` still holds the whole AI network build that TF1 and TFO ship without. From
+    it: the two cluster passes with float32 centres; the skipped clusters, which come from
+    MSVC `qsort` with a comparator that never returns -1 (lists of more than 8 candidate
+    clusters stay partly unsorted); the cluster links and redundant rule; the node safety
+    values (16 rays of 1300 and one up, per hull, x1.2 indoors); and the cluster's last byte,
+    the median of its members' human safety. From the BSP alone, against retail, every
+    cluster has retail's members on mp_airbase (322), mp_boneyard (354), mp_mia, mp_npe,
+    mp_nest2 and mp_box; mp_airbase has all 4659 links, mp_boneyard 5608 of 5609. Human
+    safety byte exact on 98-100% of nodes, titan on 84-100%. Not checked in game yet.
+    Evidence: `.local/respawn/tf1-ain-gen/retail/decoded/`, `traverse/*-result.json`.
+  - **Still open:** cluster centres differ in their last bits where node positions do by a
+    few ulp, which shifts the cluster indices after them (229 of 322 clusters equal to the
+    byte on mp_airbase). mp_outpost_207 has one cluster more than retail (365 of 387 with
+    retail's members); the cause was not found. Titan safety rays that start inside walls
+    (84% exact on mp_boneyard). A few hulls that only just touch something. Retail
+    mp_relic's graph was made for older terrain than its BSP has, so it can't be matched.
   - **Large map, 9 December 2026:** a real level, the local Quake E1M1 port, with
     a node every 64 units on every floor (1720 nodes). 5137 of the 5221 links TFO's
     builder wrote match (98.4%), 1 is ours only, 43 differ in hull flags, 6 of

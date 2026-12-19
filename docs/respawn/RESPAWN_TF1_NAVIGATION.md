@@ -259,7 +259,9 @@ function addresses are RVAs in TFO's `server_local.dll`.
   airbase 625; outpost 1577, 1640), a static pipe face the engine meets 30 units sooner
   (airbase 1070), outpost 1836 and 2300 (a prop face), boneyard titan 1961 (ray 2462: the
   engine skips brush 10692, entered at 0.00217 just past the exit 0.00212 from brush
-  10394, which shares a face; not explained), airbase titan 331, npe titan 360 (mp_npe's
+  10394, which shares a face; not explained. It is not the epsilon: 0x245520 pulls only
+  the entry back by `DIST_EPSILON` (0.03125 at 0x6a3e8c, added to the entering plane's
+  distance) and keeps the exit raw, as the builder does), airbase titan 331, npe titan 360 (mp_npe's
   level script stops under the TFO harness, `Can't run Globalize from an IncludeScript`,
   so it can't be checked in game) and box titan 66 (a rounding edge).
   The loop has no test, so nodes without links get a value too. Retail has 32 unlinked

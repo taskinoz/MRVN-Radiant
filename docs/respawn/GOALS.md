@@ -819,6 +819,12 @@ also work.
     floor; the brush-only mask goes through the water to the pit floor (-127.97). Left: a
     player entering the water (`player_enter_water`) and whether any retail map has fluid
     data for buoyancy (both retail water maps leave PHYSICS_LEVEL empty).
+  - Code, 19 December 2026: TF2's `server.dll` has the `player_enter_water` /
+    `player_leave_water` (and titan) sound events, the `m_bPlayerUnderwater` network field,
+    `sv_wateraccelerate` and `superjump_disabled_from_water`, but no script function that
+    reads a water level; the Northstar mods have none either. A player check therefore has
+    to measure movement (sink speed or acceleration in the pool against the dry floor) or
+    listen for the enter-water sound on the client.
 
 ### Lighting, shadows and reflections
 

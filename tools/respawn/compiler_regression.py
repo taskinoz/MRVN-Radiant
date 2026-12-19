@@ -879,8 +879,10 @@ def tf1_shadow_fixture(folder, command, reports, game):
     world_meshes = prop_records[14][0][7]
     prop_base = (prop_records[123][0][2] + 63) & ~63
     if (validate(prop_bsp)['issues'] or prop_base == world_meshes or
-            prop_records[100] != [(prop_base,)] or (world_meshes,) not in prop_records[120]):
-        raise RuntimeError('v29 shadow prop ID must be aligned independently of its visibility ID')
+            prop_records[100] != [(prop_base,)] or (prop_base,) not in prop_records[120]):
+        # Retail TF1 numbers static props from firstSkyMeshIndex rounded up to 64
+        # in both cell and CSM references (TF1 static props draw, 7 December 2026).
+        raise RuntimeError('v29 static prop must use the 64-aligned ID in cell and shadow references')
     reports.append({'game': game, 'fixture': 'tf1-shadow-prop-id', 'issues': []})
 
 

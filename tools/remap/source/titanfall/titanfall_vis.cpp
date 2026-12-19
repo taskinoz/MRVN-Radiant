@@ -334,6 +334,12 @@ void Titanfall::EmitVisTree() {
     Titanfall::CellAABBNode_t &bn = Titanfall::Bsp::cellAABBNodes.emplace_back();
     bn.maxs = root.minmax.maxs;
     bn.mins = root.minmax.mins;
+    // A world with nothing drawn (only sky faces) leaves the accumulation
+    // sentinels. Retail has those only on global roots (cell flag 0x2), so
+    // an ordinary cell gets an empty box at the origin instead.
+    if (root.minmax.mins.x() > root.minmax.maxs.x()) {
+        bn.mins = bn.maxs = Vector3(0, 0, 0);
+    }
     bn.firstChild = Titanfall::Bsp::cellAABBNodes.size();
     bn.childCount = root.children.size();
     bn.totalRefCount = GetTotalVisRefCount(root);

@@ -899,7 +899,7 @@ also work.
   - Closed 5 December 2026 in Northstar: retail Stacks with every RTL C byte set to 0, or
     to 4, looks the same as the unedited map (frame luminance 0.997-1.017x, error within
     the noise between sessions). Writing 0 is fine.
-- [ ] **TF2-34 Mesh cubemap rule** `[research]`: the rule remap uses (the
+- [x] **TF2-34 Mesh cubemap rule** `[research]`: the rule remap uses (the
   highest-priority `envmap_volume`, else the nearest cubemap) matches 60.8% of 237,248
   retail meshes: 74.9% inside volumes, 52.2% outside. On seven maps it matched 80%.
   Next test: the nearest cubemap visible from the mesh.
@@ -924,7 +924,17 @@ also work.
       `cubemapID` 4 use cubemap 2, so its entity file and its compiled meshes disagree.
       That looks like entities edited after the BSP was compiled (as with Boneyard's AI
       graph), not a different rule.
-    - Left: the glossy-floor check in game.
+  - Closed 19 December 2026 with the glossy-floor check: keep remap's rule. Northstar,
+    retail Forwardbase Kodai (metal floors indoors), the map where the rule fits worst: it
+    changes 4,589 of 5,800 mesh cubemaps. Seven views from the spawns nearest the changed
+    meshes, locked exposure (`.local/respawn/parity/mp_forwardbase_kodai/`, `compare.json`,
+    `cube_rule-worst.png`).
+    - Unedited copy against retail: mean sRGB error 0.0007-0.0062, luminance 1.000-1.001.
+      Repeat captures differ by up to 0.0105.
+    - remap's rule: error 0.0073-0.0147, luminance 0.988-1.031. The difference image shows
+      it only in floor reflections; side by side the frames look the same.
+    - No rule tried fits retail better, and where the fit is worst the result still looks
+      like retail. The exact rule of Respawn's unshipped compiler stays unknown.
 - [ ] **TF2-35 Menu stage and fog physics** `[gap]`: in retail, the menu stage's
   shadow environment owns one shadow mesh and one CSM node, and `fog_volume` brush models
   have PHYSICS_COLLIDE data (100 models on 13 maps). remap writes neither.
@@ -932,6 +942,13 @@ also work.
     so the menu stage owns its own casters, as in retail.
   - 5 December 2026, Northstar: retail Wargames with its physics data emptied shows the
     same fog from six spawns and above (within noise). The menu shadow mesh is untested.
+  - Code, 19 December 2026: TF2's `server.dll` has `CFogVolume` and a `fog_volume_debug`
+    command ("Fog Volume %s found at position", "No Fog Volume found at given position"):
+    the volume is looked up by position, as in Source's `CFogVolume`, which uses its
+    collision bounds and not VPhysics. VBSP writes physics for every brush model, so
+    retail's data is probably a by-product. In game the command printed nothing in
+    Northstar's log, with or without `developer 1`
+    (`.local/respawn/parity/mp_wargames/fog_check.py`), so this is not yet confirmed.
 - [x] **TF2-14 Switchable lights** `[research]`: entity I/O toggles or style
   strings, if any engine path exists. Feeds ALL-09.
   - Closed 19 December 2026. Map lights do not switch: the server keeps Source's `light` and

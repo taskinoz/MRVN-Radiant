@@ -78,6 +78,10 @@ PROP_CONTENTS = 0x1
 # walk, placement, visibility or flight trace.
 NPC_TURRETS = ('npc_turret_mega', 'npc_turret_mega_bb')
 ENTITY_CONTENTS = int(os.environ.get('TF1_ENTITY_CONTENTS', '0x4000000'), 0)
+# sv_pushaway_clientside_size in TFO's server_local.dll (Source's default is 15): a
+# physics prop whose collision box holds less than this cubed is client-side only.
+PUSHAWAY_CLIENTSIDE_SIZE = float(os.environ.get('TF1_PUSHAWAY_CLIENTSIDE_SIZE', '30'))
+SF_PHYSPROP_FORCE_SERVER_SIDE = 0x2000
 SKY_FLAGS = 0x2 | 0x4          # TEXTURE_DATA flags SURF_SKY2D, SURF_SKY
 NODRAW_FLAG = 0x80             # TEXTURE_DATA flag SURF_NODRAW: a line trace passes into a brush there
 DIST_EPSILON = 0.03125
@@ -1908,22 +1912,58 @@ def read_graph(data):
 
 def is_standing_entity(ent):
     """True for an entity whose model collision stood when Respawn built the graphs: the
-    mega turrets, prop_physics where it spawns (before it settles), and prop_dynamic with
-    VPHYSICS collision (solid 6) on the server, in its spawn pose (retail mp_airbase's
-    intro doors closed). Not client-side dynamic props (clientside 1) or other solid
-    types (mp_airbase's whistle tower, solid 8, whose .phy is one 2414-unit hull), and
-    not debris physics props (spawnflag 4; Source's COLLISION_GROUP_DEBRIS meets only the
-    world): retail mp_airbase's crate on a generator (spawnflags 5) lets the rays of node
-    1136 through, in game and in retail's byte."""
+    mega turrets, the control panels, prop_physics where it spawns (before it settles;
+    server_removes then drops the client-side ones), and prop_dynamic with VPHYSICS
+    collision (solid 6) on the server, in its spawn pose (retail mp_airbase's intro doors
+    closed). Not client-side dynamic props (clientside 1) or other solid types
+    (mp_airbase's whistle tower, solid 8, whose .phy is one 2414-unit hull).
+    Debris physics props (spawnflag 4) count: in game a line under the safety mask stops
+    on mp_nest2's debris cones (retail/snapshot/, 19 December 2026). Retail mp_airbase's
+    crate on a generator (node 1136, spawnflags 5), which an earlier rule left out as
+    debris, is a box_metal, and the server removes it as client-side."""
     cls = ent.get('classname')
-    if cls == 'prop_physics':
-        try:
-            return not int(ent.get('spawnflags', '0')) & 4
-        except ValueError:
-            return True
-    if cls in NPC_TURRETS:
+    if cls == 'prop_physics' or cls in NPC_TURRETS or cls == 'prop_control_panel':
         return True
     return cls == 'prop_dynamic' and ent.get('solid', '6') == '6' and ent.get('clientside', '0') != '1'
+
+
+def mdl_hull(data):
+    """A studio model's collision box (studiohdr_t hull_min, hull_max), or None."""
+    if not data or len(data) < 128 or data[:4] != b'IDST':
+        return None
+    values = struct.unpack_from('<6f', data, 104)
+    return values[:3], values[3:]
+
+
+def server_removes(ent, hull):
+    """True for a prop_physics the server deletes as it spawns: client-side only.
+
+    TFO server_local.dll 0x488fa5-0x4890ea (sha256 8dabdd4f46218bdd...), Source's
+    CPhysicsPropMultiplayer::Spawn and GetAutoMultiplayerPhysicsMode: physicsmode 0
+    (autodetect) becomes 3 (client side) when the collision box (the model's hull, which
+    GetBoundingMins/Maxs give in game) holds less than sv_pushaway_clientside_size cubed,
+    2 (non-solid) when the mass is under 8, else 1 (solid); mode 3 is removed unless
+    spawnflag 0x2000 forces it onto the server. In game (TFO, 19 December 2026,
+    retail/snapshot/) this splits every retail prop_physics of mp_nest2, mp_airbase,
+    mp_outpost_207 and mp_boneyard, 510 in all: 283 removed (low cones, small and metal
+    boxes, gas tanks, paint cans, rubble) and 227 kept (barrels, large boxes, pelican
+    cases). The ConVar's value, 30, is fitted to that split (cubes 29.8 to 30.7)."""
+    if ent.get('classname') != 'prop_physics':
+        return False
+    try:
+        mode = int(ent.get('physicsmode') or 0)
+        flags = int(ent.get('spawnflags') or 0)
+        scale = float(ent.get('scale') or 1.0)
+    except ValueError:
+        return False
+    if flags & SF_PHYSPROP_FORCE_SERVER_SIDE:
+        return False
+    if mode == 0:
+        if hull is None:
+            return False
+        size = [(hull[1][k] - hull[0][k]) * scale for k in range(3)]
+        return size[0] * size[1] * size[2] < PUSHAWAY_CLIENTSIDE_SIZE ** 3
+    return mode == 3
 
 
 def entity_props(bsp, inventory, roots):
@@ -1956,11 +1996,15 @@ def entity_props(bsp, inventory, roots):
             if (Path(root) / name).is_file():
                 return (Path(root) / name).read_bytes()
         return None
-    props, collision = [], {}
+    props, collision, hulls = [], {}, {}
     for ent in entities(bsp, inventory):
         if not is_standing_entity(ent) or not ent.get('model', '').lower().endswith('.mdl'):
             continue
         model = ent['model'].lower().replace('\\', '/')
+        if model not in hulls:
+            hulls[model] = mdl_hull(read(model))
+        if server_removes(ent, hulls[model]):
+            continue
         if model not in collision:
             # A model found without a .phy has no collision (retail fans, lamps, screens):
             # []. None: the model itself was not found.

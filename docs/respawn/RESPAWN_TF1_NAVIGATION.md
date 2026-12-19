@@ -264,6 +264,46 @@ function addresses are RVAs in TFO's `server_local.dll`.
   distance) and keeps the exit raw, as the builder does), airbase titan 331, npe titan 360 (mp_npe's
   level script stops under the TFO harness, `Can't run Globalize from an IncludeScript`,
   so it can't be checked in game) and box titan 66 (a rounding edge).
+  **The map as it stands in game, against the BSP** (19 December 2026,
+  `retail/snapshot/<map>/run*/`). The TFO harness's `entity_snapshot` check walks every
+  server entity (`Entities.First`/`Next`), each with a model: class, model, origin,
+  angles, bounds, parent, and whether a line down through its centre under a given mask
+  stops on it. Run on mp_nest2, mp_airbase, mp_outpost_207 and mp_boneyard, under the
+  safety mask and under it with `CONTENTS_MONSTER`, and compared with the BSP's entities
+  (scratchpad `snapcmp.py`). What differs:
+  - **Small physics props are not on the server.** 283 of the four maps' 510
+    `prop_physics` never exist there: every low traffic cone, small and metal boxes, gas
+    tanks, paint cans, rubble. This is Source's multiplayer rule, read in
+    `server_local.dll` 0x488fa5-0x4890ea (`CPhysicsPropMultiplayer::Spawn`,
+    `GetAutoMultiplayerPhysicsMode`). `physicsmode 0` (autodetect) becomes client-side
+    when the model's hull box (studiohdr `hull_min`/`hull_max`, which is what
+    `GetBoundingMins`/`Maxs` give in game) times `scale` holds less than
+    `sv_pushaway_clientside_size` cubed. It becomes non-solid when the mass is under 8, and
+    solid otherwise. A client-side prop is deleted unless spawnflag 0x2000 forces it onto the
+    server. The ConVar is 30 in TFO (read in game; Source's default is 15). The rule splits
+    all 510 props as the game does (`server_removes`). Removing them fixed outpost human
+    1836.
+  - **Debris props block.** A line under the safety mask stops on mp_nest2's debris cones
+    (spawnflags 4). The earlier debris rule came from airbase node 1136, whose crate is a
+    `box_metal` that the server removes anyway. Counting debris changed no byte.
+  - **Control panels block.** `prop_control_panel` (`terminal_usable_imc_01.mdl`, one on
+    airbase and outpost, two on boneyard) stops the line. It is now a standing entity; no
+    byte changed.
+  - **Moved, opened or knocked over:** airbase's intro doors and their `func_brush`
+    frames are 62 units open, and a traffic barrel near node 331 lies on its side (by
+    the time of the snapshot). `prop_dynamic` and panel origins read back as whole numbers
+    cut toward zero, and their angles in steps of 360/8192. Using those in the builder made
+    boneyard titan 990 wrong, so the collision keeps the exact values.
+  - **Spawned by scripts:** dropships in the sky, marvins that wander, and the
+    hardpoint terminals (zero bounds, no collision). Outpost's railgun `script_mover`s don't
+    stop the line either. Mode-only entities (nest2's big-brother panels, exfiltration
+    panels) are absent in the harness's mode.
+  - **Animated collision:** the airbase and outpost fans (`imc_fan_large_01_animated`,
+    `solid 6`) let the centre line through to the world. The line runs through the hub,
+    so the test doesn't settle whether the blades block; the bytes near them (airbase
+    625, 1070) are where the engine and ours already agree.
+  None of this explains the bytes left: in game the engine still gives our value on
+  the seven that are one short of retail.
   The loop has no test, so nodes without links get a value too. Retail has 32 unlinked
   nodes, all on mp_nest and mp_nest2. 27 of them hold 0, and those also have no cluster
   and sit 1527 units down, where there is probably nothing for a ray to hit. mp_nest's
@@ -755,7 +795,7 @@ brackets.
 | Clusters equal to the byte (index, order, centre, links, tail) | 232 | 270 | 111 | 116 | 117 | 35 | 26 |
 | Cluster joins ours / retail / shared | 16 / 16 / 16 | 21 / 21 / 20 | none | 3 / 3 / 3 | 1 / 1 / 1 | 55 / 53 / 48 | 1 / 1 / 1 |
 | Cluster links equal but for distance / with distance / retail | 612 / 324 / 612 | 691 / 459 / 691 | 268 / 268 / 268 | 211 / 210 / 211 | 204 / 186 / 204 | 115 / 77 / 714 | 46 / 46 / 46 |
-| Human safety byte exact / within 1 | 1744 / 1746 | 1979 / 1979 | 641 / 641 | 446 / 446 | 820 / 824 | 2312 / 2316 | 81 / 81 |
+| Human safety byte exact / within 1 | 1744 / 1746 | 1979 / 1979 | 641 / 641 | 446 / 446 | 820 / 824 | 2313 / 2316 | 81 / 81 |
 | Titan safety byte exact / within 1 | 1745 / 1746 | 1978 / 1979 | 641 / 641 | 445 / 445 | 824 / 824 | 2316 / 2316 | 80 / 81 |
 | Cluster tail exact / within 1 (of clusters with retail's members) | 322 / 322 | 354 / 354 | 115 / 115 | 117 / 117 | 126 / 126 | 364 / 365 | 26 / 26 |
 | Time, 16 processes | 78 s (19 min) | 122 s (41 min) | 48 s (8 min) | 44 s (9 min) | 49 s (6 min) | 128 s (55 min) | 1 s (4 s) |

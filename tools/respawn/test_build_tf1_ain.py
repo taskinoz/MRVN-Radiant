@@ -71,12 +71,32 @@ class SweepTests(unittest.TestCase):
         self.assertTrue(stand({'classname': 'npc_turret_mega'}))
         self.assertTrue(stand({'classname': 'prop_physics'}))
         self.assertTrue(stand({'classname': 'prop_physics', 'spawnflags': '1'}))
-        self.assertFalse(stand({'classname': 'prop_physics', 'spawnflags': '5'}))     # debris
+        self.assertTrue(stand({'classname': 'prop_physics', 'spawnflags': '5'}))      # debris blocks in game
+        self.assertTrue(stand({'classname': 'prop_control_panel', 'solid': '6'}))
         self.assertTrue(stand({'classname': 'prop_dynamic', 'solid': '6', 'clientside': '0'}))
         self.assertFalse(stand({'classname': 'prop_dynamic', 'solid': '6', 'clientside': '1'}))
         self.assertFalse(stand({'classname': 'prop_dynamic', 'solid': '8', 'clientside': '0'}))
         self.assertFalse(stand({'classname': 'prop_dynamic', 'solid': '0'}))
         self.assertFalse(stand({'classname': 'info_node'}))
+
+    def test_server_removes_small_physics_props(self):
+        import struct
+        b = build_tf1_ain
+        header = bytearray(b'IDST' + bytes(200))
+        struct.pack_into('<6f', header, 104, -14.5, -14.9, -0.2, 14.6, 15.0, 30.3)  # a low cone
+        cone = b.mdl_hull(bytes(header))
+        self.assertEqual(cone[0][0], -14.5)
+        self.assertIsNone(b.mdl_hull(b'IDSQ'))
+        barrel = ((-15.8, -15.5, -0.3), (15.8, 16.0, 47.9))
+        physics = {'classname': 'prop_physics'}
+        self.assertTrue(b.server_removes(physics, cone))                       # 29.8 cubed < 30 cubed
+        self.assertFalse(b.server_removes(physics, barrel))
+        self.assertTrue(b.server_removes(dict(physics, scale='0.6'), barrel))
+        self.assertFalse(b.server_removes(dict(physics, spawnflags='8193'), cone))  # forced server side
+        self.assertFalse(b.server_removes(dict(physics, physicsmode='1'), cone))
+        self.assertTrue(b.server_removes(dict(physics, physicsmode='3'), barrel))
+        self.assertFalse(b.server_removes(physics, None))                      # model not found
+        self.assertFalse(b.server_removes({'classname': 'prop_dynamic'}, cone))
 
     def test_entity_props_find_models(self):
         import tempfile

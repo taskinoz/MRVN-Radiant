@@ -539,12 +539,21 @@ edges.
     equal 232. Links, offsets, zones unchanged. Per ray within 2e-5 of TFO's `TraceLine`:
     boneyard 3,156 of 3,162, outpost 1,428 of 1,428. Evidence:
     `.local/respawn/tf1-ain-gen/retail/rays-*-line/`, `retail/decoded/`, `decoded-preline/`.
+  - **The map in game against the BSP, 19 December 2026:** the TFO harness's new
+    `entity_snapshot` lists every server entity with its place, bounds and whether it
+    blocks. 283 of 510 retail `prop_physics` on four maps are never on the server: Source's
+    multiplayer autodetect makes a prop whose hull holds less than
+    `sv_pushaway_clientside_size` (30 in TFO) cubed client-side and deletes it
+    (`server_local.dll` 0x488fa5). The builder drops them, counts debris props and control
+    panels (both block in game), and fixed outpost 1836. Scripted dropships, marvins,
+    hardpoints and the railgun don't change the safety rays. Evidence:
+    `.local/respawn/tf1-ain-gen/retail/snapshot/`, `retail/var-*/`.
   - **Still open:** cluster centres differ in their last bits where node positions do by a
     few ulp, which shifts the cluster indices after them (232 of 322 clusters equal to the
     byte on mp_airbase). mp_outpost_207 has one cluster more than retail (365 of 387 with
-    retail's members); the cause was not found. The last 14 safety bytes on six maps: seven
+    retail's members); the cause was not found. The last 13 safety bytes on six maps: seven
     where the engine and ours agree one short of retail (nest2 474, 619, 621, 786; airbase
-    625; outpost 1577, 1640), prop and pipe faces (airbase 1070, outpost 1836, 2300),
+    625; outpost 1577, 1640), prop and pipe faces (airbase 1070, outpost 2300),
     boneyard titan 1961 (the engine skips a brush that shares a face with the one the ray
     starts in), airbase titan 331, npe titan 360 (mp_npe's script fails under the TFO
     harness, so it can't be checked in game), box titan 66. Retail

@@ -297,6 +297,22 @@ edges.
 - [ ] **TF1-11 Water** `[unproven]`: `LEAF_WATER_DATA` cell assignment against
   real visibility cells (single-cell maps especially), sloped and multiple
   volumes, submerged props and buoyancy breadth.
+  - 19 December 2026, cell assignment against retail
+    (`.local/respawn/lighting-survey/tf1_water_cells.py`, `results/tf1_water_cells.json`):
+    - 11 of the 29 retail TF1 maps have water: 12 records and 140 wet cells.
+    - Every wet cell lies wholly under its record's surface, with its top exactly at the
+      surface z, so retail splits cells at the water surface.
+    - Each record's minimum z is the lowest bottom of its cells. Swampland has two records
+      with the same surface and material and different depths (-64, -192).
+    - remap writes the records the same way (surface = water top, minimum = water bottom).
+      With `_viewportals` its cells split at the surface too: a shallow-water variant of the
+      regression's `water-cells` fixture (`.local/respawn/tf1-water-cells/`, water 0-96 in a
+      taller room) has four wet cells from z 0 to 96. Its cell bounds carry the BSP leaves'
+      1-unit margin, where retail's are exact; cell lookups use the cell BSP, not these
+      bounds.
+    - A single-cell map cannot split there: its one cell is wet as a whole or not at all.
+      No retail map has water in one cell. remap now warns and points to `_viewportals`.
+  - Still open: sloped water, submerged props and buoyancy breadth.
 - [ ] **TF1-12 R1Delta underwater black band** `[research]`: classify it as a
   compiler or runtime defect. Retail controls show a similar horizon artefact.
 
@@ -893,6 +909,22 @@ also work.
       0.013-0.032).
     - Remap's rule changes 401 meshes but stays within noise. Check a map with glossy
       floors before closing.
+  - 19 December 2026, more rules on all 36 retail maps (237,248 meshes;
+    `.local/respawn/lighting-survey/cuberule*.py`, results in `results/cuberule*.json`).
+    None beats remap's 60.8%:
+    - Outside volumes: same visibility cell 51.3%, nearest to the mesh box 52.1%, against
+      52.2% for the nearest centre.
+    - Per face, as VBSP picks per side before meshes merge (first triangle, area-weighted
+      vote, nearest cubemap in front of the face): the same or worse (Stacks 77.3% centre,
+      76.6% vote, 43.2% in front).
+    - Inside volumes, tie-breaks between equal priorities decide only 25 of 89,592 meshes;
+      reading the volume planes in world space instead of origin-relative drops to 51%.
+    - The misses concentrate: Forwardbase Kodai 21% and sp_s2s 19%, against 94% on Angel
+      City and 100% on sp_training. On Forwardbase most meshes inside the volume with
+      `cubemapID` 4 use cubemap 2, so its entity file and its compiled meshes disagree.
+      That looks like entities edited after the BSP was compiled (as with Boneyard's AI
+      graph), not a different rule.
+    - Left: the glossy-floor check in game.
 - [ ] **TF2-35 Menu stage and fog physics** `[gap]`: in retail, the menu stage's
   shadow environment owns one shadow mesh and one CSM node, and `fog_volume` brush models
   have PHYSICS_COLLIDE data (100 models on 13 maps). remap writes neither.

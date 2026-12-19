@@ -67,8 +67,10 @@ HULLS = ((16.0, 72.0, 0.0, 18.0), (20.0, 40.0, 20.0, 18.0), (38.0, 76.0, 38.0, 1
 MOVE_MASK, TITAN_MASK, VISIBILITY_MASK = 0x2000B, 0x20000B, 0x20003
 # Brushes and triangles with any of these contents are loaded: the masks above and
 # those of the flight analyses (moveable 0x4000, player clip 0x10000, titan clip
-# 0x200000). Each trace still filters by its own mask.
-BLOCKING = 0x1 | 0x2 | 0x8 | 0x4000 | 0x10000 | 0x20000 | 0x200000
+# 0x200000), and 0x400000, which only the safety mask has (retail triangle sets of
+# 0x480000 and 0x400000, rubble and such: TFO's TraceLine stops safety rays on them).
+# Each trace still filters by its own mask.
+BLOCKING = 0x1 | 0x2 | 0x8 | 0x4000 | 0x10000 | 0x20000 | 0x200000 | 0x400000
 PROP_CONTENTS = 0x1
 # Entities that stand, as spawned, when the graph is built (entity_props): the mega
 # turrets, physics props and server-side solid dynamic props. Their collision carries a
@@ -340,9 +342,13 @@ class Collision:
                     along = -sum(plane[0][k] * (p1[k] - p0[k]) for k in range(3))
                     if along <= 0.0:
                         continue            # rays pass through a triangle's back
+                    # engine.dll 0x246a00: the crossing itself, no step back (1,522 of
+                    # 1,524 non-door mp_airbase rays within 2e-5 of TraceLine, 1,354 with
+                    # the step). Its 0.0002 tolerance outside [0, 1] (0x246960) did not
+                    # show: a triangle 0.2 units behind a ray's start does not stop it.
                     t = segment_hits_triangle(p0, p1, tri)
                     if t is not None:
-                        yield max(t - DIST_EPSILON / along, 0.0), False, sky, 1.0, index
+                        yield t, False, sky, 1.0, index
                     continue
                 if ENGINE_TRIANGLES:
                     # The trace box as engine.dll holds it: centre, x half width, half height.
@@ -492,7 +498,7 @@ class Collision:
             hits.append((fraction, sky, None, self.world_brushes + index, inside, leave))
         if started:
             result['start_solid'] = True
-            result['fraction'], result['all_solid'], hit = self._in_order(hits, p0, p1, maxs[0])
+            result['fraction'], result['all_solid'], hit = self._in_order(hits, p0, p1, maxs[0], line)
             if hit is not None:
                 result['hit_sky'], result['normal'] = hit[1], hit[2]
         else:
@@ -518,7 +524,7 @@ class Collision:
                 result['normal'], result['prop'] = planes[side][0], True
         return self._finish(result, p0, p1)
 
-    def _in_order(self, hits, p0, p1, half):
+    def _in_order(self, hits, p0, p1, half, line=False):
         """The world's answer to a hull that starts inside some of it: (fraction, all_solid,
         the hit that set the surface). engine.dll (0x244d80 brushes, 0x2b66e0 triangles)
         carries one state over the primitives, so their order matters:
@@ -529,6 +535,8 @@ class Collision:
           hull never leaves it and nothing stopped it before;
         - starting in a triangle sets the fraction to 0, and back to 1, forgetting earlier
           hits, if the hull leaves it later than everything before it.
+        A LINE (0x2462e0 -> 0x2b4b10) never starts in a triangle, and a triangle's hit
+        counts only at or beyond that furthest exit (t >= trace+0x40), as a brush's does.
         HITS: (fraction, sky, normal, brush or world_brushes + triangle, inside, leave)."""
         order = self._engine_order(p0, p1, half)
 
@@ -540,7 +548,7 @@ class Collision:
             fraction, _, _, index, inside, leave = hit
             brush = index < self.world_brushes
             if not inside:
-                if fraction < best and (not brush or fraction > left):
+                if fraction < best and (fraction > left if brush else not line or fraction >= left):
                     best = fraction
                     if fraction > left:
                         surface = hit
@@ -1903,9 +1911,17 @@ def is_standing_entity(ent):
     mega turrets, prop_physics where it spawns (before it settles), and prop_dynamic with
     VPHYSICS collision (solid 6) on the server, in its spawn pose (retail mp_airbase's
     intro doors closed). Not client-side dynamic props (clientside 1) or other solid
-    types (mp_airbase's whistle tower, solid 8, whose .phy is one 2414-unit hull)."""
+    types (mp_airbase's whistle tower, solid 8, whose .phy is one 2414-unit hull), and
+    not debris physics props (spawnflag 4; Source's COLLISION_GROUP_DEBRIS meets only the
+    world): retail mp_airbase's crate on a generator (spawnflags 5) lets the rays of node
+    1136 through, in game and in retail's byte."""
     cls = ent.get('classname')
-    if cls in NPC_TURRETS or cls == 'prop_physics':
+    if cls == 'prop_physics':
+        try:
+            return not int(ent.get('spawnflags', '0')) & 4
+        except ValueError:
+            return True
+    if cls in NPC_TURRETS:
         return True
     return cls == 'prop_dynamic' and ent.get('solid', '6') == '6' and ent.get('clientside', '0') != '1'
 

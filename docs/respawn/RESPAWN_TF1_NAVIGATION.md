@@ -235,12 +235,33 @@ function addresses are RVAs in TFO's `server_local.dll`.
   probably did not block those traces (not tested with them in every trace). On a custom
   map, a retail model's `.phy` is not among the map's files (the game loads it from its
   own archives): the build then warns `model not found` and the entity does not block;
-  pass `--models` with the game's models. What is left on the three maps: titan rays that
-  start in solid among triangles (the engine gives retail's value; triangle function
-  0x2462e0 not read), airbase 625 and outpost 1577 and 1640 (engine and ours agree, one
-  short of retail), rays running along static pipes and lamps where the engine stops up
-  to 40 units sooner (airbase 1070, outpost 539 and 2254, the prop-face case above), and
-  two bytes on a rounding edge (boneyard 1265, airbase 66: every ray within 0.0001).
+  pass `--models` with the game's models. Two things left out: physics props with
+  spawnflag 4 (debris), which don't collide with traces (airbase node 1136, a crate on a
+  generator with spawnflags 5, matches retail only without it), and mp_outpost_207's
+  railgun, which its level script spawns as a `script_mover` at `cannon_spawn_ref` (not
+  modelled; no byte showed it).
+  **The line trace's triangle rules** (engine.dll 0x2462e0, a wrapper of 0x2b4b10, read
+  19 December 2026). 0x2b4b10 takes each triangle the tree query (0x2b7dd0) returns and
+  its t from 0x246a00, a one-sided Möller–Trumbore test (-1 if n·dir >= 0 or the
+  determinant is under 1e-6) that returns the crossing clamped to [0, 1], with no
+  `DIST_EPSILON` step back. It keeps t if 0 <= t < fraction and, when the trace started in
+  a brush (`[trace+0x3b]`), only if t is at or beyond the furthest exit `[trace+0x40]`, as
+  a brush hit must be. The tolerance in 0x246960 (0.0002 for a ray) did not show: with it,
+  outpost rays 107 and 115 hit a triangle 0.2 units behind their start, which the engine
+  doesn't. The builder now does both (`_triangle_hits`, `_in_order`; the same in
+  `tf1coll.cpp`). Per ray within 2e-5 of `TraceLine`: mp_boneyard 3,156 of 3,162, mp_airbase
+  1,522 of 1,564 (the 40 rays through the intro doors differ by design, since the engine
+  has them open), mp_outpost_207 1,428 of 1,428 and 509 of 510 (`retail/rays-*-line/`).
+  Also, triangle sets with contents 0x400000 or 0x480000 (rubble and such) were not
+  loaded, though the safety mask has 0x400000; `BLOCKING` now includes it, and no other
+  mask the builder uses has that bit. What is left after that (`retail/decoded/`): bytes
+  where the engine and ours agree one short of retail (nest2 human 474, 619, 621, 786;
+  airbase 625; outpost 1577, 1640), a static pipe face the engine meets 30 units sooner
+  (airbase 1070), outpost 1836 and 2300 (a prop face), boneyard titan 1961 (ray 2462: the
+  engine skips brush 10692, entered at 0.00217 just past the exit 0.00212 from brush
+  10394, which shares a face; not explained), airbase titan 331, npe titan 360 (mp_npe's
+  level script stops under the TFO harness, `Can't run Globalize from an IncludeScript`,
+  so it can't be checked in game) and box titan 66 (a rounding edge).
   The loop has no test, so nodes without links get a value too. Retail has 32 unlinked
   nodes, all on mp_nest and mp_nest2. 27 of them hold 0, and those also have no cluster
   and sit 1527 units down, where there is probably nothing for a ray to hit. mp_nest's
@@ -729,13 +750,13 @@ brackets.
 | Zone tables equal | all | all | all | all | all | all but hull 2 | all |
 | Clusters ours / retail | 322 / 322 | 354 / 354 | 115 / 115 | 117 / 117 | 126 / 126 | 388 / 387 | 26 / 26 |
 | Clusters with retail's members | 322 | 354 | 115 | 117 | 126 | 365 | 26 |
-| Clusters equal to the byte (index, order, centre, links, tail) | 231 | 270 | 111 | 116 | 117 | 35 | 26 |
+| Clusters equal to the byte (index, order, centre, links, tail) | 232 | 270 | 111 | 116 | 117 | 35 | 26 |
 | Cluster joins ours / retail / shared | 16 / 16 / 16 | 21 / 21 / 20 | none | 3 / 3 / 3 | 1 / 1 / 1 | 55 / 53 / 48 | 1 / 1 / 1 |
 | Cluster links equal but for distance / with distance / retail | 612 / 324 / 612 | 691 / 459 / 691 | 268 / 268 / 268 | 211 / 210 / 211 | 204 / 186 / 204 | 115 / 77 / 714 | 46 / 46 / 46 |
-| Human safety byte exact / within 1 | 1742 / 1746 | 1978 / 1979 | 641 / 641 | 446 / 446 | 819 / 824 | 2312 / 2316 | 81 / 81 |
-| Titan safety byte exact / within 1 | 1741 / 1745 | 1968 / 1978 | 641 / 641 | 445 / 445 | 823 / 824 | 2300 / 2314 | 80 / 81 |
-| Cluster tail exact / within 1 (of clusters with retail's members) | 321 / 322 | 354 / 354 | 115 / 115 | 117 / 117 | 126 / 126 | 364 / 365 | 26 / 26 |
-| Time, 16 processes | 79 s (19 min) | 182 s (41 min) | 49 s (8 min) | 44 s (9 min) | 50 s (6 min) | 126 s (55 min) | 1 s (4 s) |
+| Human safety byte exact / within 1 | 1744 / 1746 | 1979 / 1979 | 641 / 641 | 446 / 446 | 820 / 824 | 2312 / 2316 | 81 / 81 |
+| Titan safety byte exact / within 1 | 1745 / 1746 | 1978 / 1979 | 641 / 641 | 445 / 445 | 824 / 824 | 2316 / 2316 | 80 / 81 |
+| Cluster tail exact / within 1 (of clusters with retail's members) | 322 / 322 | 354 / 354 | 115 / 115 | 117 / 117 | 126 / 126 | 364 / 365 | 26 / 26 |
+| Time, 16 processes | 78 s (19 min) | 122 s (41 min) | 48 s (8 min) | 44 s (9 min) | 49 s (6 min) | 128 s (55 min) | 1 s (4 s) |
 
 Safety bytes before the two line-trace rules (18 December, `retail/decoded-prenodraw/`):
 titan exact 1622, 1671, 429, 822 and 2029 on mp_airbase, mp_boneyard, mp_npe, mp_nest2 and
@@ -744,7 +765,11 @@ both rules but no turrets (`retail/decoded-preturret/`): human exact 1716 and 19
 mp_airbase and mp_boneyard, titan 1727, 1914 and 2275 on mp_airbase, mp_boneyard and
 mp_outpost_207; cluster tails 318 and 350. With the turrets but no other entities
 (`retail/decoded-preentity/`): human exact 1725 and 2310 on mp_airbase and mp_outpost_207,
-titan 1967 on mp_boneyard, mp_airbase cluster tails 320.
+titan 1967 on mp_boneyard, mp_airbase cluster tails 320. With the standing entities but
+before the line-trace triangle rules, `BLOCKING` 0x400000 and the debris rule
+(`retail/decoded-preline/`): human exact 1742, 1978 and 819 on mp_airbase, mp_boneyard and
+mp_nest2, titan 1741, 1968, 823 and 2300 on mp_airbase, mp_boneyard, mp_nest2 and
+mp_outpost_207, mp_airbase cluster tails 321, clusters equal 231.
 
 Before (13 December, fitted safety, clusters without the qsort quirk): clusters equal 272 of
 322 on mp_airbase, 254 of 354 on mp_boneyard, 206 of 387 on mp_outpost_207; human byte exact

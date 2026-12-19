@@ -70,6 +70,8 @@ class SweepTests(unittest.TestCase):
         stand = build_tf1_ain.is_standing_entity
         self.assertTrue(stand({'classname': 'npc_turret_mega'}))
         self.assertTrue(stand({'classname': 'prop_physics'}))
+        self.assertTrue(stand({'classname': 'prop_physics', 'spawnflags': '1'}))
+        self.assertFalse(stand({'classname': 'prop_physics', 'spawnflags': '5'}))     # debris
         self.assertTrue(stand({'classname': 'prop_dynamic', 'solid': '6', 'clientside': '0'}))
         self.assertFalse(stand({'classname': 'prop_dynamic', 'solid': '6', 'clientside': '1'}))
         self.assertFalse(stand({'classname': 'prop_dynamic', 'solid': '8', 'clientside': '0'}))

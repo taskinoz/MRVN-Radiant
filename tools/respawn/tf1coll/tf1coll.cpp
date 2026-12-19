@@ -452,7 +452,7 @@ void triangle_hits(const World &w, const double *p0, const double *p1, const dou
                 double tt;
                 V3 a{{p0[0], p0[1], p0[2]}}, b{{p1[0], p1[1], p1[2]}};
                 if (segment_hits_triangle(a, b, t.c, tt))
-                    out.push_back({std::max(tt - DIST_EPSILON / along, 0.0), false, t.sky, 1.0, index});
+                    out.push_back({tt, false, t.sky, 1.0, index});   // the crossing, no step back
                 continue;
             }
             V3 centre{{p0[0] + (mins[0] + maxs[0]) / 2, p0[1] + (mins[1] + maxs[1]) / 2, p0[2] + (mins[2] + maxs[2]) / 2}};
@@ -513,7 +513,7 @@ void engine_order(const World &w, const double *p0, const double *p1, double hal
 }
 
 void in_order(const World &w, std::vector<Hit> &hits, const double *p0, const double *p1, double half,
-              double &best_out, bool &all_solid_out, int &surface_out) {
+              bool line, double &best_out, bool &all_solid_out, int &surface_out) {
     std::unordered_map<uint32_t, int> order;
     engine_order(w, p0, p1, half, order);
     int none = (int)order.size();
@@ -534,7 +534,8 @@ void in_order(const World &w, std::vector<Hit> &hits, const double *p0, const do
         const Hit &h = hits[k];
         bool brush = h.index < w.world_brushes;
         if (!h.inside) {
-            if (h.fraction < best && (!brush || h.fraction > left)) {
+            // A line's triangle hit counts only at or past the furthest exit (0x2b4b10).
+            if (h.fraction < best && (brush ? h.fraction > left : !line || h.fraction >= left)) {
                 best = h.fraction;
                 if (h.fraction > left) surface = (int)k;
             }
@@ -767,7 +768,7 @@ API void tc_trace(void *h, const double *p0, const double *p1, const double *min
     if (started) {
         start_solid = true;
         int surface;
-        in_order(w, hits, p0, p1, maxs[0], fraction, all_solid, surface);
+        in_order(w, hits, p0, p1, maxs[0], line, fraction, all_solid, surface);
         if (surface >= 0) { hit_sky = hits[surface].sky; normal = hits[surface].normal; }
     } else {
         for (const Hit &h : hits)

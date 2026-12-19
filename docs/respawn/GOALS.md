@@ -530,14 +530,24 @@ edges.
     goal in three runs and wandered after it, as on retail's graph. In the third it came back
     and held the start (d1fafffa...); in the other two it died. Evidence
     `.local/respawn/tf1-ain-gen/retail/ingame/run-mp_airbase-*-decoded*`.
+  - **Line-trace triangle rules, 19 December 2026:** engine.dll 0x2b4b10 (behind 0x2462e0)
+    takes a triangle's raw crossing (0x246a00, no step back) and, for a trace that starts in
+    a brush, only at or past the furthest exit. Debris physics props (spawnflag 4) are left
+    out, and triangle sets with contents 0x400000 now block. Human safety exact: mp_airbase
+    1744 of 1746, mp_boneyard 1979 of 1979, mp_nest2 820 of 824, mp_outpost_207 2312 of 2316.
+    Titan: 1745, 1978, 824 of 824, 2316 of 2316. mp_airbase cluster tails 322 of 322, clusters
+    equal 232. Links, offsets, zones unchanged. Per ray within 2e-5 of TFO's `TraceLine`:
+    boneyard 3,156 of 3,162, outpost 1,428 of 1,428. Evidence:
+    `.local/respawn/tf1-ain-gen/retail/rays-*-line/`, `retail/decoded/`, `decoded-preline/`.
   - **Still open:** cluster centres differ in their last bits where node positions do by a
-    few ulp, which shifts the cluster indices after them (229 of 322 clusters equal to the
+    few ulp, which shifts the cluster indices after them (232 of 322 clusters equal to the
     byte on mp_airbase). mp_outpost_207 has one cluster more than retail (365 of 387 with
-    retail's members); the cause was not found. The last safety bytes: titan rays starting in solid among
-    triangles (the line trace's triangle function 0x2462e0 is not read), rays along a static
-    prop's face (airbase 1070, outpost 539, 2254), three bytes where the engine and ours agree
-    one short of retail (airbase 625, outpost 1577, 1640), two on a rounding edge. A few hulls that only just touch
-    something. Retail
+    retail's members); the cause was not found. The last 14 safety bytes on six maps: seven
+    where the engine and ours agree one short of retail (nest2 474, 619, 621, 786; airbase
+    625; outpost 1577, 1640), prop and pipe faces (airbase 1070, outpost 1836, 2300),
+    boneyard titan 1961 (the engine skips a brush that shares a face with the one the ray
+    starts in), airbase titan 331, npe titan 360 (mp_npe's script fails under the TFO
+    harness, so it can't be checked in game), box titan 66. Retail
     mp_relic's graph was made for older terrain than its BSP has, so it can't be matched.
   - **Large map, 9 December 2026:** a real level, the local Quake E1M1 port, with
     a node every 64 units on every floor (1720 nodes). 5137 of the 5221 links TFO's

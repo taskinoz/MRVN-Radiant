@@ -202,25 +202,45 @@ function addresses are RVAs in TFO's `server_local.dll`.
   along a prop's top face (the engine doesn't count touching), and 952, 959 and 991
   start in world solid among triangles: the line trace's triangle function (0x2462e0)
   probably orders start-solid hits differently from the hull's (0x2b66e0).
-  **The mega turrets stood when Respawn built the graphs.** On retail mp_boneyard
+  **Entities stood, as spawned, when Respawn built the graphs.** On retail mp_boneyard
   (`retail/rays-boneyard/`, 19 December 2026), TFO's `TraceLine` gave the same fractions
   as ours on 3,148 of 3,162 safety rays, the rays of all 73 nodes whose bytes differed and
   20 that matched. Yet on 89 node bytes even the engine's fractions gave less than retail,
-  almost always by one. Those nodes are in two areas around the map's two `npc_turret_mega`
-  entities, each the `target` of a `prop_control_panel`: a 194 x 254 x 342 unit model
-  (`turrets/turret_imc_lrg.mdl`). With the turrets' `.phy` added at their origins and
-  angles, 88 of those 89 have retail's value (133 of all 146 differing node bytes), and the 40 controls stay
-  equal. Of the 13 left, 12 are titan rays that start in solid, where the engine already
-  gives retail's value, and 1 (node 1863, out of the turrets' reach) is not explained. A
-  ceiling over those areas was ruled out: the human and titan rays of one node would need
-  it at heights that exclude each other. The builder adds every `npc_turret_mega` and
-  `npc_turret_mega_bb` from the BSP (`turret_props`), with contents 0x4000000, a bit that
-  only the safety mask has. Links, placement and zones stay as they were on all four maps
-  with turrets, so the turrets probably did not block those traces (not tested with
-  turrets in every trace). Retail mp_airbase has 4 turrets, mp_fracture 3, mp_boneyard,
-  mp_nest2 (`_bb`), mp_nexus and mp_smugglers_cove 2, mp_outpost_207 1. Why the
-  harness's `TraceLine` misses them was not looked into (the turrets may not spawn in its
-  mode, or the trace may leave NPCs out).
+  almost always by one, in two areas around the map's two `npc_turret_mega` (each the
+  `target` of a `prop_control_panel`; `turrets/turret_imc_lrg.mdl`, 194 x 254 x 342
+  units). The engine's trace leaves out what has `CONTENTS_MONSTER` unless the mask asks
+  for it: the turrets stop a ray under 0x4404031 | 0x2000000, and under neither 0x2000000
+  nor 0x4000000 alone (`retail/turret-mask/`). The scripts spawn them in every mode
+  (`_ai_turret.nut`, `MegaTurretSpawnFunction`), so no mode or game state shows them
+  without the bit. With the bit added to every safety ray, the engine gives retail's
+  value on all 146 differing boneyard node bytes and on the 40 controls
+  (`retail/rays-boneyard-monster/`). Our `.phy` turret matches the engine within half a
+  unit on 204 of the 205 rays the turrets change; the 205th starts inside a
+  `prop_physics` barrel (node 1863). On rays written from the current graphs with the bit
+  (`retail/rays-mp_airbase-monster/`, `rays-mp_outpost_207-monster/`) the engine gives
+  retail's value on mp_airbase 41 of 52 differing node bytes and mp_outpost_207 41 of 44,
+  and the rays it changes run into physics props: barrels, crates, traffic barrels, cones.
+  Airbase's IMC intro room needs one more thing the engine lacks today: its six
+  `imc_intro_door_inner*` `prop_dynamic` doors closed, as they spawn (the intro opens
+  them). With them, airbase human bytes equal retail on 23 of 26.
+  The builder adds these standing entities from the BSP (`entity_props`,
+  `is_standing_entity`): `npc_turret_mega`, `npc_turret_mega_bb`, every `prop_physics`
+  where it spawns, and `prop_dynamic` with `solid 6` that is not `clientside 1`, each with
+  its `.phy` and `scale`, and contents 0x4000000, a bit only the safety mask has. Left
+  out, and checked: airbase's thumpers (`clientside 1`), its whistle tower (`solid 8`,
+  whose `.phy` is one hull 2,414 units wide), and models with no `.phy` (fans, lamps,
+  screens). Physics props are taken where the entity lump puts them: in game they settle,
+  and two airbase rays (nodes 1717 and 1724) then differ from retail while ours match it.
+  Links, placement and zones stay as they were on all eight maps, so these entities
+  probably did not block those traces (not tested with them in every trace). On a custom
+  map, a retail model's `.phy` is not among the map's files (the game loads it from its
+  own archives): the build then warns `model not found` and the entity does not block;
+  pass `--models` with the game's models. What is left on the three maps: titan rays that
+  start in solid among triangles (the engine gives retail's value; triangle function
+  0x2462e0 not read), airbase 625 and outpost 1577 and 1640 (engine and ours agree, one
+  short of retail), rays running along static pipes and lamps where the engine stops up
+  to 40 units sooner (airbase 1070, outpost 539 and 2254, the prop-face case above), and
+  two bytes on a rounding edge (boneyard 1265, airbase 66: every ray within 0.0001).
   The loop has no test, so nodes without links get a value too. Retail has 32 unlinked
   nodes, all on mp_nest and mp_nest2. 27 of them hold 0, and those also have no cluster
   and sit 1527 units down, where there is probably nothing for a ray to hit. mp_nest's
@@ -690,10 +710,10 @@ builder writes TFO's graph: entity nodes only.
 Built from each BSP with the profile and compared with retail
 (`compare_retail_full.py`, `run_decoded.sh`, 19 December 2026, with the clusters, cluster links
 and safety values read from TF2's `server.dll`, and the engine's line-trace rules for nodraw
-sides and start-solid traces, and the mega turrets in the safety rays; nothing was fitted to
+sides and start-solid traces, and the standing entities in the safety rays; nothing was fitted to
 mp_nest2 or mp_outpost_207). Traces run in C++ (`tools/respawn/tf1coll`), one build at a
 time; the 18 December times, all in Python with workers decoding the BSP again, are in
-brackets. mp_mia, mp_npe and mp_box have no turrets and were not built again.
+brackets.
 
 | | mp_airbase | mp_boneyard | mp_mia | mp_npe | mp_nest2 | mp_outpost_207 | mp_box |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -709,20 +729,22 @@ brackets. mp_mia, mp_npe and mp_box have no turrets and were not built again.
 | Zone tables equal | all | all | all | all | all | all but hull 2 | all |
 | Clusters ours / retail | 322 / 322 | 354 / 354 | 115 / 115 | 117 / 117 | 126 / 126 | 388 / 387 | 26 / 26 |
 | Clusters with retail's members | 322 | 354 | 115 | 117 | 126 | 365 | 26 |
-| Clusters equal to the byte (index, order, centre, links, tail) | 230 | 270 | 111 | 116 | 117 | 35 | 26 |
+| Clusters equal to the byte (index, order, centre, links, tail) | 231 | 270 | 111 | 116 | 117 | 35 | 26 |
 | Cluster joins ours / retail / shared | 16 / 16 / 16 | 21 / 21 / 20 | none | 3 / 3 / 3 | 1 / 1 / 1 | 55 / 53 / 48 | 1 / 1 / 1 |
 | Cluster links equal but for distance / with distance / retail | 612 / 324 / 612 | 691 / 459 / 691 | 268 / 268 / 268 | 211 / 210 / 211 | 204 / 186 / 204 | 115 / 77 / 714 | 46 / 46 / 46 |
-| Human safety byte exact / within 1 | 1725 / 1744 | 1978 / 1979 | 641 / 641 | 446 / 446 | 819 / 824 | 2310 / 2315 | 81 / 81 |
-| Titan safety byte exact / within 1 | 1741 / 1745 | 1967 / 1978 | 641 / 641 | 445 / 445 | 823 / 824 | 2300 / 2314 | 80 / 81 |
-| Cluster tail exact / within 1 (of clusters with retail's members) | 320 / 322 | 354 / 354 | 115 / 115 | 117 / 117 | 126 / 126 | 364 / 365 | 26 / 26 |
-| Time, 16 processes | 82 s (19 min) | 129 s (41 min) | 56 s (8 min) | 54 s (9 min) | 49 s (6 min) | 133 s (55 min) | 2 s (4 s) |
+| Human safety byte exact / within 1 | 1742 / 1746 | 1978 / 1979 | 641 / 641 | 446 / 446 | 819 / 824 | 2312 / 2316 | 81 / 81 |
+| Titan safety byte exact / within 1 | 1741 / 1745 | 1968 / 1978 | 641 / 641 | 445 / 445 | 823 / 824 | 2300 / 2314 | 80 / 81 |
+| Cluster tail exact / within 1 (of clusters with retail's members) | 321 / 322 | 354 / 354 | 115 / 115 | 117 / 117 | 126 / 126 | 364 / 365 | 26 / 26 |
+| Time, 16 processes | 79 s (19 min) | 182 s (41 min) | 49 s (8 min) | 44 s (9 min) | 50 s (6 min) | 126 s (55 min) | 1 s (4 s) |
 
 Safety bytes before the two line-trace rules (18 December, `retail/decoded-prenodraw/`):
 titan exact 1622, 1671, 429, 822 and 2029 on mp_airbase, mp_boneyard, mp_npe, mp_nest2 and
 mp_outpost_207; with nodraw alone (`retail/decoded-nodraw/`) 1691, 1871, 442 and 823. With
 both rules but no turrets (`retail/decoded-preturret/`): human exact 1716 and 1943 on
 mp_airbase and mp_boneyard, titan 1727, 1914 and 2275 on mp_airbase, mp_boneyard and
-mp_outpost_207; cluster tails 318 and 350.
+mp_outpost_207; cluster tails 318 and 350. With the turrets but no other entities
+(`retail/decoded-preentity/`): human exact 1725 and 2310 on mp_airbase and mp_outpost_207,
+titan 1967 on mp_boneyard, mp_airbase cluster tails 320.
 
 Before (13 December, fitted safety, clusters without the qsort quirk): clusters equal 272 of
 322 on mp_airbase, 254 of 354 on mp_boneyard, 206 of 387 on mp_outpost_207; human byte exact

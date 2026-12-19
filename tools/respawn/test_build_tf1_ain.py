@@ -66,15 +66,50 @@ ENGINE_LINKS = [(0, 1, [1] * 5), (0, 2, [1, 1, 1, 1, 0]), (0, 5, [1] * 5), (0, 6
 
 
 class SweepTests(unittest.TestCase):
-    def test_turrets_meet_only_the_safety_rays(self):
+    def test_standing_entities(self):
+        stand = build_tf1_ain.is_standing_entity
+        self.assertTrue(stand({'classname': 'npc_turret_mega'}))
+        self.assertTrue(stand({'classname': 'prop_physics'}))
+        self.assertTrue(stand({'classname': 'prop_dynamic', 'solid': '6', 'clientside': '0'}))
+        self.assertFalse(stand({'classname': 'prop_dynamic', 'solid': '6', 'clientside': '1'}))
+        self.assertFalse(stand({'classname': 'prop_dynamic', 'solid': '8', 'clientside': '0'}))
+        self.assertFalse(stand({'classname': 'prop_dynamic', 'solid': '0'}))
+        self.assertFalse(stand({'classname': 'info_node'}))
+
+    def test_entity_props_find_models(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        b = build_tf1_ain
+        ents = [{'classname': 'npc_turret_mega', 'model': 'models/t.mdl', 'origin': '1 2 3', 'angles': '0 90 0'},
+                {'classname': 'prop_physics', 'model': 'models/lamp.mdl', 'origin': '0 0 0', 'scale': '0.5'},
+                {'classname': 'prop_physics', 'model': 'models/retail.mdl', 'origin': '0 0 0'},
+                {'classname': 'prop_dynamic', 'model': 'models/t.mdl', 'clientside': '1'}]
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / 'models').mkdir()
+            (Path(root) / 'models/t.phy').write_bytes(b'phy')
+            (Path(root) / 'models/lamp.mdl').write_bytes(b'mdl')
+            bsp = Path(root) / 'map.bsp'
+            bsp.write_bytes(b'')
+            with mock.patch.object(b, 'entities', return_value=ents), \
+                    mock.patch.object(b, 'phy_pieces', return_value=[cube_piece(8.0)]):
+                props, collision = b.entity_props(bsp, {'lumps': {40: {'offset': 0, 'length': 0}}}, [root])
+        self.assertEqual([p[0] for p in props], ['models/t.mdl', 'models/lamp.mdl', 'models/retail.mdl'])
+        self.assertEqual(props[0][1:], ((1.0, 2.0, 3.0), (0.0, 90.0, 0.0), 1.0, b.ENTITY_CONTENTS))
+        self.assertEqual(props[1][3], 0.5)
+        self.assertEqual(len(collision['models/t.mdl']), 1)
+        self.assertEqual(collision['models/lamp.mdl'], [])    # found, no .phy: no collision
+        self.assertIsNone(collision['models/retail.mdl'])     # not found: load_world warns
+
+    def test_entities_meet_only_the_safety_rays(self):
         import tf1_flight
         b = build_tf1_ain
-        self.assertTrue(b.TURRET_CONTENTS & b.SAFETY_MASK)
+        self.assertTrue(b.ENTITY_CONTENTS & b.SAFETY_MASK)
         for mask in (b.MOVE_MASK, b.TITAN_MASK, b.VISIBILITY_MASK, b.FLOOR_MASK, tf1_flight.EDGE_MASK,
                      *(hull_mask(*h[:2]) for h in HULLS)):
-            self.assertFalse(b.TURRET_CONTENTS & mask, hex(mask))
+            self.assertFalse(b.ENTITY_CONTENTS & mask, hex(mask))
         w = world([((-512, -512, -32), (512, 512, 0))])
-        add_props(w, [('turret', (128.0, 0.0, 0.0), (0.0, 0.0, 0.0), 1.0, b.TURRET_CONTENTS)],
+        add_props(w, [('turret', (128.0, 0.0, 0.0), (0.0, 0.0, 0.0), 1.0, b.ENTITY_CONTENTS)],
                   {'turret': [cube_piece(32.0)]}, [])
         ray = ((0.0, 0.0, 32.0), (512.0, 0.0, 32.0))
         self.assertLess(w.trace(*ray, mask=b.SAFETY_MASK)['fraction'], 0.5)

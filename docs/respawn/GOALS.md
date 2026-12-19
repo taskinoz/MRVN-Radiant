@@ -507,6 +507,20 @@ edges.
     (2275); all of mp_boneyard's 354 cluster tails. Links, offsets, zones unchanged. So
     mp_boneyard's geometry was not changed after its graph was built. Evidence:
     `.local/respawn/tf1-ain-gen/retail/rays-boneyard/`, `retail/decoded/`, `decoded-preturret/`.
+  - **Standing entities in the safety rays, 19 December 2026:** TFO's `TraceLine` leaves out
+    anything with `CONTENTS_MONSTER` unless the mask has it; the turrets spawn in every
+    mode, so no game mode shows them. With 0x2000000 added to the safety mask, the engine
+    gives retail's byte on all 146 differing mp_boneyard node bytes (node 1863 too: a
+    `prop_physics` barrel), mp_airbase 41 of 52 and mp_outpost_207 41 of 44, every control
+    equal. The builder now adds the turrets, every `prop_physics` where it spawns and
+    server-side `prop_dynamic` with `solid 6` (airbase's intro doors, closed as they spawn)
+    to the safety rays. Human safety exact on mp_airbase 1742 of 1746 (1725 before), all
+    within 1; mp_outpost_207 2312 of 2316 (2310); titan on mp_boneyard 1968 (1967); airbase
+    cluster tails 321 of 322. Links, offsets, zones unchanged on all eight maps. A custom
+    map that places retail props needs the game's models (`--models`); the build warns
+    `model not found` otherwise. Evidence: `.local/respawn/tf1-ain-gen/retail/turret-mask/`,
+    `rays-boneyard-monster/`, `rays-mp_airbase-monster/`, `rays-mp_outpost_207-monster/`,
+    `retail/decoded/`, `decoded-preentity/`.
   - **Speed, 19 December 2026:** the collision traces run in C++ (`tools/respawn/tf1coll`,
     bit-identical to the Python on 5,000 retail traces and sweeps, about 70x faster per trace)
     and workers get the decoded world instead of decoding the BSP again. A full build against
@@ -519,9 +533,10 @@ edges.
   - **Still open:** cluster centres differ in their last bits where node positions do by a
     few ulp, which shifts the cluster indices after them (229 of 322 clusters equal to the
     byte on mp_airbase). mp_outpost_207 has one cluster more than retail (365 of 387 with
-    retail's members); the cause was not found. 5 of 1,360 mp_airbase and 14 of 3,162
-    mp_boneyard safety rays (two lying in a prop face's plane, the rest titan rays starting
-    in solid among triangles: the line trace's triangle function 0x2462e0 is not read). A few hulls that only just touch
+    retail's members); the cause was not found. The last safety bytes: titan rays starting in solid among
+    triangles (the line trace's triangle function 0x2462e0 is not read), rays along a static
+    prop's face (airbase 1070, outpost 539, 2254), three bytes where the engine and ours agree
+    one short of retail (airbase 625, outpost 1577, 1640), two on a rounding edge. A few hulls that only just touch
     something. Retail
     mp_relic's graph was made for older terrain than its BSP has, so it can't be matched.
   - **Large map, 9 December 2026:** a real level, the local Quake E1M1 port, with

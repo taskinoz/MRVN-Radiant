@@ -70,11 +70,12 @@ MOVE_MASK, TITAN_MASK, VISIBILITY_MASK = 0x2000B, 0x20000B, 0x20003
 # 0x200000). Each trace still filters by its own mask.
 BLOCKING = 0x1 | 0x2 | 0x8 | 0x4000 | 0x10000 | 0x20000 | 0x200000
 PROP_CONTENTS = 0x1
-# npc_turret_mega entities stand when the graph is built (turret_props). Their collision
-# carries a contents bit only the safety rays' mask has (0x4000000), so it meets those
-# rays and no walk, placement, visibility or flight trace.
+# Entities that stand, as spawned, when the graph is built (entity_props): the mega
+# turrets, physics props and server-side solid dynamic props. Their collision carries a
+# contents bit only the safety rays' mask has (0x4000000), so it meets those rays and no
+# walk, placement, visibility or flight trace.
 NPC_TURRETS = ('npc_turret_mega', 'npc_turret_mega_bb')
-TURRET_CONTENTS = int(os.environ.get('TF1_TURRET_CONTENTS', '0x4000000'), 0)
+ENTITY_CONTENTS = int(os.environ.get('TF1_ENTITY_CONTENTS', '0x4000000'), 0)
 SKY_FLAGS = 0x2 | 0x4          # TEXTURE_DATA flags SURF_SKY2D, SURF_SKY
 NODRAW_FLAG = 0x80             # TEXTURE_DATA flag SURF_NODRAW: a line trace passes into a brush there
 DIST_EPSILON = 0.03125
@@ -1897,12 +1898,29 @@ def read_graph(data):
             'cluster_links': cluster_links, 'trailer': trailer}
 
 
-def turret_props(bsp, inventory, roots):
-    """The NPC_TURRETS entities as props (model, origin, angles, scale, contents) and their
-    models' PHY pieces. Respawn built the retail graphs with the map's mega turrets standing:
-    on retail mp_boneyard their .phy, added to the safety rays, gives retail's byte on 88 of
-    the 89 node bytes that TFO's TraceLine (turrets absent) leaves short, and changes none
-    of 40 controls (19 December 2026, retail/rays-boneyard)."""
+def is_standing_entity(ent):
+    """True for an entity whose model collision stood when Respawn built the graphs: the
+    mega turrets, prop_physics where it spawns (before it settles), and prop_dynamic with
+    VPHYSICS collision (solid 6) on the server, in its spawn pose (retail mp_airbase's
+    intro doors closed). Not client-side dynamic props (clientside 1) or other solid
+    types (mp_airbase's whistle tower, solid 8, whose .phy is one 2414-unit hull)."""
+    cls = ent.get('classname')
+    if cls in NPC_TURRETS or cls == 'prop_physics':
+        return True
+    return cls == 'prop_dynamic' and ent.get('solid', '6') == '6' and ent.get('clientside', '0') != '1'
+
+
+def entity_props(bsp, inventory, roots):
+    """The standing entities (is_standing_entity) as props (model, origin, angles, scale,
+    contents) and their models' PHY pieces (None: not found).
+
+    TFO's TraceLine hits these only with CONTENTS_MONSTER (0x2000000) added to the mask,
+    and then gives retail's safety byte where our traces did not: on retail mp_boneyard
+    all 146 differing node bytes, mp_airbase 41 of 52, mp_outpost_207 41 of 44, every
+    control equal (19 December 2026, retail/rays-*-monster). The turrets alone fixed 88
+    of boneyard's 89 short bytes; a barrel there and airbase's closed intro doors gave the
+    rest. Physics props are taken where the entity lump puts them: in game they settle
+    and two airbase rays then differ from retail."""
     with bsp.open('rb') as stream:
         entry = inventory['lumps'][40]
         stream.seek(entry['offset'])
@@ -1924,32 +1942,41 @@ def turret_props(bsp, inventory, roots):
         return None
     props, collision = [], {}
     for ent in entities(bsp, inventory):
-        if ent.get('classname') not in NPC_TURRETS or not ent.get('model', '').lower().endswith('.mdl'):
+        if not is_standing_entity(ent) or not ent.get('model', '').lower().endswith('.mdl'):
             continue
         model = ent['model'].lower().replace('\\', '/')
         if model not in collision:
+            # A model found without a .phy has no collision (retail fans, lamps, screens):
+            # []. None: the model itself was not found.
             data = read(model[:-4] + '.phy')
-            collision[model] = phy_pieces(data) if data else None
+            found = data or model in packed or any((Path(root) / model).is_file() for root in roots)
+            collision[model] = phy_pieces(data) if data else [] if found else None
         try:
             origin = tuple(float(v) for v in ent.get('origin', '0 0 0').split())
             angles = tuple(float(v) for v in ent.get('angles', '0 0 0').split())
         except ValueError:
             continue
-        props.append((model, origin, angles, float(ent.get('scale') or 1.0), TURRET_CONTENTS))
+        props.append((model, origin, angles, float(ent.get('scale') or 1.0), ENTITY_CONTENTS))
     return props, collision
 
 
 def load_world(bsp, roots, warnings=None):
     """The collision world of BSP: world brushes and triangles plus static props, whose
-    .phy is looked up in the pakfile and ROOTS, and the mega turrets (turret_props).
+    .phy is looked up in the pakfile and ROOTS, and the standing entities (entity_props).
     Returns (world, props)."""
     bsp = Path(bsp)
     inventory = inspect(bsp)
     world = Collision(load_records(bsp, inventory))
     props, collision = static_props(bsp, inventory, roots)
     add_props(world, props, collision, [] if warnings is None else warnings)
-    turrets, turret_collision = turret_props(bsp, inventory, roots)
-    add_props(world, turrets, turret_collision, [] if warnings is None else warnings)
+    standing, standing_collision = entity_props(bsp, inventory, roots)
+    if warnings is not None:
+        # A custom map that places a retail turret or barrel does not ship its model; the
+        # game loads it from its own archives. Without the .phy the safety rays miss it.
+        for model in sorted({m for m, *_ in standing if standing_collision[m] is None}):
+            warnings.append(f'{model}: model not found; its turret or physics/dynamic prop entities do not '
+                            "block the safety rays (pass --models with the game's models, such as TFO's assets_dump)")
+    add_props(world, [p for p in standing if standing_collision[p[0]]], standing_collision, [])
     world.use_native()
     return world, props
 

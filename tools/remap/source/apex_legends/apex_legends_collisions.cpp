@@ -1004,7 +1004,69 @@ namespace {
         return bspNodeIndex;
     }
 
-    void CollectTrianglesFromMeshes() {
+    // Contents that make a collision triangle. Retail Apex BSPs hold player and monster
+    // clip (0x10000, 0x20000) and water (0x20) masks besides solid ones.
+    constexpr int COLLISION_CONTENTS = CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_MONSTERCLIP
+                                     | CONTENTS_WATER | CONTENTS_SLIME;
+
+    void AddCollisionTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c,
+                              int contentFlags, int surfaceFlags, int surfPropIdx, int &skippedDegenerate) {
+        CollisionTri_t tri;
+        tri.v0 = SnapVertexToGrid(a);
+        tri.v1 = SnapVertexToGrid(b);
+        tri.v2 = SnapVertexToGrid(c);
+
+        tri.normal = vector3_cross(tri.v1 - tri.v0, tri.v2 - tri.v0);
+        float len = vector3_length(tri.normal);
+        if (len > 0.0001f) {
+            tri.normal = tri.normal / len;
+        }
+
+        if (IsDegenerateTriangle(tri)) {
+            skippedDegenerate++;
+            return;
+        }
+
+        tri.contentFlags = contentFlags;
+        tri.surfaceFlags = surfaceFlags;
+        tri.surfPropIdx = surfPropIdx;
+        g_collisionTris.push_back(tri);
+    }
+
+    // Wraps several BVH roots under nodes of up to four children, so roots with
+    // different contents never share a leaf.
+    int CombineBVHRoots(std::vector<int> roots) {
+        while (roots.size() > 1) {
+            std::vector<int> parents;
+            for (std::size_t first = 0; first < roots.size(); first += 4) {
+                const int parent = g_bvhBuildNodes.size();
+                g_bvhBuildNodes.emplace_back();
+                BVHBuildNode_t &node = g_bvhBuildNodes[parent];
+                node.isLeaf = false;
+                node.contentFlags = 0;
+                node.bounds.mins = Vector3(std::numeric_limits<float>::max());
+                node.bounds.maxs = Vector3(std::numeric_limits<float>::lowest());
+                for (int i = 0; i < 4; i++) {
+                    if (first + i < roots.size()) {
+                        const BVHBuildNode_t &child = g_bvhBuildNodes[roots[first + i]];
+                        node.bounds.mins = Vec3Min(node.bounds.mins, child.bounds.mins);
+                        node.bounds.maxs = Vec3Max(node.bounds.maxs, child.bounds.maxs);
+                        node.contentFlags |= child.contentFlags;
+                        node.childIndices[i] = roots[first + i];
+                        node.childTypes[i] = BVH4_TYPE_NODE;
+                    } else {
+                        node.childIndices[i] = -1;
+                        node.childTypes[i] = BVH4_TYPE_NONE;
+                    }
+                }
+                parents.push_back(parent);
+            }
+            roots = std::move(parents);
+        }
+        return roots.empty() ? -1 : roots[0];
+    }
+
+    void CollectTrianglesFromMeshes(const entity_t &entity) {
         g_collisionTris.clear();
         g_surfacePropertyMap.clear();
 
@@ -1025,9 +1087,7 @@ namespace {
                 surfaceFlags = mesh.shaderInfo->surfaceFlags;
                 surfaceName = mesh.shaderInfo->shader.c_str();
 
-                if (!(contentFlags & CONTENTS_SOLID) &&
-                    !(contentFlags & CONTENTS_PLAYERCLIP) &&
-                    !(contentFlags & CONTENTS_MONSTERCLIP)) {
+                if (!(contentFlags & COLLISION_CONTENTS)) {
                     continue;
                 }
             }
@@ -1040,36 +1100,44 @@ namespace {
 
             for (size_t i = 0; i + 2 < indices.size(); i += 3) {
                 totalTris++;
+                AddCollisionTriangle(verts[indices[i]].xyz, verts[indices[i + 1]].xyz, verts[indices[i + 2]].xyz,
+                                     contentFlags, surfaceFlags, surfPropIdx, skippedDegenerate);
+            }
+        }
 
-                CollisionTri_t tri;
-                tri.v0 = SnapVertexToGrid(verts[indices[i]].xyz);
-                tri.v1 = SnapVertexToGrid(verts[indices[i + 1]].xyz);
-                tri.v2 = SnapVertexToGrid(verts[indices[i + 2]].xyz);
-
-                Vector3 edge1 = tri.v1 - tri.v0;
-                Vector3 edge2 = tri.v2 - tri.v0;
-                tri.normal = vector3_cross(edge1, edge2);
-                float len = vector3_length(tri.normal);
-                if (len > 0.0001f) {
-                    tri.normal = tri.normal / len;
-                }
-
-                if (IsDegenerateTriangle(tri)) {
-                    skippedDegenerate++;
+        // Nodraw faces make no render mesh (Shared::MakeMeshes), so their collision
+        // comes from the brush sides: player and monster clip, caulk, water, slime.
+        // Triggers and volumes keep their own inline collision (SerializeCollisionToEntity).
+        if (ApexLegends::EntityNeedsInlineCollision(entity)) {
+            return;
+        }
+        for (const brush_t &brush : entity.brushes) {
+            if (brush.noCollision) {
+                continue;
+            }
+            for (const side_t &side : brush.sides) {
+                if (side.bevel || !side.shaderInfo || side.winding.size() < 3
+                 || !(side.shaderInfo->compileFlags & C_NODRAW) || (side.shaderInfo->compileFlags & C_SKY)) {
                     continue;
                 }
-
-                tri.contentFlags = contentFlags;
-                tri.surfaceFlags = surfaceFlags;
-                tri.surfPropIdx = surfPropIdx;
-
-                g_collisionTris.push_back(tri);
+                const int contentFlags = side.shaderInfo->contentFlags;
+                if (!(contentFlags & COLLISION_CONTENTS)) {
+                    continue;
+                }
+                const int surfaceFlags = side.shaderInfo->surfaceFlags;
+                const int surfPropIdx = EmitSurfaceProperty(surfaceFlags, contentFlags, side.shaderInfo->shader.c_str());
+                // Same winding order as the render meshes of MakeMeshes.
+                for (std::size_t i = 2; i < side.winding.size(); i++) {
+                    totalTris++;
+                    AddCollisionTriangle(side.winding[0], side.winding[i - 1], side.winding[i],
+                                         contentFlags, surfaceFlags, surfPropIdx, skippedDegenerate);
+                }
             }
         }
     }
 }
 
-void ApexLegends::EmitBVHNode() {
+void ApexLegends::EmitBVHNode(const entity_t &entity) {
     Sys_FPrintf(SYS_VRB, "--- Emitting Collision BVH ---\n");
 
     if (ApexLegends::Bsp::collisionVertices.empty()) {
@@ -1086,7 +1154,7 @@ void ApexLegends::EmitBVHNode() {
     g_modelBVHNodeBase = static_cast<uint32_t>(model.bvhNodeIndex);
     g_modelBVHLeafBase = static_cast<uint32_t>(model.bvhLeafIndex);
 
-    CollectTrianglesFromMeshes();
+    CollectTrianglesFromMeshes(entity);
 
     bool hasTris = !g_collisionTris.empty();
     bool hasProps = !g_collisionStaticProps.empty();
@@ -1152,9 +1220,20 @@ void ApexLegends::EmitBVHNode() {
     // Build triangle BVH
     int triRootIndex = -1;
     if (hasTris) {
-        std::vector<int> allTriIndices(g_collisionTris.size());
-        std::iota(allTriIndices.begin(), allTriIndices.end(), 0);
-        triRootIndex = BuildBVH4Node(allTriIndices, 0);
+        // A leaf takes one triangle's surface property (GetLeafSurfPropIdx), so
+        // triangles of different contents (solid, clip, water) get their own trees.
+        std::map<int, std::vector<int>> trisByContents;
+        for (int i = 0; i < static_cast<int>(g_collisionTris.size()); i++) {
+            trisByContents[g_collisionTris[i].contentFlags].push_back(i);
+        }
+        std::vector<int> roots;
+        for (const auto &[contents, indices] : trisByContents) {
+            const int root = BuildBVH4Node(indices, 0);
+            if (root >= 0) {
+                roots.push_back(root);
+            }
+        }
+        triRootIndex = CombineBVHRoots(roots);
     }
 
     // Build static prop BVH

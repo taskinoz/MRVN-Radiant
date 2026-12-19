@@ -244,6 +244,21 @@ the camera's environment cast no realtime shadow.
 to their model centre while their brushes stay in world space, so brush planes
 must not be offset by it.
 
+## Clip and water collision (19 December 2026)
+
+The world BVH used to come from render meshes only. Nodraw faces make no render
+mesh, so player clip, monster clip, caulk and water had no collision. The writer
+now adds the nodraw sides of brushes whose contents are solid, clip, water or
+slime (`CollectTrianglesFromMeshes`), except triggers and `*_volume` entities,
+which keep their `*coll` path. A BVH leaf takes one surface property, so each
+contents value gets its own subtree under a common root.
+
+Retail S3 keeps these contents too: Kings Canyon has a pure water mask (`0x20`)
+and World's Edge 11 masks with water, beside clip-only masks (`0x10000`,
+`0x20000`). In R5Reloaded a compiled water box stops water and shot traces at
+its top and lets solid, player and NPC traces through; a player-clip box stops
+player traces only (GOALS APEX-11).
+
 ## Open work, in order
 
 1. **Lightmap quality.** Patch and prop occlusion, bounce light, and filtering

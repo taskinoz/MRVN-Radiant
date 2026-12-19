@@ -252,7 +252,7 @@ namespace ApexLegends {
     Respawn::EntPartition EntityPartition(const entity_t &e);
     void        BeginModel(entity_t &entity);
     void        EndModel();
-    void        EmitBVHNode();
+    void        EmitBVHNode( const entity_t &entity );
     int         EmitBVHDataleaf();
     int         EmitContentsMask( int mask );
     void        AddCollisionStaticProp( uint32_t propIndex, const MinMax& worldBounds );

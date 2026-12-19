@@ -1085,9 +1085,13 @@ shadows and trigger touch also work.
   the 14-check fixture passes on a dedicated server under `b0a80649…`. The
   rendered-client run used an earlier binary, and the targeted-spot client run
   used `4d8f394d…`.
-- [ ] **APEX-04 Retail-map audit flags** `[research]`: 31 retail inventory rows
+- [x] **APEX-04 Retail-map audit flags** `[research]`: 31 retail inventory rows
   report "Lump range is outside the payload". They are classed as an extraction
   scope issue, not proven.
+  - Done 19 December 2026: proven. In all 31 rows (7 R5Reloaded and 24 r5c maps) the
+    flagged lumps are exactly the lumps that have a length in the header but no
+    `.bsp_lump` file in the server VPK: client-only lumps the server archive leaves out.
+    No row flags a lump that is present. The audit read server VPKs only.
 
 ### Geometry and visibility
 
@@ -1139,7 +1143,31 @@ shadows and trigger touch also work.
   - Still open: `prop_door` and `script_mover` setups.
 - [ ] **APEX-10 Collision breadth** `[unproven]`: broad authored geometry,
   projectile traces, moving props and every contents value.
-- [ ] **APEX-11 Water** `[missing]`.
+  - 19 December 2026: nodraw brushes had no collision at all. The writer built the
+    BVH from render meshes only, and `Shared::MakeMeshes` makes none for nodraw faces,
+    so player clip, monster clip, caulk and water were missing from the BSP (a probe
+    compiled to one contents mask, `0x1`). `CollectTrianglesFromMeshes` now adds the
+    nodraw sides of brushes with solid, clip, water or slime contents (triggers and
+    volumes keep their `*coll` path), and triangles of different contents get their own
+    subtrees, because a leaf takes one surface property. Checked in R5Reloaded, below
+    under APEX-11. Compiler regression (Apex part) passes; its TFO sky-only fixture
+    fails with both the old and new build ("invalid cell access bounds", lump 119), so
+    that is not from this change.
+- [x] **APEX-11 Water** `[missing]`.
+  - Done 19 December 2026. Retail Apex marks water in collision contents, as TF2 does:
+    Kings Canyon has a pure `0x20` mask among its 36 and World's Edge has 11 masks with
+    water; both also hold clip-only masks (`0x10000`, `0x20000`). A nodraw brush with
+    `$contentflag nonsolid` and `$contentflag water` now compiles to that.
+  - In game (R5Reloaded dedicated, `.local/respawn/apex-water/r5-traces.json`, probe
+    `build_probe.py`): rays from z 500 down to z -500.
+    - Over the water box (top z 100): masks `0x21` and `TRACE_MASK_SHOT` stop at
+      100.031; `1`, `TRACE_MASK_PLAYERSOLID` and `TRACE_MASK_NPCWORLDSTATIC` reach the
+      floor (0.031).
+    - Over the player-clip box (top z 256): `0x10001` and `TRACE_MASK_PLAYERSOLID`
+      stop at 256.031; `1`, the shot mask and `TRACE_MASK_NPCWORLDSTATIC` pass.
+    - Over bare floor every mask stops at 0.031.
+  - A drawn water surface is a material like any other (translucent; see AGENTS.md);
+    Apex has no swimming.
 
 ### Lighting, shadows and reflections
 

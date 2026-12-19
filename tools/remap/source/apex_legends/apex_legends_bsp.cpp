@@ -321,7 +321,7 @@ void CompileR5BSPFile() {
                     ApexLegends::SetupSurfaceLightmaps();
                 }
                 ApexLegends::EmitMeshes(entity);
-                ApexLegends::EmitBVHNode();
+                ApexLegends::EmitBVHNode(entity);
                 ApexLegends::EndModel();
                 modelIndex++;
             } else if (ENT_IS("prop_static")) {
@@ -340,7 +340,7 @@ void CompileR5BSPFile() {
                     ApexLegends::BeginModel(entity);
                     Shared::MakeMeshes(entity);
                     ApexLegends::EmitMeshes(entity);
-                    ApexLegends::EmitBVHNode();
+                    ApexLegends::EmitBVHNode(entity);
                     ApexLegends::EndModel();
                     modelIndex++;
                     brushEntityCount++;

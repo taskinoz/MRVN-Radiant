@@ -983,8 +983,10 @@ def lit_fixture_checks(bsp):
         return r / 255 * (a / 255 * 3.984375 + 0.015625)
 
     # Hardware indices: sun 0, menu sun 1, spot 2, menu spot 3, realtime point 4, static point 5.
-    for x, expected in ((-256, 0), (64, 0), (256, 255), (448, 255)):
-        if realtime(x, 0).get(0) != expected:
+    # Retail keeps the sun's slot only where the sun reaches the texel or a neighbour: none deep
+    # under the roof, at most a mask-0 slot at the shadow's edge.
+    for x, expected in ((-256, (None,)), (64, (None, 0)), (256, (255,)), (448, (255,))):
+        if realtime(x, 0).get(0) not in expected:
             raise RuntimeError(f"sun mask at x={x}: {realtime(x, 0)} (expected {expected})")
     if realtime(256, -256).get(4) != 255:
         raise RuntimeError(f"realtime point light missing below it: {realtime(256, -256)}")

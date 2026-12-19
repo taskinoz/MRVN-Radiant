@@ -916,6 +916,22 @@ also work.
     Evidence: `.local/respawn/parity/mp_lf_stacks/`, `parity/mp_lf_township/`
     (`cubescale_20261219.sh`), `lighting-survey/cube_survey.py`; notes in
     [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#cubemaps-against-retail-19-december-2026).
+  - 20 December 2026: the terms measured in game. The console variables `mat_sun_scale`,
+    `mat_sky_scale` and `mat_envmap_scale` switch off one shader term each, so each
+    term's share of a frame was captured for retail and remap. On Township the sun
+    matched (1.03x) and the sky term was 1.40x, though remap's lightmaps hold less sky
+    than retail's on average. The cause: the TF2 baker never let static props block
+    lightmap rays, so the courtyard under Township's buildings baked as open sky (sky
+    factor 0.407 against 0.284). Props now shadow lightmaps, except those flagged `0x10`
+    (Source's no-shadow flag; on ten retail maps none of them is in the cascaded shadow
+    tree, which remap now also leaves them out of). And a sun keeps its RTL slot only
+    where it reaches the texel or a neighbour, as on five retail maps (remap had slots on
+    63-67% of texels, retail 15-25%). In game: Township 0.986-1.167x (error 0.035-0.052)
+    from 1.044-1.261x (0.042-0.073); Stacks 0.927-1.109x (0.030-0.053) from 0.998-1.217x
+    (0.035-0.063). Left: remap's average sky factor is now below retail's (props block
+    more sky than retail's do), Township's sky term is still 1.24x in its views, and
+    cubemap reflections are 1.56x (Township) and 0.69x (Stacks). See
+    [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#sun-slots-and-prop-shadows-20-december-2026).
 - [x] **TF2-32 Suns of volume-claimed environments** `[gap]`: retail lights the
   lightmap inside each `light_environment_volume` with that environment's sun. On SP
   maps these are large regions (`sp_hub_timeshift`: 408k and 50k texels;

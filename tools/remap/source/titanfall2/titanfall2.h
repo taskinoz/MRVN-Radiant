@@ -47,6 +47,8 @@ void CompileR2BSPFile();
 namespace Titanfall2 {
     void SetUpGameLump();
     void EmitStaticProp(entity_t &e);
+    // A static prop triangle (world space) that blocks baked lightmap light.
+    void AddPropOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c);
     void EmitLevelInfo();
     void CheckWorldIndexBudget(std::size_t firstMesh);
     void EmitVisibility(const entity_t &world);

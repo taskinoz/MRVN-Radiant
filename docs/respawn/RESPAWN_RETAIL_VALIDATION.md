@@ -36,7 +36,8 @@ selected cross-lump rules.
 | RTL is 9 bytes per texel embedded, 8 in the `.bsp_lump` sidecar; SKY is the same in both | 36 | The client reads the embedded copy |
 | RTL C (the ninth byte) is nearly all zero | **0** | It counts the realtime lights reaching the texel: equal to the used slots up to 4, higher beyond. Nonzero on 9-52% of texels. remap writes 0; effect unknown |
 | SKY B alpha is 255 | 36 | |
-| Sun slots stay on fully shadowed texels | 36 | |
+| Sun slots stay on fully shadowed texels | 36 | Only next to sun-lit texels: 99.6-100% of mask-0 sun slots are one texel from a lit one (5 maps, `lighting-survey/sun_dilation.py`). remap kept them everywhere until 20 December 2026 |
+| Props flagged `0x10` cast no shadow | 10 | None of them is in the cascaded shadow tree (0x64); Source's `STATIC_PROP_NO_SHADOW`. remap now leaves them out of the tree and of the lightmap occluders |
 | Local lights that cannot reach a texel give up its slot | **2** | 17-24% of local slots keep a zero mask on most maps |
 | Probe weights are 255 (99.4%) | 23 | The others 94.8-99% |
 | Static props take the first probes, in order | 36 | |

@@ -172,12 +172,20 @@ void Titanfall2::EmitStaticProp(entity_t &e) {
     // Visibility must enclose the rotated, scaled placement, not its untransformed mesh.
     Matrix4 transform(g_matrix4_identity);
     matrix4_transform_by_euler_xyz_degrees(transform, origin, angles_pyr2rpy(angles), Vector3(scale));
+    // The prop's triangles block baked light, as retail's do (TF2-13), unless the prop
+    // is flagged 0x10 (no shadow: retail never puts such props in its cascaded shadow
+    // tree) or the entity sets "disableshadows" (the Source key, as for Apex).
+    const bool occludes = !(prop.flags & 0x10) && !e.intForKey("disableshadows");
     for ( const auto mesh : meshes )
     {
-        mesh->forEachFace( [&minmax, &transform]( const Vector3 ( &xyz )[3], const Vector2 ( &st )[3] ){
-            minmax.extend(matrix4_transformed_point(transform, xyz[0]));
-            minmax.extend(matrix4_transformed_point(transform, xyz[1]));
-            minmax.extend(matrix4_transformed_point(transform, xyz[2]));
+        mesh->forEachFace( [&minmax, &transform, occludes]( const Vector3 ( &xyz )[3], const Vector2 ( &st )[3] ){
+            const Vector3 a = matrix4_transformed_point(transform, xyz[0]);
+            const Vector3 b = matrix4_transformed_point(transform, xyz[1]);
+            const Vector3 c = matrix4_transformed_point(transform, xyz[2]);
+            minmax.extend(a);
+            minmax.extend(b);
+            minmax.extend(c);
+            if (occludes) Titanfall2::AddPropOccluderTriangle(a, b, c);
 		} );
     }
 

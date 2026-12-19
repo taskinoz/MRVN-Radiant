@@ -871,8 +871,9 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                     if (!(score > 0)) continue;
                     if (out.light[3] >= 0 && score <= out.score[3]) continue;  // cannot make the top four
                     const std::uint8_t visible = visibility(s, light);
-                    // Retail keeps the sun slot where it is fully shadowed; local
-                    // lights that cannot reach the texel give up their slot.
+                    // A shadowed sun keeps its slot here; the pass below drops it unless a
+                    // neighbouring texel sees the sun. Local lights that cannot reach the
+                    // texel give up their slot.
                     if (light.type != LightType::Sun) {
                         if (!visible) continue;
                         score *= visible / 255.0;
@@ -894,6 +895,55 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                 }
             }
         });
+    }
+
+    // Retail TF2 gives a texel the sun's slot only where the sun reaches it or one of
+    // its eight neighbours: on Stacks, Township, Angel City, Homestead and Rise, 99.6-100%
+    // of sun slots with mask 0 are one texel from a lit one (lighting-survey/sun_dilation.py).
+    // The shader lights every texel holding the sun's slot through the cascaded shadow maps
+    // and ignores the baked mask in game, so a slot on a shadowed texel lets the sun in
+    // wherever the cascades do not shadow it (TF2-13).
+    if (options.sunSlots) {
+        for (std::size_t p = 0; p < pages.size(); ++p) {
+            const std::size_t width = pages[p].width, height = pages[p].height;
+            const auto sunLit = [&](std::size_t i) {
+                for (int k = 0; k < 4; ++k) {
+                    const int l = slots[p][i].light[k];
+                    if (l >= 0 && lights[l].type == LightType::Sun && slots[p][i].visible[k] > 0) return true;
+                }
+                return false;
+            };
+            std::vector<std::uint8_t> lit(samples[p].size());
+            for (std::size_t i = 0; i < lit.size(); ++i) lit[i] = samples[p][i].chart >= 0 && sunLit(i);
+            detail::parallelFor(height, options.threads, [&](std::size_t y) {
+                for (std::size_t x = 0; x < width; ++x) {
+                    const std::size_t i = y * width + x;
+                    if (lit[i] || samples[p][i].chart < 0) continue;
+                    bool near = false;
+                    for (int dy = -1; dy <= 1 && !near; ++dy)
+                        for (int dx = -1; dx <= 1 && !near; ++dx) {
+                            const std::ptrdiff_t nx = std::ptrdiff_t(x) + dx, ny = std::ptrdiff_t(y) + dy;
+                            if (nx < 0 || ny < 0 || nx >= std::ptrdiff_t(width) || ny >= std::ptrdiff_t(height)) continue;
+                            const std::size_t j = std::size_t(ny) * width + std::size_t(nx);
+                            near = lit[j] && samples[p][j].chart == samples[p][i].chart;
+                        }
+                    if (near) continue;
+                    Slots& out = slots[p][i];
+                    for (int k = 0; k < 4;) {
+                        const int l = out.light[k];
+                        if (l < 0 || lights[l].type != LightType::Sun) { ++k; continue; }
+                        for (int m = k; m < 3; ++m) {
+                            out.light[m] = out.light[m + 1];
+                            out.score[m] = out.score[m + 1];
+                            out.visible[m] = out.visible[m + 1];
+                        }
+                        out.light[3] = -1;
+                        out.score[3] = 0;
+                        out.visible[3] = 0;
+                    }
+                }
+            });
+        }
     }
 
     lap("pass1 slots");

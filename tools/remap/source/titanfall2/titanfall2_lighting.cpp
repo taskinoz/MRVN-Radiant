@@ -380,6 +380,12 @@ static bool EmitCsmTree(const Vector3 &sun, const std::function<bool(const Vecto
     std::vector<Shared::visRef_t> refs;
     for (const Shared::visRef_t &ref : Shared::visRefs) {
         if (ref.index < visibilityPropBase) continue;
+        // Props flagged 0x10 (Source's STATIC_PROP_NO_SHADOW: foliage, vistas) cast no
+        // cascaded shadow: none of thousands is in the tree on ten retail TF2 maps.
+        const std::size_t prop = ref.index - visibilityPropBase;
+        if (g_game->bspVersion == 37 && prop < Titanfall2::Bsp::gameLumpProps.size() &&
+            (Titanfall2::Bsp::gameLumpProps[prop].flags & 0x10))
+            continue;
         if (!owns((ref.minmax.mins + ref.minmax.maxs) * 0.5f)) continue;
         const uint32_t shadowIndex = shadowPropBase + (ref.index - visibilityPropBase);
         if (shadowIndex > std::numeric_limits<uint16_t>::max())
@@ -692,6 +698,37 @@ void Titanfall2::CollectLight(const entity_t &e) {
 }
 
 
+namespace {
+// Static prop triangles as thin closed prisms (the shape the recovered-mesh path below uses).
+std::vector<Respawn::Bake::Brush> g_propOccluders;
+
+Respawn::Bake::Brush TrianglePrism(const V3 (&p)[3], bool &ok) {
+    constexpr double thickness = 0.025;
+    Respawn::Bake::Brush prism;
+    const V3 cross = Respawn::Bake::cross(p[1] - p[0], p[2] - p[0]);
+    ok = Respawn::Bake::length(cross) >= 1e-8;
+    if (!ok) return prism;
+    const V3 n = Respawn::Bake::normalize(cross);
+    prism.mins = Respawn::Bake::vmin(p[0], Respawn::Bake::vmin(p[1], p[2])) - V3{thickness, thickness, thickness};
+    prism.maxs = Respawn::Bake::vmax(p[0], Respawn::Bake::vmax(p[1], p[2])) + V3{thickness, thickness, thickness};
+    const double d = Respawn::Bake::dot(n, p[0]);
+    prism.planes = {{n.x, n.y, n.z, d + thickness}, {-n.x, -n.y, -n.z, -d + thickness}};
+    for (int k = 0; k < 3; ++k) {
+        const V3 edge = Respawn::Bake::normalize(Respawn::Bake::cross(p[(k + 1) % 3] - p[k], n));
+        prism.planes.push_back({edge.x, edge.y, edge.z, Respawn::Bake::dot(edge, p[k])});
+    }
+    return prism;
+}
+}
+
+void Titanfall2::AddPropOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c) {
+    const V3 p[3] = {{a.x(), a.y(), a.z()}, {b.x(), b.y(), b.z()}, {c.x(), c.y(), c.z()}};
+    bool ok = false;
+    Respawn::Bake::Brush prism = TrianglePrism(p, ok);
+    if (ok) g_propOccluders.push_back(std::move(prism));
+}
+
+
 /*
     EmitLighting()
     Bakes lightmaps for every recorded chart and fills the lighting lumps
@@ -821,7 +858,17 @@ void Titanfall2::EmitLighting(const entity_t &world) {
             }
         }
     }
+    // Lightmaps also take static prop shadows: retail's do. On recovered Township the
+    // courtyard under its props baked a sky factor 1.44x retail's without them, the same
+    // ratio as the sky term in game (TF2-13). Probes and cubemaps keep the world-only set:
+    // a prop's own probe often sits inside it (origin + 32) and would bake black.
+    std::vector<Respawn::Bake::Brush> withProps = brushes;
+    withProps.insert(withProps.end(), g_propOccluders.begin(), g_propOccluders.end());
+    const std::size_t propTriangles = g_propOccluders.size();
+    std::vector<Respawn::Bake::Brush>().swap(g_propOccluders);
+    const Respawn::Bake::Occluders lightmapOccluders(std::move(withProps));
     const Respawn::Bake::Occluders occluders(std::move(brushes));
+    Sys_Printf("%9zu static prop triangles occlude lightmap light\n", propTriangles);
 
     // Page sizes: used area rounded up to a power of two, as retail pages are.
     std::vector<Respawn::Bake::PageSize> pages;
@@ -914,7 +961,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     try {
         REMAP_STAGE("  lightmap bake");
         result = Respawn::Bake::bake(Titanfall::Bsp::lightmapCharts, pages, Titanfall2::Bsp::bakeLights,
-                                     Titanfall2::Bsp::ambient, occluders, options);
+                                     Titanfall2::Bsp::ambient, lightmapOccluders, options);
     } catch (const std::exception &error) {
         Error("Lightmap bake failed: %s", error.what());
     }

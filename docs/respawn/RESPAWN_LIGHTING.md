@@ -266,12 +266,14 @@ Implemented in `tools/remap/source/respawn/lightbake.h` (tested by
    they used to be shrunk as a whole. Page sizes are rounded up to powers of two, as retail pages are.
 2. Lit material sorts point at their page, and vertex UVs are normalised to it.
 3. For each texel, the four realtime lights with the highest contribution ×
-   visibility get slots. Suns keep their slot even when fully shadowed, as
-   retail does. Lights behind walls give up their slot. Each chart gets one RTL
-   page holding at most 63 lights.
+   visibility get slots. A sun keeps its slot only where it reaches the texel or one
+   of its eight neighbours in the same chart, as retail does (TF2 only; see
+   [Sun slots and prop shadows](#sun-slots-and-prop-shadows-20-december-2026)).
+   Lights behind walls give up their slot. Each chart gets one RTL page holding
+   at most 63 lights.
 4. Shadow masks, and static (`realtime 0`) lights, average four sub-texel
-   rays against opaque, non-sky world brushes. Sky brushes let sun and sky
-   rays through. A texel whose ray origin is inside a brush is first moved
+   rays against opaque, non-sky world brushes and, in TF2, static props not
+   flagged `0x10`. Sky brushes let sun and sky rays through. A texel whose ray origin is inside a brush is first moved
    within its footprint; if it stays buried it copies a visible texel of its
    chart (see [Bake quality](#bake-quality-18-november-2026)).
 5. SKY B is the bent sky direction × ∛(sky visibility), using 16
@@ -848,6 +850,67 @@ to 1.26.
 Evidence: `.local/respawn/parity/mp_lf_stacks/` (`albedo_20261219.sh`,
 `bake_albedo.py`), `parity/mp_lf_township/` (`township_setup.py`,
 `albedo_20261219.sh`), `parity/spec_20261219.sh`, `parity/skya_mean.py`.
+
+## Sun slots and prop shadows (20 December 2026)
+
+**The shader's terms, measured in game.** TF2's engine and material system have console
+variables that switch off one term each: `mat_sun_scale`, `mat_sky_scale` (the
+`c_skyColor` term) and `mat_envmap_scale` (cubemap reflection). `mat_disable_lightmaps`
+had no visible effect. A term's share of a frame is the luminance lost when it is
+switched off (`parity_capture.py` with `PARITY_SETS`, then `parity/terms.py`; a last
+"again" pass confirms the resets restore the frame, drift at most 1.6%). Summed over the
+seven poses, remap against retail, retail albedo:
+
+| Build | Map | Sun | Sky | Cubemap | Rest | Luminance | Error |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 19 December | Township | 1.03 | 1.40 | 1.64 | 1.06 | 1.044-1.261 | 0.042-0.073 |
+| 19 December | Stacks | 0.96 | 1.03 | 0.77 | 1.18 | 0.998-1.217 | 0.035-0.063 |
+| Props shadow (below) | Township | 1.05 | 1.24 | 1.56 | 0.95 | 0.986-1.167 | 0.035-0.052 |
+| Props shadow (below) | Stacks | 0.97 | 0.90 | 0.69 | 1.02 | 0.927-1.109 | 0.030-0.053 |
+
+**Static props shadow lightmaps.** Township's brightest view had a sky term 1.85 times
+retail's on its courtyard floor, while remap's floor texels, averaged over the map, had
+less sky than retail's. A slab at z = 8 in front of the camera had a sky factor of 0.407
+against retail's 0.284, the same 1.44 as the sky term in game. Marking texels in SKY B
+(`lighting-survey/mark_texels.py`) and zeroing SKY B (`plane_edit.py skyb_zero`) showed
+the floor draws from SKY B as the shader reading says. The difference was the
+occluders: the TF2 baker traced world brushes and recovered world meshes only, never
+static props, so it baked the courtyard as open sky under Township's buildings. Static
+props now block lightmap rays (thin prisms around each triangle, as in the Apex baker).
+Probes and cubemaps keep the world-only occluders: a prop's own probe sits at its origin
++ 32, often inside the prop, and would bake black.
+
+**Props flagged `0x10` cast no shadow.** On ten retail maps none of the props whose
+static-prop flags have `0x10` is in the cascaded shadow tree (0x64): 0 of 561 on
+Township, 0 of 1,124 on Angel City, 0 of 9,901 on Colony. They are foliage and the
+skybox vistas, and `0x10` is Source's `STATIC_PROP_NO_SHADOW`. remap had put every prop
+in the tree; it now leaves these out there and in the lightmap occluders. With all props
+occluding, Township's vista (flags `0x54`) hid the sun from most texels and the frames
+fell to 0.62-1.05 of retail's.
+
+**Sun slots.** Retail gives a texel the sun's RTL slot only where the sun reaches it or a
+neighbour: on Stacks, Township, Angel City, Homestead and Rise, 99.6-100% of sun slots
+with mask 0 are one texel from a texel with mask above 0 (`lighting-survey/sun_dilation.py`).
+remap gave every texel facing the sun a slot: 63-67% of texels against retail's 15-25%,
+and 52-80% of its sun slots had mask 0. With the rule, Township has 16.9% (retail 14.9%)
+and Stacks 35.5% (25.1%). In game the frames did not change, because the shader lights a
+texel with a sun slot through the cascaded shadow maps and these views are inside the
+cascades; beyond them, a slot on a shadowed texel would let the sun in.
+
+**Still open.** Remap's average sky factor is now below retail's (Township 0.177 against
+0.256, Stacks 0.249 against 0.348) while the sky term in Township's views is 1.24 times
+retail's, so retail's props block less sky on average than their render meshes do here
+(perhaps lower-detail meshes or shorter rays). Cubemap reflections are 1.56 times
+retail's on Township and 0.69 times on Stacks. Retail puts only some of its other props
+in the cascaded shadow tree (353 of 1,008 with flags `0x4` on Township); the rule is
+not known.
+
+Evidence: `.local/respawn/parity/` (`sunslot_20261220.sh`, `terms_20261220.sh`,
+`props_20261220.sh`, `terms.py`, `term_map.py`, `copy_flags.py`; captures
+`capture-*-r20-*`), `lighting-survey/` (`texel_pair.py`, `sun_slots.py`,
+`sun_dilation.py`, `local_slots.py`, `region_terms.py`, `mesh_flags.py`, `topdown.py`,
+`uv_overlap.py`). Copying retail's mesh and texture-data flag bits (`0x800`, `0x10`,
+`0x20`, which remap does not write) into remap's Township changed nothing in game.
 
 ## Remaining work
 

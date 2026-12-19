@@ -98,7 +98,9 @@ namespace Titanfall2 {
         int32_t   flags;
         int32_t   textureData;
         int32_t   parent;
-        float     unknown[3];
+        float     emitterRadius;      // "_emitter_radius" (point/spot; 0 for environments)
+        float     unknown;            // 0 on every retail light read
+        float     specularIntensity;  // "_specular_intensity" (point/spot; 0 for environments)
     };
     static_assert(sizeof(WorldLight_t) == 112, "R2 v3 world lights are 112 bytes");
 

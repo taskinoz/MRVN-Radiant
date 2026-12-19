@@ -675,10 +675,16 @@ void Titanfall2::CollectLight(const entity_t &e) {
             pending.record.stopdot = light.cosInner;
             pending.record.stopdot2 = light.cosOuter;
             pending.record.exponent = DoubleForKey(e, "_exponent", 1);
-            pending.record.unknown[2] = 1.0f;  // retail spotlights store 1 here
         } else {
             pending.record.normal = Vector3(1, 0, 0);
         }
+        // The record's last floats are the entity's "_emitter_radius" and
+        // "_specular_intensity" (the middle one is 0): all 218 point and spot lights of
+        // retail Township and 127 of Stacks match their keys. Retail spots are mostly
+        // 0.05-0.5; writing 1 gave every spot full specular on glossy floors (TF2-13).
+        // Without the key, spots keep 1 and points 0, as before.
+        pending.record.emitterRadius = float(DoubleForKey(e, "_emitter_radius", 0));
+        pending.record.specularIntensity = float(DoubleForKey(e, "_specular_intensity", spot ? 1 : 0));
         pendingLights.push_back(pending);
     } catch (const std::exception &error) {
         Sys_FPrintf(SYS_WRN, "WARNING: Skipping %s at %s: %s\n", e.classname(), e.valueForKey("origin"), error.what());

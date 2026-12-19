@@ -245,6 +245,13 @@ Implemented in `tools/remap/source/respawn/lightbake.h` (tested by
   October). A worldspawn `_lightscale` key multiplies every point and spot
   light. The earlier "flat" report came from the old 0.2.1 build, which had no
   baked lights.
+- **Last three floats (v3, +100):** `_emitter_radius`, 0, `_specular_intensity`
+  for every point and spot light; 0 for environment lights. About 29,000 lights on
+  the 36 retail maps match their keys (one differs on Relic;
+  `lighting-survey/wl_keys.py`, `results/wl_keys.txt`). The shader's hardware-light
+  record carries the same values (`emitterRadius`, `specularIntensity`). remap wrote
+  1 for every spot until 19 December 2026, where retail spots mostly use 0.05-0.5;
+  without the key, spots still get 1 and points 0.
 - **`_pbr_falloff 1`:** these lights store intensity ×100000. The writer emits
   that scale and flag 32 (baked), 40, 56 or 104 as appropriate, after applying
   `_lightscale` to the underlying intensity.
@@ -773,7 +780,9 @@ of the probe ambient at its origin. Mean × CMA has a median of 0.29-0.40 on mos
 maps (Stacks 0.29, Forwardbase Kodai 0.36, Homestead 0.32, Township 0.36, s2s 0.32).
 remap wrote 1.58 on Stacks: its cubemaps held albedo × irradiance and the full ambient as
 sky radiance. A Lambertian surface's radiance is albedo × irradiance / π, and a sky that
-gives irradiance E has radiance E / π. remap's cubemaps now take the 1/π.
+gives irradiance E has radiance E / π: a surface under a uniform sky of radiance L
+receives ∫ L cos θ dω = π L over its hemisphere, so going back from irradiance to
+radiance divides by π. remap's cubemaps now take the 1/π.
 
 **In game, Stacks** (bounce 0 and ambient 0 rebake, `.local/respawn/parity/mp_lf_stacks/`,
 `cubescale_20261219.sh`; frame luminance and error against retail, seven poses):
@@ -800,6 +809,45 @@ In game, luminance against retail 1.307-2.185 (error 0.136-0.217) at scale 1, 1.
 1.0-1.18): remap's probes at the cubemaps are twice as bright on this rebake, a separate
 error. Forwardbase Kodai was not tried: its recovered project, about 800k patches, was
 still loading after 25 minutes.
+
+## Retail albedo and light specular in parity rebakes (19 December 2026)
+
+A recovered project names retail materials but has no images, so remap baked every
+surface at the placeholder albedo 0.5. Retail's mean albedo is much darker:
+face-weighted linear luminance 0.094 on Stacks and 0.078 on Township.
+`tools/respawn/recovered_albedo.py` writes a 4x4 image of each material's mean colour
+from RSX's `txtr` export of the user's own paks (the level pak's latest patch and
+`common(NN).rpak`), covering 99.9% and 99.5% of faces. The images stay local.
+Township's prop models also had to be extracted (`flowstate-map/extract_map_models.py`,
+which now writes under `project/assets/`). In game, default settings, retail's cubemap
+origins, frame luminance against retail:
+
+| Map, build | SKY A mean | Luminance | Error |
+| --- | --- | --- | --- |
+| Stacks, retail | 0.338 | 1 | — |
+| Stacks, placeholder albedo | 0.643 | 1.151-2.045 | 0.090-0.247 |
+| Stacks, retail albedo | 0.255 | 1.000-1.215 | 0.035-0.063 |
+| Stacks, retail albedo, bounce 0 | 0.179 | 0.976-1.104 | 0.032-0.052 |
+| Stacks, retail albedo, light specular | | 1.001-1.224 | 0.035-0.064 |
+| Township, retail | 0.136 | 1 | — |
+| Township, placeholder albedo, props | 0.293 | 1.218-1.761 | 0.076-0.149 |
+| Township, retail albedo, props | 0.074 | 1.066-1.400 | 0.047-0.086 |
+| Township, the same with light specular | | 1.052-1.264 | 0.040-0.071 |
+
+So the "default bake's other terms" left open after the cubemap fix were mostly the
+placeholder albedo of the test projects; the bounce default of 1 stays. With real
+albedo remap's SKY A is now below retail's (0.255 against 0.338, 0.074 against 0.136),
+and on Township the sky factor too (0.195 against 0.252, `skyterm.py`).
+
+Township's worst view still showed a specular sheen on a trench retail draws dark.
+The world-light records gave every spot specular intensity 1; retail's carry the
+entity's `_specular_intensity` (see [World lights](#world-lights-from-envent-keys)).
+With that fixed, the records equal retail's and Township's worst view drops from 1.40
+to 1.26.
+
+Evidence: `.local/respawn/parity/mp_lf_stacks/` (`albedo_20261219.sh`,
+`bake_albedo.py`), `parity/mp_lf_township/` (`township_setup.py`,
+`albedo_20261219.sh`), `parity/spec_20261219.sh`, `parity/skya_mean.py`.
 
 ## Remaining work
 

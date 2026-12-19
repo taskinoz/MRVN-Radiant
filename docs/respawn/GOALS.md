@@ -157,6 +157,10 @@ because a retail-complete map needs AI and titan navigation.
     only through SKY B (`c_skyColor`). SKY A holds no sky term, as the survey found (SKY A
     does not follow the ambient), so the `_ambientscale` share remap bakes into SKY A adds
     the ambient twice.
+  - 19 December 2026: with retail albedo in the test projects, the default bake (bounce 1,
+    `_ambientscale` 0.04) is close to retail in game on Stacks and Township (TF2-13), and its
+    SKY A is lower than retail's, not higher. The double-counted ambient above still
+    stands; its share of SKY A changed luminance by 1-2% on Stacks.
 - [ ] **ALL-11 Bake quality** `[missing]`: TF1, TFO and TF2 have one diffuse
   bounce and chart filtering. Apex has no bounce. In Apex, props and patches
   don't occlude baked light, and the 32-ray sky term leaves jagged bands on some
@@ -897,6 +901,18 @@ also work.
     1.22-1.73x after. remap now divides by pi (`_cubemapscale` multiplies further).
     Still open: the default bake's other terms (Township and Stacks 1.2-2.3x at default
     settings), and remap's probe ambient at Township's cubemaps, twice retail's (CMA).
+  - 19 December 2026, later: those other terms were the test projects' placeholder
+    albedo 0.5; retail's mean is 0.094 (Stacks) and 0.078 (Township).
+    `tools/respawn/recovered_albedo.py` gives a recovered project retail's mean colour
+    per material from the user's own paks. And remap wrote specular intensity 1 into
+    every spot's world-light record, where retail carries the entity's
+    `_specular_intensity` (and `_emitter_radius`) on about 29,000 lights of the 36 maps;
+    fixed. In game at default settings: Stacks 1.00-1.22x (error 0.035-0.064), Township
+    1.05-1.26x (0.040-0.071), from 1.15-2.05x and 1.22-1.76x. Left: remap's SKY A is now
+    below retail's (Stacks 0.255 against 0.338, Township 0.074 against 0.136) while the
+    frames are still up to 26% brighter, so a runtime term (sun or specular) is still
+    high in some views. See
+    [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#retail-albedo-and-light-specular-in-parity-rebakes-19-december-2026).
     Evidence: `.local/respawn/parity/mp_lf_stacks/`, `parity/mp_lf_township/`
     (`cubescale_20261219.sh`), `lighting-survey/cube_survey.py`; notes in
     [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#cubemaps-against-retail-19-december-2026).

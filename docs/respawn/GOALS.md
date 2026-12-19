@@ -753,8 +753,13 @@ also work.
 
 ### Map format
 
-- [ ] **TF2-01 Approximate record fields** `[wrong]`: resolve the fields still
+- [x] **TF2-01 Approximate record fields** `[wrong]`: resolve the fields still
   approximated against the 14 sampled retail maps and the pinned engine.
+  - Closed 19 December 2026. The notes listed four approximations
+    ([RESPAWN_TF2_LUMPS.md](RESPAWN_TF2_LUMPS.md#open-questions)), now each settled or
+    tracked on its own: bevel indices (TF2-08, the functional rule is kept: no game builds
+    bevels), CMA (TF2-15, the retail rule since 1 December), mesh cubemap choice (TF2-34,
+    checked on glossy floors) and the 15 flat-triangle tie exceptions (TF2-09).
 - [x] **TF2-02 World light v1/v2 records** `[missing]`: the compiler reads them
   but doesn't emit them.
   - Closed 27 November 2026, not needed: all 14 sampled retail TF2 maps use

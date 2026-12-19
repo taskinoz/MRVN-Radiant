@@ -153,6 +153,9 @@ See [portal research](RESPAWN_TRICOLL_PORTALS.md).
   writes the shared-vertex supporting-plane rule instead; native sweeps show it
   matches or approaches native brush contacts and never passes them. See
   [production triangle bevels](RESPAWN_TRICOLL_PORTALS.md#production-triangle-bevels-and-header-grouping-6-november-2026).
-  Byte parity with retail's lists remains open.
-- **CMA:** see above.
-- **Cubemap choice:** retail mesh assignment is not purely nearest.
+  Byte parity with retail's lists remains open; the functional rule is kept
+  (GOALS TF2-08: no game builds bevels).
+- **CMA:** settled; see above and GOALS TF2-15.
+- **Cubemap choice:** retail mesh assignment is not purely nearest, and no simple rule
+  found fits better than remap's (60.8% of 237,248 meshes). Where it fits worst
+  (Forwardbase Kodai) it looks like retail in game (GOALS TF2-34).

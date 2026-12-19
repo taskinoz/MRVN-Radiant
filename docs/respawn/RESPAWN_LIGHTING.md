@@ -675,6 +675,75 @@ errors partly cancel; the bright term is on the surfaces (SKY B or the materials
 Retail's probes in remap's BSP crashed the client. The decompiler now writes retail's
 cubemap origins (CUBEMAPS lump) as `env_cubemap`, so later rebakes have all six.
 
+## The world pixel shader (19 December 2026)
+
+The meaning of each plane, read from the shader the client runs instead of fitted to
+captures. RSX exported the shaders of retail `mp_coliseum.rpak` (sha256 `e25f041d...`,
+`rsx_nogui -export --exporttypes shdr`), and the Windows SDK's `fxc -dumpbin`
+disassembled `uberSamp2222_wld_ps` variant 4 (sha256 `65eac0d6...`). The constant buffers
+and resources keep their names. Nothing extracted is kept in the repository
+(`.local/respawn/tf2-shaders/`).
+
+| Slot | Name | Plane |
+| --- | --- | --- |
+| t9 | `lightmapTexture0` | SKY A |
+| t10 | `lightmapTexture1` | SKY B |
+| t35 | `lightmapTexture_RealTimeLightIDs` | RTL A |
+| t36 | `lightmapTexture_RealTimeLightVisibilities` | RTL B |
+| t37 | `lightmapTexture_RealTimeLightOverflows` | RTL C |
+| t33 | `s_realTimeLightIDs` | RTL pages (63 entries a page) |
+| t32 | `s_globalLights` | hardware lights, 112 bytes: `color, shadowIndex, pos, rcpMaxRadius, spotDir, spotBias, spotExpSel, attenLinear, attenQuadratic, shdFlags, spotAxisX, rcpMaxRadiusSq, spotAxisY, emitterRadius, specularIntensity, highlightSize, isSun, isRealTime` |
+| t42 | `g_cubemapSamples` | one float `ambient` per cubemap (the CMA value) |
+
+The diffuse ambient, with N the normal-mapped normal, Ng the vertex normal and L = |B|:
+
+```
+A    = SKYA.rgb * (SKYA.a * 3.984375 + 0.015625)
+B    = SKYB.rgb * 2.007874 - 1
+diffuse ambient = A * dot(N, Ng)
+                + c_skyColor * saturate(0.5 * L * (dot(N, B) + max(L*L, dot(N, B))))
+specular scale  = saturate(cubemap ambient * (lum(A) + L * lum(c_skyColor)))
+```
+
+- **SKY B:** for a surface facing along B the sky factor is L squared. remap writes
+  L = cbrt(sky fraction), so such a surface gets the fraction to the power 2/3.
+  Computed per charted texel with each texel's normal (`lighting-survey/skyterm.py`), the
+  factor on retail Stacks is mean 0.338 (up 0.499, side 0.287, down 0.112) and on remap's
+  bounce-0 rebake 0.322 (0.504, 0.240, 0.130). So SKY B is not the term that makes remap's
+  surfaces brighter (TF2-13). SKY A is 0.338 against 0.179, as measured before.
+- **The sun:** the loop over RTL A's four slots looks up each hardware light and takes
+  the RTL B channel of the first one with `isSun`. The cascaded shadow maps are sampled
+  only where that visibility is above zero, and multiply it. Bit 0 of
+  `c_globalLightingFlags` replaces the baked visibility with 1 (with bit 1, 0.00001).
+  That explains why the sun mask set to 0 or 255 changed nothing on retail Stacks:
+  in that game state the baked sun visibility is ignored.
+- **RTL C** (`RealTimeLightOverflows`) and the light-luxel buffers are read only when
+  `c_debugInt` is 503 or 504, a debug view. remap writes zero, which is correct.
+- **Specular** is scaled by the cubemap's ambient (CMA, TF2-15) times the texel's own
+  ambient, so a darker cubemap (larger CMA) or more SKY A gives stronger reflections.
+  remap's brighter specular on Stacks floors goes through this term.
+- **`c_maxLightingValue`** caps the lit colour's brightest channel and keeps the hue
+  (`c * M / max(max(c.rgb), M)`). `c_envMapLightScale` multiplies the cubemap reflection.
+
+**Titanfall 1** (`shaders/fxc/lightmappedgeneric_ps50.vcs` from the mp_common VPK, 529 MB of
+raw DXBC combos; the combo that binds both lightmaps, the realtime-light plane and the sun's
+shadow maps, disassembled the same way):
+
+```
+A      = SKYA.rgb * (SKYA.a * 3.984375 + 0.015625)
+B      = SKYB.rgb * 2.007874 - 1;  sunVis = 1 - SKYB.a
+sun    = c_sunColor * saturate(dot(N, c_sunDir)) * lerp(sunVis, CSM, cascade weight) * cloud mask
+sky    = c_skyColor * (1 - L*L * (1 - dot(N,Ng)^2)) * saturate(0.5 L (dot(N,B) + max(L*L, dot(N,B))))
+colour = (A * dot(N,Ng)^2 + sky + sun) * c_lightmapTint + realtime lights + c_ambientColor
+```
+
+- SKY B alpha is the baked sun shadow, used beyond the cascaded shadow maps.
+- `lightmapTexture_RealTimeLights` is `uint4`: four 8-bit hardware-light indices, 255 ends
+  the list, index + 32 in `s_globalLights` (96-byte records). Nothing else is in the plane;
+  local lights shadow through realtime shadow maps (`t_shadowMaps`).
+- Realtime falloff is `1 + l x + q x^2` with x = d / radius, the same polynomial the
+  world-light records carry.
+
 ## Remaining work
 
 Updated 6 November 2026; the earlier list predated work since done (bounce

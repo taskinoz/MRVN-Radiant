@@ -153,6 +153,10 @@ because a retail-complete map needs AI and titan navigation.
   was calibrated on Coliseum, the dimmest retail map. Decoded retail SKY A
   medians span 0.013–0.277, so no single default matches retail. Choose a
   per-map calibration rule backed by captures.
+  - 19 December 2026, from the TF1 and TF2 world shaders: the sky ambient reaches surfaces
+    only through SKY B (`c_skyColor`). SKY A holds no sky term, as the survey found (SKY A
+    does not follow the ambient), so the `_ambientscale` share remap bakes into SKY A adds
+    the ambient twice.
 - [ ] **ALL-11 Bake quality** `[missing]`: TF1, TFO and TF2 have one diffuse
   bounce and chart filtering. Apex has no bounce. In Apex, props and patches
   don't occlude baked light, and the 32-ray sky term leaves jagged bands on some
@@ -282,9 +286,14 @@ edges.
 - [ ] **TF1-09 Patch collision breadth** `[unproven]`: backfaces, transformed
   patch entities, all orientations, moving props, projectile masks and titan
   hulls. Four dome hull cases are unresolved.
-- [ ] **TF1-10 `TRICOLL_BEVEL_INDICES` selection** `[wrong]`: the current rule is
+- [x] **TF1-10 `TRICOLL_BEVEL_INDICES` selection** `[wrong]`: the current rule is
   a functional superset, not retail's selection. Decode the retail rule or
   record the decision to keep the functional one.
+  - 19 December 2026, decided: keep the functional rule. No game builds bevels: TF2's
+    `engine.dll` only loads them (`CollisionBSPData_LoadTriColl`), TFO's DLLs do not name
+    them, and Respawn's compiler shipped with no game. The corpus studies
+    (`.local/respawn/bevel-*`) found no selection rule. The superset is what the engine needs
+    to collide and is checked in game; collision breadth stays under TF1-09 and TF2-10.
 - [ ] **TF1-11 Water** `[unproven]`: `LEAF_WATER_DATA` cell assignment against
   real visibility cells (single-cell maps especially), sloped and multiple
   volumes, submerged props and buoyancy breadth.
@@ -293,8 +302,11 @@ edges.
 
 ### Lighting, shadows and reflections
 
-- [ ] **TF1-13 RTL channels** `[research]`: only the slot layout is decoded.
+- [x] **TF1-13 RTL channels** `[research]`: only the slot layout is decoded.
   Decode the remaining channels against shader behaviour.
+  - Closed 19 December 2026 from the same shader: the plane is `uint4`, four 8-bit
+    hardware-light indices (255 ends the list; index + 32 in `s_globalLights`). There are no
+    other channels; local lights shadow through realtime shadow maps.
 - [ ] **TF1-14 Light brightness equivalence** `[unproven]`: point, spot, sun and
   `_pbr_falloff` lights against retail captures.
 - [x] **TF1-15 Light style runtime probe** `[missing]`: never run on TF1 (TF2
@@ -302,8 +314,14 @@ edges.
   - Done 27 November 2026: style 2 on all three spot records; 12 frames over
     about 27 s in R1Delta 3.0.5 matched the style-0 baseline within ±3% (HUD
     text only). Contact sheet `tf1-style2-contact.png` (HV-02).
-- [ ] **TF1-16 SKY A/B meaning** `[research]`: no shader validation of the
+- [x] **TF1-16 SKY A/B meaning** `[research]`: no shader validation of the
   sky planes.
+  - Closed 19 December 2026 from TF1's `lightmappedgeneric_ps50` (mp_common VPK; a
+    full-lighting combo disassembled with `fxc -dumpbin`): SKY A is the same RGBM, weighted by
+    dot(N, Ng) squared; SKY B RGB is the bent sky vector and 1 - alpha the baked sun
+    visibility, used beyond the cascaded shadows; the sky is `c_skyColor` times
+    (1 - L^2 (1 - dot(N, Ng)^2)) times TF2's sky factor; the sum is multiplied by the
+    material's `c_lightmapTint`, and `c_ambientColor` is added. remap writes these meanings.
 - [ ] **TF1-17 Projected shadows** `[unproven]`: controlled image comparison of
   opaque and alpha-tested shadow casters. Only a hand-stripped control has
   shown the shadow difference, never the compiler's opt-out.
@@ -692,10 +710,21 @@ check; only the TFO-specific gaps are listed here.
   the stronger shadow evidence but no controlled image comparison.
 - [ ] **TFO-05 Mod package from a clean install** `[unproven]`: the TFO mod
   package with custom assets, using the recorded content-mod set.
-- [ ] **TFO-06 Stock `mp_colony` ENT sidecars** `[research]`: the declared
+- [x] **TFO-06 Stock `mp_colony` ENT sidecars** `[research]`: the declared
   partition files were not found in the scanned loose tree. The map loads, but
   its entities, triggers and navigation weren't checked.
 - Sentry: the local DLL patch stays in place for testing. It isn't a goal.
+  - Closed 19 December 2026: the five sidecars are in
+    `Mods/Titanfall1.Content.Shared/mod/maps/` beside the BSP (sha256 `76500eeb...`) and its
+    67 `.bsp_lump` files; the 25 November audit did not scan that folder. The partition lump
+    declares `01* env fx script snd spawn`. In game (TFO Core 135, Sentry patch, ARES
+    `entity_snapshot`) the server holds the spawn partition's 38 drop-pod, 38 human and 16
+    titan spawnpoints, the script partition's 114 `traverse` and 3 `info_hardpoint`, the env
+    partition's 2 `sky_camera`, and the BSP's 18 `trigger_indoor_area`, 14
+    `trigger_soundscape` and 3 `trigger_capture_point`; its 226 `ai_hint` are the 226
+    `info_node_cover_stand`. `_fx` and `_snd` entities are client-side. TFORevive's
+    `mp_colony.ain` carries the BSP's navigation CRC (0x4874194e). Evidence
+    `.local/respawn/tfo-colony/`.
 
 ---
 
@@ -725,8 +754,12 @@ also work.
 
 - [ ] **TF2-05 Culling parity** `[unproven]`: full culling on a large authored
   map, plus water portals, global environment cells and leaks.
-- [ ] **TF2-06 Runtime area portals** `[missing]`: authored area portals don't
+- [x] **TF2-06 Runtime area portals** `[missing]`: authored area portals don't
   open or close at runtime.
+  - Closed 19 December 2026, not in the engine: TF2's `engine.dll`, `server.dll` and
+    `client.dll` hold no area-portal code or class (no `func_areaportal`, no `areaportal`
+    string), and no sampled retail TF1, TF2 or Apex S3 map places one. Visibility is the cell
+    and portal graph alone.
 - [ ] **TF2-07 Default visibility** `[wrong]`: without `_viewportals "1"` the
   map is a single cell. Retail maps are multi-cell, so the opt-in path should
   become the proven default.
@@ -759,9 +792,14 @@ also work.
 
 ### Collision
 
-- [ ] **TF2-08 Bevel generation** `[wrong]`: exact retail bevel parity and the
+- [x] **TF2-08 Bevel generation** `[wrong]`: exact retail bevel parity and the
   `TRICOLL_BEVEL_INDICES` selector. Vertex/edge adjacency is ruled out: 12,658
   of 20,067 Coliseum references have no shared vertex.
+  - 19 December 2026, decided: keep the functional rule. No game builds bevels: TF2's
+    `engine.dll` only loads them (`CollisionBSPData_LoadTriColl`), TFO's DLLs do not name
+    them, and Respawn's compiler shipped with no game. The corpus studies
+    (`.local/respawn/bevel-*`) found no selection rule. The superset is what the engine needs
+    to collide and is checked in game; collision breadth stays under TF1-09 and TF2-10.
 - [ ] **TF2-09 Flat-triangle tie exceptions** `[research]`: 15 triangles in six
   maps don't follow the tie rule. Explain or reproduce them.
 - [ ] **TF2-10 Collision breadth** `[unproven]`: backfaces, transforms, moving
@@ -771,11 +809,27 @@ also work.
 - [ ] **TF2-11 Water** `[missing]`: authored water volumes with buoyancy and
   underwater checks. `LEAF_WATER_DATA` and `PHYSICS_LEVEL` are empty in retail;
   document why.
+  - 19 December 2026: water is collision contents. TF2 finds it with `CONTENTS_WATER`
+    traces (`TRACE_MASK_WATER`, `CWaterTraceFilter`); retail mp_drydock has a primitive with
+    contents 0x20, and both retail water maps leave LEAF_WATER_DATA and PHYSICS_LEVEL empty.
+    remap already writes `$contentflag water` brushes into the collision as 0x20.
+  - In game 19 December 2026 (Northstar, `.local/respawn/tf2-water/`): a 512-unit pool of
+    `$compileflag nodraw` + `$contentflag nonsolid water`, surface at z -16. A server
+    `TraceLine` down with `TRACE_MASK_WATER` stops at -15.97 over the pool and passes the dry
+    floor; the brush-only mask goes through the water to the pit floor (-127.97). Left: a
+    player entering the water (`player_enter_water`) and whether any retail map has fluid
+    data for buoyancy (both retail water maps leave PHYSICS_LEVEL empty).
 
 ### Lighting, shadows and reflections
 
-- [ ] **TF2-12 RTL and SKY channel meaning** `[research]`: the planes respond in
+- [x] **TF2-12 RTL and SKY channel meaning** `[research]`: the planes respond in
   game, but there is no shader-level decode or retail exposure match.
+  - Closed 19 December 2026 from the world pixel shader
+    ([RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#the-world-pixel-shader-19-december-2026)):
+    SKY A is an RGBM fill weighted by dot(N, Ng); SKY B is the bent sky vector that applies
+    `c_skyColor`, about its length squared for a surface facing it; RTL A selects four
+    hardware lights; RTL B is their visibility (the sun's gates the cascaded shadows);
+    RTL C is `RealTimeLightOverflows`, read only in debug views 503 and 504.
 - [ ] **TF2-13 Brightness parity** `[partial]`: retail fill spans about 20×;
   see ALL-10.
   - 3 December 2026: the bounce in SKY A is too strong against retail. Decoded linear
@@ -799,6 +853,11 @@ also work.
     frame luminance, SKY B at full length 1.07-1.36x, and the sun's RTL mask (0 or 255
     everywhere) nothing. With SKY A off in both builds, remap's surfaces are still
     5-15% brighter, while remap's probes make props darker (0.59-0.93x).
+  - 19 December 2026: not SKY B. With the shader's formula and each texel's normal, the sky
+    factor is 0.338 on retail Stacks and 0.322 on remap's bounce-0 rebake (up-facing 0.499
+    and 0.504). The sun mask changed nothing because bit 0 of `c_globalLightingFlags`
+    replaces it. Left: the normal-mapped normal (the sky and SKY A terms use it, so tangent
+    frames matter) and specular, which the shader scales by CMA times the texel's ambient.
 - [x] **TF2-32 Suns of volume-claimed environments** `[gap]`: retail lights the
   lightmap inside each `light_environment_volume` with that environment's sun. On SP
   maps these are large regions (`sp_hub_timeshift`: 408k and 50k texels;
@@ -835,8 +894,16 @@ also work.
     so the menu stage owns its own casters, as in retail.
   - 5 December 2026, Northstar: retail Wargames with its physics data emptied shows the
     same fog from six spawns and above (within noise). The menu shadow mesh is untested.
-- [ ] **TF2-14 Switchable lights** `[research]`: entity I/O toggles or style
+- [x] **TF2-14 Switchable lights** `[research]`: entity I/O toggles or style
   strings, if any engine path exists. Feeds ALL-09.
+  - Closed 19 December 2026. Map lights do not switch: the server keeps Source's `light` and
+    `light_spot` inputs (`TurnOn`, `TurnOff`, `SetPattern`, `FadeToPattern`) and the
+    `lightstyles` table, but every retail world light has style 0 (ALL-09). Retail lights
+    and pulses from client script: `CreateClientSideDynamicLight(origin, angles, color,
+    radius)`, then `SetLightColor` each frame (`cl_titan_cockpit.nut`). In Northstar a client
+    script on the CMA fixture lit its dim room red (mean red 14 to 60) and left the other
+    rooms unchanged (`.local/respawn/tf2-dlight/`, `dlight-contact.png`). `light_dynamic`
+    (CDynamicLight: `m_On`, `m_LightStyle`) is in both DLLs too; not tested.
 - [x] **TF2-15 CMA value** `[unproven]`: the placeholder is 5.0 near menu anchors
   and 1.0 elsewhere. The in-game A/B contradicts a simple multiplier.
   - Solved 1 December 2026 ([RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md), Cubemaps): it is
@@ -1079,6 +1146,12 @@ shadows and trigger touch also work.
 - [ ] **APEX-12 Point and spot baking** `[unproven]`: the baker follows VRAD,
   so a `light` without `_quadratic_attn` has constant falloff. Check this
   against retail.
+  - 19 December 2026: out of date. No retail S3 `light` or `light_spot` (12,224) has
+    `_quadratic_attn`; all have `_fifty_percent_distance` and `_zero_percent_distance`. The
+    baker uses the record's own curve (`LocalLightFalloff`: 1 + linear d + quadratic d^2
+    through 100%, 50% and 0%, measured on 359 mp_rr_aqueduct records; PBR lights a windowed
+    inverse square), the polynomial TF1's world shader evaluates for realtime lights. Left: a
+    baked and a realtime light with the same keys side by side in R5Reloaded.
 - [ ] **APEX-13 Static-light RTL and probe references** `[missing]`: not
   reproduced from retail.
   - 1 December 2026, probes: the parent record (0x04) is brush, 0, 0, first reference,

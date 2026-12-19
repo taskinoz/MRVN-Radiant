@@ -885,6 +885,21 @@ also work.
     and 0.504). The sun mask changed nothing because bit 0 of `c_globalLightingFlags`
     replaces it. Left: the normal-mapped normal (the sky and SKY A terms use it, so tangent
     frames matter) and specular, which the shader scales by CMA times the texel's ambient.
+  - 19 December 2026: remap's cubemaps were 5-6x too bright. Checked in code first: the
+    `buildcubemaps` command is a stub in TF2, Apex S3 and S30, and real only in TF1/TFO
+    (Source's builder, which needs a `vtex_dll` retail does not ship). Retail cubemaps'
+    mean luminance times CMA has a median of 0.29-0.40 on most of the 36 maps; remap wrote
+    1.58 on Stacks, holding albedo x irradiance where a cubemap holds radiance (/pi). In
+    game on Stacks (bounce 0 rebake, retail's cubemap origins): luminance against retail
+    1.13-1.55x, with retail's cubemap lumps 0.97-1.06x, with remap's cubemaps / pi
+    1.00-1.19x (error 0.038-0.063 from 0.078-0.152). On Township (default bake) remap's
+    cubemaps were 3.1-3.4x retail's at the same origins; in game 1.31-2.19x before and
+    1.22-1.73x after. remap now divides by pi (`_cubemapscale` multiplies further).
+    Still open: the default bake's other terms (Township and Stacks 1.2-2.3x at default
+    settings), and remap's probe ambient at Township's cubemaps, twice retail's (CMA).
+    Evidence: `.local/respawn/parity/mp_lf_stacks/`, `parity/mp_lf_township/`
+    (`cubescale_20261219.sh`), `lighting-survey/cube_survey.py`; notes in
+    [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#cubemaps-against-retail-19-december-2026).
 - [x] **TF2-32 Suns of volume-claimed environments** `[gap]`: retail lights the
   lightmap inside each `light_environment_volume` with that environment's sun. On SP
   maps these are large regions (`sp_hub_timeshift`: 408k and 50k texels;

@@ -664,9 +664,14 @@ copy; editing only the sidecar changed nothing.
 | SKY A × 2 | 1.09-1.47 | 0.026-0.094 |
 | SKY B length → 1 | 1.07-1.36 | 0.020-0.072 |
 | Sun RTL mask → 255 or → 0 | 1.00 | ≤ 0.010 (noise) |
-| remap's cubemaps (2 instead of 6) | 1.00 | ≤ 0.008 |
+| remap's cubemaps (2 instead of 6)¹ | 1.00 | ≤ 0.008 |
 | remap's light probes | 0.59-0.93 | 0.032-0.089 |
 | remap rebake (bounce 0), SKY A × 0 | 0.80-1.11 | 0.021-0.060 |
+
+¹ Invalid: captured before 6 December 2026, when the renamed test level could not find
+the pakfile's cubemaps and every build drew the engine's fallback cubemap. Retail's
+cubemaps against remap's do differ in game; see
+[Cubemaps against retail](#cubemaps-against-retail-19-december-2026).
 
 The sun's lightmap mask has no visible effect in these views: the cascaded shadow
 maps shadow the sun. remap's probes are darker than retail's, and remap's surfaces
@@ -743,6 +748,58 @@ colour = (A * dot(N,Ng)^2 + sky + sun) * c_lightmapTint + realtime lights + c_am
   local lights shadow through realtime shadow maps (`t_shadowMaps`).
 - Realtime falloff is `1 + l x + q x^2` with x = d / radius, the same polynomial the
   world-light records carry.
+
+## Cubemaps against retail (19 December 2026)
+
+**The engines' `buildcubemaps`.** Read from each engine binary with `pefile` and
+`capstone` (`ConCommand` "buildcubemaps", help "Rebuild cubemaps.", traced to its callback):
+
+| Engine | Binary (sha256 prefix) | Callback | Builds cubemaps |
+| --- | --- | --- | --- |
+| TF1 (R1Delta) | `bin/x64_retail/engine.dll` | `0x34120` → `0x33a20` | Yes: Source's `buildcubemaps.cpp` (`c%d_%d_%d%s` faces, `vtex_dll`, `bsppack` into `maps/%s.bsp`). Retail ships neither DLL |
+| TFO | `Bin/engine.dll` (`39e2a1c8`) | static `ConCommand` at `0x7fc030`, callback `0x114cd0` → `0x1140f0` | Yes, the same code (`vtex_dll` `VTEX_003`, `bsppack` `IBSPPACK003`). Ships `bsppack.dll`, no `vtex_dll` |
+| TF2 | `bin/x64_retail/engine.dll` (`58eb1a1b`) | `0x4f1d0` → `0x4e450` | **No.** Stores a count, zeroes a convar and restores it on the next frame (`0x4e490`, beside `mat_reloadallmaterials`). Nothing is rendered or written |
+| Apex S3 | `r5apex.exe` (unpacked) | `0x1fd740` → `0x1fd710` | **No.** The same stub as TF2. `-exitaftercubemap` only quits (`0x22b0d8`). `buildcubemaps_async`, `_single_step`, `_index`, `_pvs_start_early` remain as cvars |
+| Apex S30 (Flowstate) | `r5apex_dx12.exe` | `0x239de0` | **No.** Parses the argument and returns. New cvars (`buildcubemaps_preconvolve`, `_default_cubemap`, `_first_pass_behavior`) but no builder |
+
+In Northstar, `buildcubemaps` on retail Stacks printed nothing and wrote no file
+(`.local/respawn/parity/buildcubemaps_probe.py`). So TF2 cubemaps cannot be rebuilt in
+game, and their units have to come from retail data. TFO could rebuild TF1 cubemaps if
+given a `vtex_dll`; not tried.
+
+**Retail units.** `lighting-survey/cube_survey.py` decodes every retail TF2 cubemap
+(32-pixel mip, all six faces) and compares its mean luminance with its CMA, the reciprocal
+of the probe ambient at its origin. Mean × CMA has a median of 0.29-0.40 on most of the 36
+maps (Stacks 0.29, Forwardbase Kodai 0.36, Homestead 0.32, Township 0.36, s2s 0.32).
+remap wrote 1.58 on Stacks: its cubemaps held albedo × irradiance and the full ambient as
+sky radiance. A Lambertian surface's radiance is albedo × irradiance / π, and a sky that
+gives irradiance E has radiance E / π. remap's cubemaps now take the 1/π.
+
+**In game, Stacks** (bounce 0 and ambient 0 rebake, `.local/respawn/parity/mp_lf_stacks/`,
+`cubescale_20261219.sh`; frame luminance and error against retail, seven poses):
+
+| Build | Luminance | Error |
+| --- | --- | --- |
+| remap, 2 cubemaps (old project) | 1.091-1.489 | 0.069-0.116 |
+| remap, retail's 5 play-space origins | 1.126-1.553 | 0.078-0.152 |
+| the same with retail's cubemap lump and pakfile | 0.969-1.060 | 0.021-0.051 |
+| remap's cubemaps × 1/π | 0.996-1.188 | 0.038-0.063 |
+| remap's cubemaps × 0.2 | 0.948-1.119 | 0.037-0.052 |
+
+The placement does not matter; the cubemaps' brightness does. CMA was already right
+(remap 0.73-0.84 against retail 0.68-0.79 at the same origins). What is left after 1/π
+fits the recovered project's placeholder albedo of 0.5 against Stacks' dark metal.
+
+**Township** (decompiled with `decompile_bsp.py export`, default bake;
+`parity/township_setup.py`, `parity/cubescale_20261219.sh mp_lf_township`): remap's
+cubemaps at the same origins were 3.1-3.4 times retail's mean (1.21 against 0.38, 0.86
+against 0.25, 1.58 against 0.47, 0.88 against 0.28), close to π, so after 1/π they match.
+In game, luminance against retail 1.307-2.185 (error 0.136-0.217) at scale 1, 1.224-1.728
+(0.076-0.156) after 1/π. The rest is the default bake's other terms, as on Stacks
+(1.2-2.3 at default settings). remap's CMA here is about half retail's (0.37-0.65 against
+1.0-1.18): remap's probes at the cubemaps are twice as bright on this rebake, a separate
+error. Forwardbase Kodai was not tried: its recovered project, about 800k patches, was
+still loading after 25 minutes.
 
 ## Remaining work
 

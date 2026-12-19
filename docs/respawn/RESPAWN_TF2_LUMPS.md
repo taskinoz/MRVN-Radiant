@@ -51,8 +51,11 @@ retail lump versions.
 - **Contents:** each face is ray traced at 64x64 against the bake's occluding
   brushes and upsampled. Hits take the bake's radiance grid (albedo times direct
   light) plus 15% of the sky colour; misses take the first light_environment's
-  ambient, plus the sun disc. `respawn/bc6h.h` encodes mode-11 BC6H blocks; a
-  GPU round trip through D3D11's BC6H decoder confirmed the bit layout.
+  ambient, plus the sun disc. All of it is divided by π, to radiance, which brings
+  mean luminance times CMA to the level of retail's (worldspawn `_cubemapscale`
+  multiplies further; see RESPAWN_LIGHTING.md, "Cubemaps against retail").
+  `respawn/bc6h.h` encodes mode-11 BC6H blocks; a GPU round trip through D3D11's
+  BC6H decoder confirmed the bit layout.
 - **CMA:** one float per cubemap, inline (`CMA\x02`) for a single cubemap: the
   reciprocal of the ambient light there, at most 1000. See the rule in
   [RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md) (TF2 uses Rec. 601 weights).

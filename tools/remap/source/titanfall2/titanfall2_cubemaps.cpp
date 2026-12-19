@@ -491,11 +491,22 @@ void Titanfall2::EmitCubemaps(const Respawn::Bake::Occluders *occluders, const R
         if (light.realtime) suns.push_back(light);  // suns, plus realtime point/spot lights
     const V3 sky = Titanfall2::Bsp::ambient.x + Titanfall2::Bsp::ambient.y + Titanfall2::Bsp::ambient.z > 0
         ? Titanfall2::Bsp::ambient : V3{0, 0, 0};  // no light_environment: no sky light
+    // RenderFace returns albedo times irradiance, and the ambient irradiance for the
+    // sky. Cubemaps hold radiance: a Lambertian surface's is albedo times irradiance
+    // over pi, and so is a sky's. Retail cubemaps' mean luminance times their CMA
+    // (1 / ambient) has a median of 0.29-0.40 on most of the 36 retail maps; without
+    // the 1/pi remap wrote 1.58 on Stacks (RESPAWN_LIGHTING.md, TF2-13). Worldspawn
+    // "_cubemapscale" multiplies it further.
+    const char *scaleKey = entities[0].valueForKey("_cubemapscale");
+    const double cubemapScale = (1.0 / 3.14159265358979323846) * (scaleKey[0] ? std::atof(scaleKey) : 1.0);
     std::vector<std::vector<std::vector<Face>>> rendered(pendingCubemaps.size());
     std::vector<float> cma;
     for (std::size_t i = 0; i < pendingCubemaps.size(); ++i) {
-        for (int face = 0; face < 6; ++face)
-            rendered[i].push_back(MipChain(RenderFace(pendingCubemaps[i].origin, face, occluders, grid, sky, suns)));
+        for (int face = 0; face < 6; ++face) {
+            Face f = RenderFace(pendingCubemaps[i].origin, face, occluders, grid, sky, suns);
+            for (V3 &c : f) c = c * cubemapScale;
+            rendered[i].push_back(MipChain(f));
+        }
         cma.push_back(AmbientReciprocal(pendingCubemaps[i].origin, Titanfall2::Bsp::lightprobeReferences,
                                         Titanfall2::Bsp::lightprobes, sky));
     }

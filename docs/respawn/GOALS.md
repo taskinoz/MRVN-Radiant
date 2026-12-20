@@ -932,6 +932,26 @@ also work.
     more sky than retail's do), Township's sky term is still 1.24x in its views, and
     cubemap reflections are 1.56x (Township) and 0.69x (Stacks). See
     [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#sun-slots-and-prop-shadows-20-december-2026).
+  - 20 December 2026, later: what props shadow, checked texel by texel on Township, Stacks
+    and Colony (a regular outdoor map, 9,901 props).
+    - Retail's sky visibility ignores props: where they darken remap's sky factor from
+      0.65-0.86 to 0.06-0.08, retail's stays at 0.57-0.84. remap's sky rays now see the
+      world only.
+    - Props shadow the sun mask and the bounce through their collision models (Source
+      VRAD's default): sun-mask error 0.029, 0.039 and 0.063 against 0.033, 0.070 and 0.152
+      with render meshes. Colony's atmosphere shell has no collision model and blocked all
+      sun in remap. remap reads the PHY that MDL v53 embeds.
+    - Retail's cascaded shadow tree holds only props the sun reaches; remap's sun test
+      agrees on 93.5%, 96.4% and 92.7% of props.
+    - In game: Stacks 0.971-1.101x, error 0.029-0.041 (the closest so far, sky term
+      1.02x); Township 0.977-1.194x, error 0.036-0.057 (sky term 1.37x, cubemap 1.70x).
+      Township's worst views show a sky term 1.72x on floors where remap's baked sky is
+      below retail's, so that residual is not in the bake; the parity floor material and
+      the cubemap term are next.
+    - Open: retail's sky visibility is smoother (a 100-200 unit blur lifts the Township
+      correlation from 0.69 to 0.90; a wider in-chart filter does not), and SKY A is about
+      half of retail's on all three maps. See
+      [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#what-static-props-shadow-in-retail-20-december-2026-later).
 - [x] **TF2-32 Suns of volume-claimed environments** `[gap]`: retail lights the
   lightmap inside each `light_environment_volume` with that environment's sun. On SP
   maps these are large regions (`sp_hub_timeshift`: 408k and 50k texels;

@@ -25,7 +25,10 @@
 #include "../model.h"
 #include "../bspfile_abstract.h"
 #include "titanfall2.h"
+#include <array>
 #include <cmath>
+#include <cstring>
+#include <map>
 
 /*
     SetUpGameLump()
@@ -34,6 +37,87 @@ void Titanfall2::SetUpGameLump() {
     Titanfall2::Bsp::gameLumpHeader.version = 1;
     memcpy( &Titanfall2::Bsp::gameLumpHeader.ident, "prps", 4 );
     Titanfall2::Bsp::gameLumpHeader.gameConst = 851968;
+}
+
+namespace {
+// The collision model (PHY) that MDL v53 embeds, found by its header: size 16, id 0, a solid
+// count and the MDL's own checksum. Returns the convex pieces in model space, as
+// tools/respawn/tf1_models.py phy_pieces reads them: leaf ledges of each solid's ledge tree,
+// IVP metres converted to units with (x, z, -y). Empty when the model has no collision model.
+struct PhyPiece {
+    std::vector<Vector3> points;
+    std::vector<std::array<int, 3>> triangles;
+};
+
+std::vector<PhyPiece> ReadPhyPieces(const MemBuffer &file) {
+    std::vector<PhyPiece> pieces;
+    const unsigned char *data = static_cast<const unsigned char *>(static_cast<void *>(file.data()));
+    const std::size_t size = file.size();
+    auto i32 = [&](std::size_t at, int32_t &out) {
+        if (at + 4 > size) return false;
+        std::memcpy(&out, data + at, 4);
+        return true;
+    };
+    int32_t checksum = 0;
+    if (size < 16 || std::memcmp(data, "IDST", 4) != 0 || !i32(8, checksum)) return pieces;
+    std::size_t header = 0;
+    for (std::size_t at = 16; at + 16 <= size; at += 4) {
+        int32_t a, b, solids, sum;
+        i32(at, a); i32(at + 4, b); i32(at + 8, solids); i32(at + 12, sum);
+        if (a == 16 && b == 0 && solids > 0 && solids < 1024 && sum == checksum) { header = at; break; }
+    }
+    if (!header) return pieces;
+    int32_t solids = 0;
+    i32(header + 8, solids);
+    constexpr double ivpToUnits = 1.0 / 0.0254;
+    std::size_t p = header + 16;
+    for (int32_t solid = 0; solid < solids; ++solid) {
+        int32_t solidSize = 0;
+        if (!i32(p, solidSize) || solidSize <= 0) break;
+        const std::size_t start = p + 4;
+        p = start + std::size_t(solidSize);
+        if (p > size) break;
+        const std::size_t surface = std::memcmp(data + start, "VPHY", 4) == 0 ? start + 28 : start;
+        int32_t root = 0, packed = 0;
+        if (!i32(surface + 32, root) || !i32(surface + 28, packed)) break;
+        const std::size_t end = std::min<std::size_t>(surface + (uint32_t(packed) >> 8), p);
+        for (std::size_t node = surface + std::size_t(root); node + 28 <= end; node += 28) {
+            int32_t right = 0, ledgeOffset = 0;
+            i32(node, right); i32(node + 4, ledgeOffset);
+            if (right) continue;  // internal node: its ledge is the hull of its whole subtree
+            const std::size_t ledge = node + std::size_t(int64_t(ledgeOffset));
+            int32_t pointsOffset = 0;
+            if (!i32(ledge, pointsOffset) || ledge + 14 > size) continue;
+            int16_t triCount = 0;
+            std::memcpy(&triCount, data + ledge + 12, 2);
+            if (triCount <= 0 || ledge + 20 + 16 * std::size_t(triCount) > size) continue;
+            PhyPiece piece;
+            std::map<int, int> index;
+            bool ok = true;
+            for (int t = 0; t < triCount && ok; ++t) {
+                std::array<int, 3> tri{};
+                for (int k = 0; k < 3; ++k) {
+                    int32_t edge = 0;
+                    i32(ledge + 20 + 16 * std::size_t(t) + 4 * std::size_t(k), edge);
+                    const int point = int(uint32_t(edge) & 0xFFFF);
+                    auto found = index.find(point);
+                    if (found == index.end()) {
+                        const std::size_t at = ledge + std::size_t(int64_t(pointsOffset)) + 16 * std::size_t(point);
+                        if (at + 12 > size) { ok = false; break; }
+                        float xyz[3];
+                        std::memcpy(xyz, data + at, 12);
+                        found = index.emplace(point, int(piece.points.size())).first;
+                        piece.points.emplace_back(float(xyz[0] * ivpToUnits), float(xyz[2] * ivpToUnits), float(-xyz[1] * ivpToUnits));
+                    }
+                    tri[k] = found->second;
+                }
+                piece.triangles.push_back(tri);
+            }
+            if (ok && piece.triangles.size() >= 4) pieces.push_back(std::move(piece));
+        }
+    }
+    return pieces;
+}
 }
 
 /*
@@ -172,20 +256,28 @@ void Titanfall2::EmitStaticProp(entity_t &e) {
     // Visibility must enclose the rotated, scaled placement, not its untransformed mesh.
     Matrix4 transform(g_matrix4_identity);
     matrix4_transform_by_euler_xyz_degrees(transform, origin, angles_pyr2rpy(angles), Vector3(scale));
-    // The prop's triangles block baked light, as retail's do (TF2-13), unless the prop
-    // is flagged 0x10 (no shadow: retail never puts such props in its cascaded shadow
-    // tree) or the entity sets "disableshadows" (the Source key, as for Apex).
-    const bool occludes = !(prop.flags & 0x10) && !e.intForKey("disableshadows");
+    // The prop's collision model shadows baked sun and bounce (TF2-13), as Source's VRAD does by
+    // default, unless the prop is flagged 0x10 (no shadow: retail never puts such props in its
+    // cascaded shadow tree) or the entity sets "disableshadows" (the Source key, as for Apex).
+    // Retail's sun masks agree with collision models and not with render meshes: Colony's
+    // atmosphere shell has no collision model and blocks no sun in retail, a fir's collision is
+    // its trunk, and a crate's is its box.
+    if (!(prop.flags & 0x10) && !e.intForKey("disableshadows")) {
+        if (MemBuffer file = vfsLoadFile(model)) {
+            for (const PhyPiece &piece : ReadPhyPieces(file)) {
+                std::vector<Vector3> world;
+                world.reserve(piece.points.size());
+                for (const Vector3 &point : piece.points) world.push_back(matrix4_transformed_point(transform, point));
+                Titanfall2::AddPropOccluderHull(world, piece.triangles);
+            }
+        }
+    }
     for ( const auto mesh : meshes )
     {
-        mesh->forEachFace( [&minmax, &transform, occludes]( const Vector3 ( &xyz )[3], const Vector2 ( &st )[3] ){
-            const Vector3 a = matrix4_transformed_point(transform, xyz[0]);
-            const Vector3 b = matrix4_transformed_point(transform, xyz[1]);
-            const Vector3 c = matrix4_transformed_point(transform, xyz[2]);
-            minmax.extend(a);
-            minmax.extend(b);
-            minmax.extend(c);
-            if (occludes) Titanfall2::AddPropOccluderTriangle(a, b, c);
+        mesh->forEachFace( [&minmax, &transform]( const Vector3 ( &xyz )[3], const Vector2 ( &st )[3] ){
+            minmax.extend(matrix4_transformed_point(transform, xyz[0]));
+            minmax.extend(matrix4_transformed_point(transform, xyz[1]));
+            minmax.extend(matrix4_transformed_point(transform, xyz[2]));
 		} );
     }
 

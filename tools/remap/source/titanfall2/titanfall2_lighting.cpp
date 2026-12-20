@@ -367,7 +367,31 @@ static void EmitCsmNode(const Shared::visNode_t &node, std::size_t index) {
         EmitCsmNode(node.children[i], first + i);
 }
 
-static bool EmitCsmTree(const Vector3 &sun, const std::function<bool(const Vector3 &)> &owns) {
+// Whether sunlight reaches any of 27 points spread over a prop's box grown by 8 units (the
+// corners, edge and face centres and the centre). Points inside a brush are skipped.
+// The margin fits retail best: 8 units agree on 93.5% (Township) and 96.4% (Stacks) of props,
+// 2 units inside the box 92.1% and 95.9%, 24 units 89.9% and 96.6%, 64 units 75.9% and 88.7%.
+static bool SunReachesBox(const MinMax &box, const Vector3 &sun, const Respawn::Bake::Occluders &occluders) {
+    const Vector3 toSky = vector3_normalised(-sun);
+    const double far = 65536.0;
+    for (int i = 0; i < 27; ++i) {
+        Vector3 p;
+        for (int axis = 0; axis < 3; ++axis) {
+            const int step = (axis == 0 ? i : axis == 1 ? i / 3 : i / 9) % 3;
+            const float lo = box.mins[axis], hi = box.maxs[axis];
+            const float margin = 8.0f;
+            p[axis] = step == 0 ? lo - margin : step == 1 ? (lo + hi) * 0.5f : hi + margin;
+        }
+        const V3 from{p.x(), p.y(), p.z()};
+        if (occluders.inside(from)) continue;
+        const V3 to{p.x() + toSky.x() * far, p.y() + toSky.y() * far, p.z() + toSky.z() * far};
+        if (!occluders.blocked(from, to)) return true;
+    }
+    return false;
+}
+
+static bool EmitCsmTree(const Vector3 &sun, const std::function<bool(const Vector3 &)> &owns,
+                        const Respawn::Bake::Occluders *occluders, std::size_t &shaded) {
     if (Titanfall::Bsp::levelInfo.empty()) return false;
     // TF1 and TF2 both number static props from firstSkyMeshIndex rounded up
     // to 64, in cell and CSM references alike.
@@ -387,6 +411,13 @@ static bool EmitCsmTree(const Vector3 &sun, const std::function<bool(const Vecto
             (Titanfall2::Bsp::gameLumpProps[prop].flags & 0x10))
             continue;
         if (!owns((ref.minmax.mins + ref.minmax.maxs) * 0.5f)) continue;
+        // Retail leaves out props the sun cannot reach: on Live Fire Township and Stacks,
+        // 76-90% of the props in the tree have sunlit texels within 96 units, against 7-16%
+        // of those left out. The rule is fitted; Respawn's compiler is not shipped.
+        if (g_game->bspVersion == 37 && occluders && !SunReachesBox(ref.minmax, sun, *occluders)) {
+            ++shaded;
+            continue;
+        }
         const uint32_t shadowIndex = shadowPropBase + (ref.index - visibilityPropBase);
         if (shadowIndex > std::numeric_limits<uint16_t>::max())
             Error("Cascaded shadow prop reference exceeds 16 bits");
@@ -426,7 +457,7 @@ static bool IsSkyMesh(std::size_t index) {
     cascaded shadows only from its own environment's casters (TF2-32: without
     them a volume's region drew no sun shadows in Northstar, 6 December 2026).
 */
-static void EmitShadowEnvironments() {
+static void EmitShadowEnvironments(const Respawn::Bake::Occluders *occluders) {
     std::map<int, Vector3> suns;  // environment -> sun direction
     for (std::size_t i = 0; i < Titanfall2::Bsp::worldLights.size(); i++)
         if (Titanfall2::Bsp::worldLights[i].type == 3)
@@ -556,6 +587,7 @@ static void EmitShadowEnvironments() {
     // environment order (retail: the menu stage at *0 owns mesh 0, gameplay the rest).
     const float big = std::numeric_limits<float>::max();
     int32_t expected = 0;
+    std::size_t shaded = 0;
     for (const auto &[environment, normal] : suns) {
         if (environment != expected)
             Sys_FPrintf(SYS_WRN, "WARNING: light environment indices should be consecutive from 0 (found %d)\n", environment);
@@ -567,7 +599,7 @@ static void EmitShadowEnvironments() {
         const int32_t firstNode = static_cast<int32_t>(Titanfall2::Bsp::csmAABBNodes.size());
         const int32_t firstRef = static_cast<int32_t>(Titanfall2::Bsp::csmObjReferences.size());
         const int env = environment;
-        if (!EmitCsmTree(normal, [&](const Vector3 &c) { return environmentOf(c) == env; })) {
+        if (!EmitCsmTree(normal, [&](const Vector3 &c) { return environmentOf(c) == env; }, occluders, shaded)) {
             Titanfall::CellAABBNode_t &root = Titanfall2::Bsp::csmAABBNodes.emplace_back();
             root = {};
             const float extent = g_game->bspVersion == 29 ? 0.0f : big;
@@ -578,6 +610,7 @@ static void EmitShadowEnvironments() {
                                                        static_cast<int32_t>(Titanfall2::Bsp::csmAABBNodes.size()),
                                                        static_cast<int32_t>(Titanfall2::Bsp::csmObjReferences.size()), lastMesh, normal});
     }
+    if (shaded) Sys_Printf("%9zu static props left out of the cascaded shadow tree: no sunlight reaches them\n", shaded);
 }
 
 
@@ -699,33 +732,35 @@ void Titanfall2::CollectLight(const entity_t &e) {
 
 
 namespace {
-// Static prop triangles as thin closed prisms (the shape the recovered-mesh path below uses).
+// Convex pieces of static props' collision models, as brushes.
 std::vector<Respawn::Bake::Brush> g_propOccluders;
+}
 
-Respawn::Bake::Brush TrianglePrism(const V3 (&p)[3], bool &ok) {
-    constexpr double thickness = 0.025;
-    Respawn::Bake::Brush prism;
-    const V3 cross = Respawn::Bake::cross(p[1] - p[0], p[2] - p[0]);
-    ok = Respawn::Bake::length(cross) >= 1e-8;
-    if (!ok) return prism;
-    const V3 n = Respawn::Bake::normalize(cross);
-    prism.mins = Respawn::Bake::vmin(p[0], Respawn::Bake::vmin(p[1], p[2])) - V3{thickness, thickness, thickness};
-    prism.maxs = Respawn::Bake::vmax(p[0], Respawn::Bake::vmax(p[1], p[2])) + V3{thickness, thickness, thickness};
-    const double d = Respawn::Bake::dot(n, p[0]);
-    prism.planes = {{n.x, n.y, n.z, d + thickness}, {-n.x, -n.y, -n.z, -d + thickness}};
-    for (int k = 0; k < 3; ++k) {
-        const V3 edge = Respawn::Bake::normalize(Respawn::Bake::cross(p[(k + 1) % 3] - p[k], n));
-        prism.planes.push_back({edge.x, edge.y, edge.z, Respawn::Bake::dot(edge, p[k])});
+void Titanfall2::AddPropOccluderHull(const std::vector<Vector3> &points, const std::vector<std::array<int, 3>> &triangles) {
+    if (points.size() < 4 || triangles.size() < 4) return;
+    Respawn::Bake::Brush hull;
+    hull.mins = {1e300, 1e300, 1e300};
+    hull.maxs = {-1e300, -1e300, -1e300};
+    V3 centre{};
+    std::vector<V3> p;
+    p.reserve(points.size());
+    for (const Vector3 &q : points) {
+        const V3 v{q.x(), q.y(), q.z()};
+        p.push_back(v);
+        centre = centre + v;
+        hull.mins = Respawn::Bake::vmin(hull.mins, v);
+        hull.maxs = Respawn::Bake::vmax(hull.maxs, v);
     }
-    return prism;
-}
-}
-
-void Titanfall2::AddPropOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c) {
-    const V3 p[3] = {{a.x(), a.y(), a.z()}, {b.x(), b.y(), b.z()}, {c.x(), c.y(), c.z()}};
-    bool ok = false;
-    Respawn::Bake::Brush prism = TrianglePrism(p, ok);
-    if (ok) g_propOccluders.push_back(std::move(prism));
+    centre = centre * (1.0 / p.size());
+    for (const auto &t : triangles) {
+        if (t[0] < 0 || t[1] < 0 || t[2] < 0 || std::size_t(std::max({t[0], t[1], t[2]})) >= p.size()) return;
+        const V3 cross = Respawn::Bake::cross(p[t[1]] - p[t[0]], p[t[2]] - p[t[0]]);
+        if (Respawn::Bake::length(cross) < 1e-9) continue;
+        V3 n = Respawn::Bake::normalize(cross);
+        if (Respawn::Bake::dot(n, p[t[0]] - centre) < 0) n = n * -1.0;
+        hull.planes.push_back({n.x, n.y, n.z, Respawn::Bake::dot(n, p[t[0]])});
+    }
+    if (hull.planes.size() >= 4) g_propOccluders.push_back(std::move(hull));
 }
 
 
@@ -858,17 +893,18 @@ void Titanfall2::EmitLighting(const entity_t &world) {
             }
         }
     }
-    // Lightmaps also take static prop shadows: retail's do. On recovered Township the
-    // courtyard under its props baked a sky factor 1.44x retail's without them, the same
-    // ratio as the sky term in game (TF2-13). Probes and cubemaps keep the world-only set:
-    // a prop's own probe often sits inside it (origin + 32) and would bake black.
+    // Static props shadow the sun masks and the bounce in lightmaps, as retail's do, but not
+    // the sky visibility (SKY B and the ambient fill). Retail Live Fire Stacks, texels that
+    // props darken most in remap: sun mask 0.07 (remap with props 0.02, without 0.65), SKY A
+    // 0.23 (0.05, 0.37), sky factor 0.62 (0.08, 0.68). TF2-13. Probes and cubemaps keep the
+    // world-only set: a prop's own probe often sits inside it (origin + 32) and would bake black.
     std::vector<Respawn::Bake::Brush> withProps = brushes;
     withProps.insert(withProps.end(), g_propOccluders.begin(), g_propOccluders.end());
-    const std::size_t propTriangles = g_propOccluders.size();
+    const std::size_t propPieces = g_propOccluders.size();
     std::vector<Respawn::Bake::Brush>().swap(g_propOccluders);
     const Respawn::Bake::Occluders lightmapOccluders(std::move(withProps));
     const Respawn::Bake::Occluders occluders(std::move(brushes));
-    Sys_Printf("%9zu static prop triangles occlude lightmap light\n", propTriangles);
+    Sys_Printf("%9zu static prop collision pieces shadow lightmap sun and bounce\n", propPieces);
 
     // Page sizes: used area rounded up to a power of two, as retail pages are.
     std::vector<Respawn::Bake::PageSize> pages;
@@ -957,6 +993,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         };
         options.environmentAmbients.insert(environmentAmbients.begin(), environmentAmbients.end());
     }
+    options.skyOccluders = &occluders;
     Respawn::Bake::Result result;
     try {
         REMAP_STAGE("  lightmap bake");
@@ -1068,7 +1105,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
                                                       0, static_cast<uint32_t>(Titanfall2::Bsp::lightprobeReferences.size()),
                                                       0, static_cast<uint32_t>(Titanfall2::Bsp::lightprobeTree.size())});
 
-    { REMAP_STAGE("  shadow environments"); EmitShadowEnvironments(); }
+    { REMAP_STAGE("  shadow environments"); EmitShadowEnvironments(&occluders); }
     {
         REMAP_STAGE("  cubemaps");
         if (g_game->bspVersion == 29)

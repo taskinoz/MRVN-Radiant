@@ -464,6 +464,10 @@ struct Options {
     // lights every texel and the bake's ambient applies.
     std::function<int(const V3&)> environmentAt;
     std::unordered_map<int, V3> environmentAmbients;
+    // Occluders for the sky visibility rays (SKY B and the ambient fill) when they differ
+    // from the bake's: Titanfall 2 bakes sky visibility from the world alone while static
+    // props shadow the sun and the bounce (TF2-13). Null: the bake's occluders.
+    const Occluders* skyOccluders = nullptr;
 };
 
 /*
@@ -1022,6 +1026,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
         // per texel alone leave visible speckle in SKY A and SKY B.
         std::vector<double> skyFraction(texels, 1.0);
         std::vector<V3> skyDirection(texels);
+        const Occluders& skyOccluders = options.skyOccluders ? *options.skyOccluders : occluders;
         bool skyLit = luminance(ambient) > 0;
         for (const auto& [environment, colour] : options.environmentAmbients)
             skyLit = skyLit || luminance(colour) > 0;
@@ -1046,7 +1051,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                         const double phi = 2 * 3.14159265358979323846 * std::fmod(k * 0.6180339887498949 + rotate, 1.0);
                         const double r = std::sqrt(u);
                         const V3 dir = t * (r * std::cos(phi)) + b * (r * std::sin(phi)) + n * std::sqrt(1 - u);
-                        if (!occluders.blocked(start, start + dir * far)) {
+                        if (!skyOccluders.blocked(start, start + dir * far)) {
                             visible += 1;
                             openDirection = openDirection + dir;
                         }

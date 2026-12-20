@@ -25,7 +25,9 @@
 
 #include "../titanfall/titanfall.h"
 #include "qmath.h"
+#include <array>
 #include <cstdint>
+#include <vector>
 #include "../remap.h"
 #include "../lump_names.h"
 
@@ -48,7 +50,9 @@ namespace Titanfall2 {
     void SetUpGameLump();
     void EmitStaticProp(entity_t &e);
     // A static prop triangle (world space) that blocks baked lightmap light.
-    void AddPropOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c);
+    // One convex piece of a static prop's collision model, in world space: it shadows
+    // lightmap sun and bounce (TF2-13).
+    void AddPropOccluderHull(const std::vector<Vector3> &points, const std::vector<std::array<int, 3>> &triangles);
     void EmitLevelInfo();
     void CheckWorldIndexBudget(std::size_t firstMesh);
     void EmitVisibility(const entity_t &world);

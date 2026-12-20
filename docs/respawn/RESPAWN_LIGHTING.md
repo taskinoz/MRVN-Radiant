@@ -272,12 +272,15 @@ Implemented in `tools/remap/source/respawn/lightbake.h` (tested by
    Lights behind walls give up their slot. Each chart gets one RTL page holding
    at most 63 lights.
 4. Shadow masks, and static (`realtime 0`) lights, average four sub-texel
-   rays against opaque, non-sky world brushes and, in TF2, static props not
-   flagged `0x10`. Sky brushes let sun and sky rays through. A texel whose ray origin is inside a brush is first moved
+   rays against opaque, non-sky world brushes and, in TF2, the collision models of
+   static props not flagged `0x10` (see
+   [What static props shadow](#what-static-props-shadow-in-retail-20-december-2026-later)).
+   Sky brushes let sun and sky rays through. A texel whose ray origin is inside a brush is first moved
    within its footprint; if it stays buried it copies a visible texel of its
    chart (see [Bake quality](#bake-quality-18-november-2026)).
 5. SKY B is the bent sky direction × ∛(sky visibility), using 16
-   cosine-weighted rays (`_skysamples`), smoothed within the chart. SKY A is a
+   cosine-weighted rays (`_skysamples`) against the world alone (static props do not
+   shadow retail's sky visibility), smoothed within the chart. SKY A is a
    fill of ambient × 0.04 (`_ambientscale`) × (0.4 + 0.6 × visibility), plus
    static lights. That is about 0.03 for a typical ambient, matching Coliseum
    and the converter; see the retail comparison below.
@@ -897,7 +900,8 @@ and Stacks 35.5% (25.1%). In game the frames did not change, because the shader 
 texel with a sun slot through the cascaded shadow maps and these views are inside the
 cascades; beyond them, a slot on a shadowed texel would let the sun in.
 
-**Still open.** Remap's average sky factor is now below retail's (Township 0.177 against
+**Still open** (since answered in the next section: retail's sky ignores props, and props
+shadow the sun through their collision models). Remap's average sky factor is now below retail's (Township 0.177 against
 0.256, Stacks 0.249 against 0.348) while the sky term in Township's views is 1.24 times
 retail's, so retail's props block less sky on average than their render meshes do here
 (perhaps lower-detail meshes or shorter rays). Cubemap reflections are 1.56 times
@@ -911,6 +915,88 @@ Evidence: `.local/respawn/parity/` (`sunslot_20261220.sh`, `terms_20261220.sh`,
 `sun_dilation.py`, `local_slots.py`, `region_terms.py`, `mesh_flags.py`, `topdown.py`,
 `uv_overlap.py`). Copying retail's mesh and texture-data flag bits (`0x800`, `0x10`,
 `0x20`, which remap does not write) into remap's Township changed nothing in game.
+
+## What static props shadow in retail (20 December 2026, later)
+
+The render-mesh occluders above were checked texel by texel on three retail maps: Live
+Fire Township and Stacks, and Colony (a regular outdoor map: 9,901 props, `decompile_bsp.py
+export` and its 738 models read from the user's VPKs by `parity/extract_models.py`). Texels
+are binned by 16 units and facing and compared between retail, a remap build without prop
+occlusion and one with it (`lighting-survey/prop_dark.py`, `prop_sky.py`, `sun_compare.py`).
+
+**Sky visibility ignores props.** Where props darken remap's sky factor most, retail's
+stays where remap's is without props:
+
+| Map | Remap without props | Remap with render meshes | Retail |
+| --- | --- | --- | --- |
+| Township | 0.652 | 0.063 | 0.574 |
+| Stacks | 0.680 | 0.077 | 0.621 |
+| Colony | 0.856 | 0.068 | 0.839 |
+
+This holds for every prop size and type: crates and pallets (Stacks' pelican cases, 0.03
+against remap's 0.51), wall panels, railings, lamps. With props in the sky rays, Colony's
+mean |B| fell to 0.10 against retail's 0.50. remap now traces sky visibility (SKY B and the
+ambient fill) against the world alone (`Options::skyOccluders`).
+
+**The sun mask and the bounce take props, through their collision models.** Retail's sun
+masks follow remap's with props, not without (Stacks, most-occluded texels: retail 0.07,
+with props 0.02, without 0.65), and retail's SKY A halves there. But Colony's sun masks were
+near zero in remap everywhere: its atmosphere shell (`mp_colony_atmosphere01.mdl`, flags
+`0x4`, 14,000 units across) blocked the sun, and retail's do not. The shell has no
+collision model. Source's VRAD shadows static props with their collision models unless run
+with `-StaticPropPolys`, and MDL v53 embeds the PHY (found by its header: size 16, id 0,
+solid count, the MDL's checksum). Its convex pieces match the hull bounds; a fir's is its
+trunk, a crate's its box. Sun masks against retail per 16-unit bin (mean error, correlation):
+
+| Map | No prop shadows | Render meshes | Collision models |
+| --- | --- | --- | --- |
+| Township | 0.039, 0.847 | 0.033, 0.872 | 0.029, 0.892 |
+| Stacks | 0.130, 0.706 | 0.070, 0.829 | 0.039, 0.920 |
+| Colony | | 0.152, 0.380 | 0.063, 0.857 |
+
+remap now reads each prop's PHY (`ReadPhyPieces` in `titanfall2_vis.cpp`, the reader of
+`tf1_models.py phy_pieces`) and adds its convex pieces as occluder brushes; props without a
+collision model shadow nothing.
+
+**Which props cast cascaded shadows.** Retail leaves out of the cascaded shadow tree the
+props the sun cannot reach: 76-90% of the props in the tree have sunlit texels within 96
+units, against 7-16% of those left out (`csm_sunlit.py`). Neither the collision model nor
+the model flags decide it: the same model is in and out on 75 of 124 Township models, and
+Colony's atmosphere shell is in. remap now tests 27 points over each prop's box, grown by 8
+units, against the world toward the sun. Agreement with retail per prop: Township 35.9% to
+93.5%, Stacks 71.0% to 96.4%, Colony 92.7% (margins of 2 units inside, 24 and 64 fit worse).
+
+**In game** (Northstar, seven views each, retail albedo; `parity/cap_phy.sh`):
+
+| Build | Map | Sun | Sky | Cubemap | Luminance | Error |
+| --- | --- | --- | --- | --- | --- | --- |
+| Render-mesh props (above) | Township | 1.05 | 1.24 | 1.56 | 0.986-1.167 | 0.035-0.052 |
+| Collision props, world sky | Township | 1.04 | 1.37 | 1.70 | 0.977-1.194 | 0.036-0.057 |
+| Render-mesh props (above) | Stacks | 0.97 | 0.90 | 0.69 | 0.927-1.109 | 0.030-0.053 |
+| Collision props, world sky | Stacks | 0.96 | 1.02 | 0.74 | 0.971-1.101 | 0.029-0.041 |
+
+Stacks is the closest so far. Township's worst views (0 and 2) look at floors where
+remap's sky value is *below* retail's (|B| 0.34-0.38 against 0.50-0.54, SKY A 0.04
+against 0.21) while the sky term in game is 1.72 times retail's and the cubemap term 2.24
+times, so that residual does not come from the baked sky; the floor's material in the
+parity setup (retail mean albedo on a cloned material) is the next suspect, with the
+cubemap term.
+
+**Still open.** Retail's sky visibility is smoother than remap's: blurring remap's over
+about 100-200 units lifts its correlation with retail on Township from 0.69 to 0.90
+(`sky_blur.py`), and remap leaves 19-40% of texels at exactly zero against retail's
+6-17%, where retail has small values that 16 rays per texel cannot give (cube root of
+1/16 is 0.40). A wider in-chart filter (`_skyfilter 4`) did not help (0.152 to 0.141), so
+retail's smoothing crosses charts or comes from indirect sky light. SKY A is about half
+of retail's on all three maps.
+
+Evidence: `.local/respawn/parity/` (`csm_20261220.sh`, `csm_margin.sh`,
+`skyocc_20261220.sh`, `skyfilter_20261220.sh`, `colony_skyocc_20261220.sh`,
+`phy_20261220.sh`, `cap_phy.sh` and their logs; builds `compiled-r20-csm*`, `-skyocc`,
+`-skyf4`, `-phy`), `lighting-survey/` (`csm_vphy.py`, `csm_sunlit.py`, `csm_compare.py`,
+`prop_dark.py`, `prop_sky.py`, `sun_compare.py`, `sky_blur.py`, `skyb_hist.py`,
+`mdl_flags.py`, `phy_check.py`). A Forwardbase Kodai rebuild was stopped after 90 minutes in
+a single-threaded stage (about 800,000 recovered patches).
 
 ## Remaining work
 

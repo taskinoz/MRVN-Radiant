@@ -116,15 +116,18 @@ def cube_assets(level, cubes):
             for i, ((data, mean, _), item, at) in enumerate(zip(cubes, stored, offsets))], pak
 
 
-def wrap_rpak(files, stamp=0, cubes=(), star=''):
+def wrap_rpak(files, stamp=0, cubes=(), star='', *, r2_paths=False):
     """An uncompressed RPak v8 of `wrap` assets, and `cube` assets streamed from the starpak at path star.
 
     files: [(game path, bytes)]."""
     headers, pointers, assets = bytearray(), [], []
     pages = [[0, 8, None], [1, 64, bytearray()]]  # (slab, alignment, data); paths and small files share page 1
     for path, data in files:
-        name = path.replace('/', '\\').encode('ascii') + b'\0'
+        name = (('r2/' if r2_paths else '') + path).replace('/', '\\').encode('ascii') + b'\0'
         folder = name.find(b'\\') + 1
+        # S31 keeps the full path for the GUID but indexes a shorter logical name.
+        size = len(name[:-1].removesuffix(b'.client')) if r2_paths else len(name)
+        filename = name.rfind(b'\\') + 1 if r2_paths else folder
         if not data or len(name) > 255:
             raise FormatError(f'cannot wrap {path}')
         shared = next((i for i in range(len(pages) - 1, 0, -1) if len(pages[i][2]) + len(name) < PAGE), None)
@@ -140,7 +143,7 @@ def wrap_rpak(files, stamp=0, cubes=(), star=''):
         pages[page][2] += data + bytes(-(at + len(data)) % 64)
         guid, header = string_to_guid(path), len(headers)
         pointers += [(0, header), (0, header + 8)]
-        headers += struct.pack('<4I3I6H', shared, name_at, page, at, guid & 0xffffffff, len(data), len(data), len(name), folder, folder, 4, 64, 255)
+        headers += struct.pack('<4I3I6H', shared, name_at, page, at, guid & 0xffffffff, len(data), len(data), size, folder, filename, 4, 64, 255)
         assets.append(struct.pack('<2Q4I2Q2H5II4s', guid, 0, 0, header, page, at, MASK, MASK, max(page, shared) + 1, 1,
                                   0, 0, 0, 0, 40, 7, b'wrap'))
     for guid, header, at in cubes:
@@ -267,7 +270,7 @@ def entity_partitions(bsp, lumps):
     return found
 
 
-def material_pak(manifest_path, level, lumps):
+def material_pak(manifest_path, level, lumps, *, stream_assets=()):
     """(map pak, starpak) from a flowstate_materials manifest that covers every material of the map."""
     import flowstate_materials
     manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
@@ -278,7 +281,8 @@ def material_pak(manifest_path, level, lumps):
         raise FormatError(f'{manifest_path.name} has no entry for {", ".join(missing)}')
     import flowstate_props
     files = flowstate_props.read_files(models, manifest_path.parent)
-    return flowstate_materials.build_pak(manifest, manifest_path.parent, level, files, f'paks/Win64/{level}.starpak')
+    return flowstate_materials.build_pak(manifest, manifest_path.parent, level, files,
+                                        f'paks/Win64/{level}.starpak', stream_assets=stream_assets)
 
 
 def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak=None, title=None, playlist='survival_dev', materials=None, loadscreen=None):

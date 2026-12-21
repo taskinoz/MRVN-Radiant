@@ -1,7 +1,12 @@
 <?xml version="1.0"?>
 <project version="2.0">
 <var name="remap">"[RadiantPath]remap[ExecutableType]" -v<cond value="[MonitorAddress]"> -connect [MonitorAddress]</cond> -game apexlegends -fs_basepath "[EnginePath]"<cond value="[GameName]"> -fs_game [GameName]</cond></var>
+<var name="remapS31">"[RadiantPath]remap[ExecutableType]" -v<cond value="[MonitorAddress]"> -connect [MonitorAddress]</cond> -game apexlegends_s31 -fs_basepath "[EnginePath]"<cond value="[GameName]"> -fs_game [GameName]</cond></var>
 <build name="Simple BSP">
 <command>[remap] -meta "[MapFile]"</command>
 </build>
+<build name="Season 31 client (experimental rBSP 54.1)">
+<command>[remapS31] -meta "[MapFile]"</command>
+</build>
+</project>
 

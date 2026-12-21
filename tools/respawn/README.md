@@ -40,6 +40,7 @@ These produce a Northstar mod folder and ZIP, an editable `.map`, and JSON repor
 
 | Tool | Writes |
 | --- | --- |
+| [`build_apex_s31.py`](../../docs/respawn/RESPAWN_APEX_S31.md) | Experimental Season 31 client RPaks and starpak from `remap -game apexlegends_s31` |
 | `pack_vpk.py` | Uncompressed Titanfall 2 VPK 2.3 |
 | `stbsp.py` | STBSP v8.0 material catalogue (also reads) |
 | `mod_readme.md` | Tester README shipped in the Quake test mod |

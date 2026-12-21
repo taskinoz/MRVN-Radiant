@@ -1196,6 +1196,12 @@ also work.
 
 ## 4. Apex Legends Season 3 — R5Reloaded (release 1.0)
 
+22 December 2026 - [Season 31 experimental client](RESPAWN_APEX_S31.md).
+The apexlegends_s31 compiler target and packer built Genesis as rBSP 54.1.
+Four installed gameplay maps passed structural checks. All 57 wrapped files
+and four cube streams round-tripped. Evidence and the developer archive
+are under .local/respawn/genesis/ in s31-checks.json and packages/.
+
 Working today: the S3 backend is in the compiler. The fixture room and a
 recovered `mp_box` render in the S3 client, with 14/14 native trace checks.
 Per-face lightmaps, realtime spots with smooth edges and aimed targets, prop sun
@@ -1665,6 +1671,7 @@ otherwise.
 
 | Item | What's needed | Blocks |
 | --- | --- | --- |
+| Genesis S31 | Season 31 development client and server with custom level loading | Native rendering, gameplay and reload checks for the experimental 54.1 client |
 | HV-03 | Open each gamepack in MRVN-Radiant and check the generated `retail_entities.ent` loads | ALL-06 |
 | HV-04 | A RenderDoc/PIX draw-count capture of the Apex cell fixture, or a convar that locks visibility | APEX-06, making multi-cell the default |
 | TF1-24 | Several people to play a session on a custom TF1/TFO map together | TF1-24 |

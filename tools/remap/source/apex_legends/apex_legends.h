@@ -33,6 +33,7 @@
 
 void LoadR5BSPFile(rbspHeader_t *header, const char *filename);
 void WriteR5BSPFile(const char *filename);
+void WriteR5Client54(const char *filename, const char *staging);
 void CompileR5BSPFile();
 
 // BVH Node child types (from IDA reverse engineering of CollBvh_VisitLeafs)

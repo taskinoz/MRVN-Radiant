@@ -169,6 +169,11 @@ void WriteBSPFile(const char *filename) {
     g_game->write(tempname);
     SwapBSPFile();
 
+    if (g_game->bspVersion == 54) {
+        WriteR5Client54(filename, tempname);
+        return;
+    }
+
     /* replace existing bsp file */
     remove(filename);
     rename(tempname, filename);
@@ -179,7 +184,7 @@ void WriteBSPFile(const char *filename) {
     WriteEntFileHeader()
 */
 void WriteEntFileHeader(FILE *file) {
-    if (g_game->bspVersion == 47) {
+    if (g_game->compile == CompileR5BSPFile) {
         // Apex Legends
         std::string message = "ENTITIES02 num_models=" + std::to_string(ApexLegends::Bsp::levelInfo.at(0).modelCount) + "\n";
         SafeWrite(file, message.c_str(), message.size());

@@ -62,7 +62,8 @@ void WriteR5BSPFile(const char *filename) {
 
     /* Set up header */
     memcpy(header.ident, g_game->bspIdent, 4);
-    header.version = LittleLong(g_game->bspVersion);
+    // The streamed target uses this monolithic v47 file as private staging.
+    header.version = LittleLong(47);
     header.mapVersion = 30;
     header.maxLump = 127;
 

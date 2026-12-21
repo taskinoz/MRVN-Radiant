@@ -178,7 +178,7 @@ void Shared::MakeMeshes(const entity_t &e) {
             // Skip bevels & check flags
             if (side.bevel
              || side.shaderInfo->compileFlags & C_NODRAW
-             || (g_game->bspVersion == 47 && side.shaderInfo->compileFlags & C_SKY)) {
+             || (g_game->compile == CompileR5BSPFile && side.shaderInfo->compileFlags & C_SKY)) {
                 continue;
             }
 
@@ -288,7 +288,7 @@ void Shared::MakeMeshes(const entity_t &e) {
 
         // Collision-only patches (nodraw) have no render material.
         if (CHECK_FLAG(patch->shaderInfo->compileFlags, C_NODRAW)
-         || (g_game->bspVersion == 47 && CHECK_FLAG(patch->shaderInfo->compileFlags, C_SKY))) {
+         || (g_game->compile == CompileR5BSPFile && CHECK_FLAG(patch->shaderInfo->compileFlags, C_SKY))) {
             patch = patch->next;
             continue;
         }

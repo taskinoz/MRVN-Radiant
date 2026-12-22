@@ -9,7 +9,7 @@
  *           The shader applies the ambient world light through this vector.
  *   RTL  A  four 6-bit slots into an RTL page (63 = unused), page in the top byte;
  *           texels without realtime lights hold 0xffffffff
- *   RTL  B  per-slot visibility (shadow mask), channel N for slot N
+ *   RTL  B  per-slot visibility, channel N for slot N: sRGB(shadow x spot cone)
  *   RTL  C  half-resolution plane, embedded payloads only (written as zero)
  * RTL pages are 63 int16 hardware-light indices. Hardware indices count world
  * lights excluding ambient (type 5) records.
@@ -85,6 +85,18 @@ inline V3 decodeRGBM(const std::array<std::uint8_t, 4>& p) {
     return {p[0] * m, p[1] * m, p[2] * m};
 }
 
+/*
+    RTL B byte of a slot: the sRGB encoding of shadow fraction x spot cone. Retail's
+    values cluster at 71, 99, 137, 187 and 224 for 1/16, 1/8, 1/4, 1/2 and 3/4, in all
+    four channels, and unshadowed spot texels follow the encoded cone (Township, Stacks
+    and Forwardbase Kodai: lighting-survey/vishist.py).
+*/
+inline std::uint8_t encodeVisibility(double fraction) {
+    const double v = std::clamp(fraction, 0.0, 1.0);
+    const double e = v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
+    return static_cast<std::uint8_t>(std::lround(e * 255.0));
+}
+
 inline std::array<std::uint8_t, 4> encodeDirection(V3 d) {
     auto channel = [](double v) {
         return static_cast<std::uint8_t>(std::clamp(std::round((std::clamp(v, -1.0, 1.0) + 1.0) * 127.0), 0.0, 255.0));
@@ -133,6 +145,7 @@ struct Light {
     Attenuation attenuation;
     bool sourceAttenuation = false; // baked Source lights: inverse polynomial, normalized at 100 units
     Attenuation sourceCoefficients;
+    bool pbrFalloff = false; // "_pbr_falloff" "1": windowed inverse square, intensity x100000
     double cosInner = 1, cosOuter = 0;  // spot cone
     bool realtime = true;   // rendered at runtime; otherwise baked into SKY A
     bool shadowMask = true; // realtime lights only: gets RTL slots with baked shadow masks
@@ -148,6 +161,14 @@ inline double falloff(const Light& light, double distance) {
         const double reference = a.constant + a.linear * 100.0 + a.quadratic * 10000.0;
         const double denominator = a.constant + a.linear * distance + a.quadratic * distance * distance;
         return reference / std::max(reference, denominator);
+    }
+    if (light.pbrFalloff) {
+        // Titanfall 2's world pixel shader (shdFlags bit 0), with d and the radius in units:
+        // max(0, 1 - (d2 / R2)^2)^2 / (d2 + 1). The world-light record stores the entity's
+        // intensity times 100000; `intensity` here is the entity's own.
+        const double d2 = distance * distance, w = d2 / (light.zeroDistance * light.zeroDistance);
+        const double window = std::max(0.0, 1 - w * w);
+        return 100000.0 * window * window / (d2 + 1);
     }
     const auto& a = light.attenuation;
     return std::clamp(a.constant + a.linear * distance + a.quadratic * distance * distance, 0.0, 1.0);
@@ -167,6 +188,7 @@ inline double spotFactor(const Light& light, V3 toSurface) {
 struct Brush {
     std::vector<std::array<double, 4>> planes;  // outward normal xyz, distance: inside when n.p <= d
     V3 mins, maxs;
+    V3 facing;  // a single triangle of a mesh: the side it is seen from; zero for solids
 };
 
 class Occluders {
@@ -251,6 +273,10 @@ public:
 
     std::size_t size() const { return m_brushes.size(); }
     bool empty() const { return m_brushes.empty(); }
+    const Brush& brush(int index) const { return m_brushes[index]; }
+    bool hasTriangles() const {
+        return std::any_of(m_brushes.begin(), m_brushes.end(), [](const Brush& b) { return dot(b.facing, b.facing) > 0; });
+    }
     V3 mins() const { return m_nodes.empty() ? V3{} : m_nodes[0].mins; }
     V3 maxs() const { return m_nodes.empty() ? V3{} : m_nodes[0].maxs; }
 
@@ -371,9 +397,25 @@ public:
         }
     };
 
+    // Brushes that hold the point or have it on a face (within `slack` units).
+    std::vector<int> holding(V3 point, double slack = 0.1) const {
+        std::vector<int> found;
+        for (std::size_t i = 0; i < m_brushes.size(); ++i) {
+            const Brush& brush = m_brushes[i];
+            if (point.x < brush.mins.x - slack || point.y < brush.mins.y - slack || point.z < brush.mins.z - slack ||
+                point.x > brush.maxs.x + slack || point.y > brush.maxs.y + slack || point.z > brush.maxs.z + slack)
+                continue;
+            bool within = true;
+            for (const auto& p : brush.planes)
+                if (p[0] * point.x + p[1] * point.y + p[2] * point.z - p[3] > slack) { within = false; break; }
+            if (within) found.push_back(static_cast<int>(i));
+        }
+        return found;
+    }
+
     // Any brush blocking a -> b. Nearer children are searched first, which finds a blocker
-    // sooner; the answer is the same in any order.
-    bool blocked(V3 a, V3 b) const {
+    // sooner; the answer is the same in any order. Brushes listed in `ignore` do not block.
+    bool blocked(V3 a, V3 b, const std::vector<int>* ignore = nullptr) const {
         if (m_nodes.empty()) return false;
         const Ray ray(a, b);
         if (ray.enter(m_nodes[0].mins, m_nodes[0].maxs) < 0) return false;
@@ -385,7 +427,9 @@ public:
             if (node.left < 0) {
                 for (int i = node.first; i < node.first + node.count; ++i) {
                     const Brush& brush = m_brushes[m_order[i]];
-                    if (ray.enter(brush.mins, brush.maxs) >= 0 && segmentHitsBrush(a, b, brush)) return true;
+                    if (ray.enter(brush.mins, brush.maxs) >= 0 && segmentHitsBrush(a, b, brush) &&
+                        !(ignore && std::find(ignore->begin(), ignore->end(), m_order[i]) != ignore->end()))
+                        return true;
                 }
                 continue;
             }
@@ -428,6 +472,9 @@ struct Options {
     // ~0.03 for a typical 0.8 ambient, matching retail magnitudes and the
     // client-checked Phase Runner fill (0.025-0.032).
     double ambientScale = 0.04;
+    // Character probes hold this much of the light surfaces send to a point (not the sky's, which
+    // the engine adds from the sky vector). Fitted: 0.25 on Stacks, 0.21 on Township.
+    double probeBounce = 0.25;
     double minimumSkyVisibility = 0.0; // optional diffuse floor; direct sun shadows are unchanged
     double luxelSize = 16.0;       // world units per texel, for sub-texel shadow samples
     int bounceSamples = 16;        // cosine-weighted gather rays per texel for one diffuse bounce (0: off)
@@ -437,6 +484,9 @@ struct Options {
     // nonzero texels; 87% of its atlas is zero and its charted mean is 0.003.
     // Against retail Stacks in game, 3 was 1.8-3.9x too bright (TF2-13).
     double bounceScale = 1.0;
+    // Diffuse bounces. Later ones are solved on the radiance grid's cells until they add
+    // less than 0.5%, as Source's VRAD iterates (100 by default); 1 keeps a single bounce.
+    int bounces = 100;
     double bounceCell = 32.0;      // radiance grid cell size
     double bounceDistance = 2048;  // gather ray length
     double rayOffset = 0.5;        // start rays off the surface along its normal
@@ -468,6 +518,10 @@ struct Options {
     // from the bake's: Titanfall 2 bakes sky visibility from the world alone while static
     // props shadow the sun and the bounce (TF2-13). Null: the bake's occluders.
     const Occluders* skyOccluders = nullptr;
+    // Surfaces without lightmaps that still pass on bounced light (static props' collision
+    // models). They block gather rays, so leaving them out turns them into black bodies.
+    struct Reflector { V3 position, normal, albedo; };
+    const std::vector<Reflector>* reflectors = nullptr;
 };
 
 /*
@@ -476,8 +530,10 @@ struct Options {
     side of a thin wall they actually hit.
 */
 class RadianceGrid {
-    struct Cell { V3 sum; double count = 0; };
-    std::unordered_map<std::uint64_t, Cell> m_cells;
+    // `sum` and `albedo` add up over the cell's samples; the first sample places its rays.
+    struct Cell { V3 sum, albedo, position, normal; double count = 0; };
+    std::vector<Cell> m_cells;
+    std::unordered_map<std::uint64_t, std::uint32_t> m_index;
     double m_size = 32;
 
     static int bin(V3 n) {
@@ -495,23 +551,80 @@ class RadianceGrid {
 public:
     explicit RadianceGrid(double size = 32) : m_size(size) {}
     bool empty() const { return m_cells.empty(); }
-    void add(V3 p, V3 n, V3 radiance) {
-        Cell& c = m_cells[binned(key(p, 0), bin(n))];
+    std::size_t size() const { return m_cells.size(); }
+    void add(V3 p, V3 n, V3 radiance, V3 albedo = {}) {
+        const auto [it, fresh] = m_index.try_emplace(binned(key(p, 0), bin(n)), std::uint32_t(m_cells.size()));
+        if (fresh) {
+            m_cells.emplace_back();
+            m_cells.back().position = p;
+            m_cells.back().normal = n;
+        }
+        Cell& c = m_cells[it->second];
         c.sum = c.sum + radiance;
+        c.albedo = c.albedo + albedo;
         c.count += 1;
+    }
+    // The cell a gather ray lands in: the one at `p` facing `n`, else its fullest neighbour. -1: none.
+    std::int32_t cellAt(V3 p, V3 n) const {
+        const int b = bin(n);
+        if (const auto it = m_index.find(binned(key(p, 0), b)); it != m_index.end()) return std::int32_t(it->second);
+        std::int32_t best = -1;
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const auto it = m_index.find(binned(key(p, 0, dx, dy, dz), b));
+                    if (it != m_index.end() && (best < 0 || m_cells[it->second].count > m_cells[best].count))
+                        best = std::int32_t(it->second);
+                }
+        return best;
+    }
+    /*
+        Replace each cell's direct radiance by the converged sum of up to `bounces - 1`
+        further diffuse bounces, so that one gather from the grid holds them all. The rays
+        are traced once; later bounces reuse the cells they hit. Returns the bounces done.
+    */
+    template <class Trace>
+    int solve(int bounces, int samples, Trace&& trace, unsigned threads) {
+        if (bounces <= 1 || samples <= 0 || m_cells.empty()) return m_cells.empty() ? 0 : 1;
+        const std::size_t count = m_cells.size(), rays = std::size_t(samples);
+        std::vector<std::int32_t> hits(count * rays, -1);
+        detail::parallelFor(count, threads, [&](std::size_t i) { trace(m_cells[i].position, m_cells[i].normal, &hits[i * rays]); });
+        std::vector<V3> direct(count), current(count), next(count);
+        for (std::size_t i = 0; i < count; ++i) current[i] = direct[i] = m_cells[i].sum * (1.0 / m_cells[i].count);
+        int done = 1;
+        while (done < bounces) {
+            detail::parallelFor(count, threads, [&](std::size_t i) {
+                V3 sum{};
+                for (std::size_t k = 0; k < rays; ++k)
+                    if (const std::int32_t hit = hits[i * rays + k]; hit >= 0) sum = sum + current[hit];
+                const V3 albedo = m_cells[i].albedo * (1.0 / m_cells[i].count);
+                const double weight = 1.0 / samples;
+                next[i] = direct[i] + V3{albedo.x * sum.x * weight, albedo.y * sum.y * weight, albedo.z * sum.z * weight};
+            });
+            double change = 0, total = 0;
+            for (std::size_t i = 0; i < count; ++i) {
+                change += std::abs(luminance(next[i]) - luminance(current[i])) * m_cells[i].count;
+                total += luminance(next[i]) * m_cells[i].count;
+            }
+            current.swap(next);
+            ++done;
+            if (!(change > total * 0.005)) break;
+        }
+        for (std::size_t i = 0; i < count; ++i) m_cells[i].sum = current[i] * m_cells[i].count;
+        return done;
     }
     // Radiance of surfaces facing `n` near `p`, widening to neighbouring cells.
     bool lookup(V3 p, V3 n, V3& radiance) const {
         const int b = bin(n);
-        auto it = m_cells.find(binned(key(p, 0), b));
-        if (it != m_cells.end()) { radiance = it->second.sum * (1.0 / it->second.count); return true; }
+        auto it = m_index.find(binned(key(p, 0), b));
+        if (it != m_index.end()) { const Cell& c = m_cells[it->second]; radiance = c.sum * (1.0 / c.count); return true; }
         V3 sum{};
         double count = 0;
         for (int dz = -1; dz <= 1; ++dz)
             for (int dy = -1; dy <= 1; ++dy)
                 for (int dx = -1; dx <= 1; ++dx) {
-                    auto found = m_cells.find(binned(key(p, 0, dx, dy, dz), b));
-                    if (found != m_cells.end()) { sum = sum + found->second.sum; count += found->second.count; }
+                    auto found = m_index.find(binned(key(p, 0, dx, dy, dz), b));
+                    if (found != m_index.end()) { const Cell& c = m_cells[found->second]; sum = sum + c.sum; count += c.count; }
                 }
         if (count <= 0) return false;
         radiance = sum * (1.0 / count);
@@ -519,17 +632,16 @@ public:
     }
 };
 
-// One diffuse bounce at a point: cosine-weighted gather from the radiance grid.
-inline V3 gatherBounce(V3 start, V3 n, const Occluders& occluders, const RadianceGrid& grid, int samples,
-                       double distance, std::uint32_t seed, bool sphere = false) {
-    if (samples <= 0 || grid.empty()) return {};
+// Rays of a gather at `start`: calls `hit(k, point, normal)` where ray k lands on a solid.
+template <class Hit>
+inline void gatherRays(V3 start, V3 n, const Occluders& occluders, int samples, double distance, std::uint32_t seed,
+                       bool sphere, Hit&& hit) {
     V3 t, b;
     {
         t = normalize(std::abs(n.z) < 0.9 ? cross(n, {0, 0, 1}) : cross(n, {1, 0, 0}));
         b = cross(n, t);
     }
     const double rotate = (seed & 0xffff) / 65536.0;
-    V3 sum{};
     for (int k = 0; k < samples; ++k) {
         V3 dir;
         const double phi = 2 * 3.14159265358979323846 * std::fmod(k * 0.6180339887498949 + rotate, 1.0);
@@ -543,10 +655,19 @@ inline V3 gatherBounce(V3 start, V3 n, const Occluders& occluders, const Radianc
         double fraction;
         V3 hitNormal;
         if (!occluders.firstHit(start, start + dir * distance, fraction, hitNormal)) continue;
-        const V3 hit = start + dir * (distance * fraction) - dir * 1.0;
-        V3 radiance;
-        if (grid.lookup(hit, hitNormal, radiance)) sum = sum + radiance;
+        hit(k, start + dir * (distance * fraction) - dir * 1.0, hitNormal);
     }
+}
+
+// Bounced light at a point: cosine-weighted gather from the radiance grid.
+inline V3 gatherBounce(V3 start, V3 n, const Occluders& occluders, const RadianceGrid& grid, int samples,
+                       double distance, std::uint32_t seed, bool sphere = false) {
+    if (samples <= 0 || grid.empty()) return {};
+    V3 sum{};
+    gatherRays(start, n, occluders, samples, distance, seed, sphere, [&](int, V3 point, V3 normal) {
+        V3 radiance;
+        if (grid.lookup(point, normal, radiance)) sum = sum + radiance;
+    });
     // Cosine-weighted estimator of irradiance / pi times pi: mean outgoing radiance.
     // A sphere gather averages both hemispheres, so it is doubled to match.
     return sum * ((sphere ? 2.0 : 1.0) / samples);
@@ -608,6 +729,24 @@ inline void basis(V3 n, V3& t, V3& b) {
 */
 inline void unbury(std::vector<Sample>& page, const Occluders& occluders, const Options& options, unsigned threads) {
     if (occluders.empty()) return;
+    // Meshes are triangles, not solids. A texel sunk into one (a rock standing in another,
+    // ground under a second sheet) is buried when most of its rays first meet back faces.
+    const bool triangles = occluders.hasTriangles();
+    const auto insideMesh = [&](const V3& from, const V3& n) {
+        V3 t, b;
+        basis(n, t, b);
+        int back = 0;
+        for (int k = 0; k < 8; ++k) {
+            const double u = (k + 0.5) / 8, r = std::sqrt(u), a = 2.39996323 * k;
+            const V3 dir = t * (r * std::cos(a)) + b * (r * std::sin(a)) + n * std::sqrt(1 - u);
+            double fraction;
+            V3 normal;
+            int hit = -1;
+            if (occluders.firstHit(from, from + dir * 16384.0, fraction, normal, &hit))
+                back += dot(occluders.brush(hit).facing, dir) > 0;
+        }
+        return back >= 5;
+    };
     static const double ring[16][2] = {{0.25, 0}, {-0.25, 0}, {0, 0.25}, {0, -0.25},
                                        {0.25, 0.25}, {-0.25, 0.25}, {0.25, -0.25}, {-0.25, -0.25},
                                        {0.5, 0}, {-0.5, 0}, {0, 0.5}, {0, -0.5},
@@ -617,7 +756,10 @@ inline void unbury(std::vector<Sample>& page, const Occluders& occluders, const 
         if (s.chart < 0) return;
         const V3 n{s.nx, s.ny, s.nz};
         const V3 pos{s.px, s.py, s.pz};
-        if (!occluders.inside(pos + n * options.rayOffset)) return;
+        if (!occluders.inside(pos + n * options.rayOffset)) {
+            s.buried = triangles && insideMesh(pos + n * options.rayOffset, n);
+            return;
+        }
         V3 t, b;
         basis(n, t, b);
         for (const auto& o : ring) {
@@ -804,33 +946,188 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
         return found != options.environmentAmbients.end() ? found->second : ambient;
     };
 
-    // Shadow-mask visibility from four sub-texel samples, 0..255.
-    auto visibility = [&](const detail::Sample& s, const Light& light) {
+    // Solids holding a light's origin do not shadow it. Mappers sink lights into ceilings,
+    // floors and lamp models, and retail lights the room from there: ten of Township's
+    // ceiling spots sit exactly on a brush face, three of Forwardbase Kodai's inside a
+    // cable tray's collision hull (lighting-survey/lightuse.py, lightprops.py).
+    std::vector<std::vector<int>> holders(lights.size());
+    for (std::size_t l = 0; l < lights.size(); ++l)
+        if (lights[l].type == LightType::Point || lights[l].type == LightType::Spot)
+            holders[l] = occluders.holding(lights[l].origin);
+
+    // Unshadowed fraction of a texel, 0..255: four sub-texel rays, and sixteen where
+    // those disagree (retail's penumbras hold sixteenths).
+    auto visibility = [&](const detail::Sample& s, std::size_t l) {
+        const Light& light = lights[l];
         const V3 n{s.nx, s.ny, s.nz};
         const V3 start = V3{s.px, s.py, s.pz} + n * options.rayOffset;
         V3 t, b;
         detail::basis(n, t, b);
-        const double offsets[4][2] = {{-0.25, -0.25}, {0.25, -0.25}, {-0.25, 0.25}, {0.25, 0.25}};
-        int open = 0;
-        for (const auto& o : offsets) {
-            const V3 from = start + t * (o[0] * options.luxelSize) + b * (o[1] * options.luxelSize);
+        const auto open = [&](double u, double v) {
+            const V3 from = start + t * (u * options.luxelSize) + b * (v * options.luxelSize);
             const V3 to = light.type == LightType::Sun ? from - light.direction * far : light.origin;
-            if (!occluders.blocked(from, to)) ++open;
-        }
-        return static_cast<std::uint8_t>(open * 255 / 4);
+            return !occluders.blocked(from, to, &holders[l]);
+        };
+        const int coarse = open(-0.25, -0.25) + open(0.25, -0.25) + open(-0.25, 0.25) + open(0.25, 0.25);
+        if (coarse == 0 || coarse == 4) return static_cast<std::uint8_t>(coarse ? 255 : 0);
+        int fine = 0;
+        for (int j = 0; j < 4; ++j)
+            for (int i = 0; i < 4; ++i) fine += open((i - 1.5) * 0.25, (j - 1.5) * 0.25);
+        return static_cast<std::uint8_t>(fine * 255 / 16);
     };
 
     lap("setup");
-    // Pass 1: choose up to four realtime lights per texel by unshadowed
-    // contribution times visibility, so lights behind walls don't take slots.
+    // Pass 1: the realtime lights of each texel's four slots.
     struct Slots {
         std::array<std::int16_t, 4> light{-1, -1, -1, -1};
         std::array<float, 4> score{};
         std::array<std::uint8_t, 4> visible{};
     };
     std::vector<std::vector<Slots>> slots(pages.size());
+    // Light of realtime lights that found no slot channel, baked into SKY A (TF2).
+    std::vector<std::unordered_map<std::uint32_t, V3>> unslotted(pages.size());
+    std::atomic<std::size_t> slottedGroups{0}, bakedGroups{0};
     for (std::size_t p = 0; p < pages.size(); ++p) slots[p].resize(samples[p].size());
-    for (std::size_t p = 0; p < pages.size(); ++p) {
+    const auto contribution = [&](const Light& light, const V3& at, const V3& n) {
+        const V3 toLight = light.origin - at;
+        const double d = length(toLight);
+        if (d >= light.zeroDistance || d <= 0) return 0.0;
+        const V3 l3 = toLight * (1.0 / d);
+        return luminance(light.intensity) * falloff(light, d) * std::max(0.0, dot(n, l3)) * spotFactor(light, -l3);
+    };
+    /*
+        Titanfall 2. The shader samples RTL B with a bilinear filter but reads the light
+        indices from one texel, so a light must keep its channel across a surface and its
+        zero must reach one texel past its edge; otherwise the filter mixes in another
+        light's shadow. Retail does exactly that: neighbouring texels that share a light
+        hold it in the same channel 99.95-99.99% of the time, and 90-97% of entries with
+        visibility 0 touch a lit one (lighting-survey/slotchan.py).
+
+        A light that finds no channel free over the whole surface is baked into SKY A at
+        full strength: with the slotted light held fixed, retail's SKY A rises 1:1 with the
+        lights missing from the mesh's slots, on meshes whose four channels are taken
+        (lighting-survey/dropped3.py, dropped4.py).
+    */
+    struct Reach { std::uint32_t texel; std::int16_t light; std::uint8_t visible; float score; };
+    constexpr double leastScore = 1e-3;
+    for (std::size_t p = 0; p < pages.size() && options.sunSlots; ++p) {
+        const std::size_t width = pages[p].width, height = pages[p].height;
+        std::vector<std::vector<Reach>> rows(height);
+        detail::parallelFor(height, options.threads, [&](std::size_t y) {
+            for (std::size_t x = 0; x < width; ++x) {
+                const std::size_t i = y * width + x;
+                const auto& s = samples[p][i];
+                if (s.chart < 0 || charts[s.chart].constant >= 0) continue;
+                const V3 pos{s.px, s.py, s.pz}, n{s.nx, s.ny, s.nz};
+                const int environment = environmentAt(pos);
+                for (std::size_t l = 0; l < lights.size(); ++l) {
+                    const Light& light = lights[l];
+                    if (!light.realtime || light.type == LightType::Ambient || !litBy(light, environment)) continue;
+                    if (!(light.shadowMask || (options.unshadowedSlots && light.type != LightType::Sun))) continue;
+                    double score;
+                    if (light.type == LightType::Sun) score = dot(n, -light.direction) > 0 ? 1.0 : 0.0;
+                    else score = contribution(light, pos, n);
+                    if (!(score > (light.type == LightType::Sun ? 0.0 : leastScore))) continue;
+                    const std::uint8_t visible = visibility(s, l);
+                    if (visible)
+                        rows[y].push_back({std::uint32_t(i), std::int16_t(l), visible, float(score * visible / 255.0)});
+                }
+            }
+        });
+        std::vector<Reach> reach;
+        std::size_t total = 0;
+        for (const auto& row : rows) total += row.size();
+        reach.reserve(total);
+        for (auto& row : rows) {
+            reach.insert(reach.end(), row.begin(), row.end());
+            std::vector<Reach>().swap(row);
+        }
+        const auto chartOf = [&](const Reach& r) { return samples[p][r.texel].chart; };
+        std::sort(reach.begin(), reach.end(), [&](const Reach& a, const Reach& b) {
+            const int ca = chartOf(a), cb = chartOf(b);
+            if (ca != cb) return ca < cb;
+            return a.light != b.light ? a.light < b.light : a.texel < b.texel;
+        });
+        std::vector<std::size_t> chartStart;
+        for (std::size_t i = 0; i < reach.size(); ++i)
+            if (!i || chartOf(reach[i]) != chartOf(reach[i - 1])) chartStart.push_back(i);
+        chartStart.push_back(reach.size());
+        // Charts own disjoint texels, so they can share these page-sized arrays.
+        std::vector<std::uint32_t> covered(samples[p].size(), 0);
+        std::vector<std::vector<std::pair<std::uint32_t, V3>>> baked(chartStart.size());
+        detail::parallelFor(chartStart.size() - 1, options.threads, [&](std::size_t c) {
+            struct Group { std::size_t first, last; double sum; bool sun; };
+            std::vector<Group> groups;
+            for (std::size_t i = chartStart[c]; i < chartStart[c + 1]; ++i) {
+                if (i == chartStart[c] || reach[i].light != reach[i - 1].light)
+                    groups.push_back({i, i, 0, lights[reach[i].light].type == LightType::Sun});
+                groups.back().last = i + 1;
+                groups.back().sum += reach[i].score;
+            }
+            // The sun first (retail always has it in slot 0), then the lights that add most.
+            std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) {
+                return a.sun != b.sun ? a.sun : a.sum > b.sum;
+            });
+            const int chart = chartOf(reach[chartStart[c]]);
+            std::vector<std::uint32_t> border;
+            std::size_t placed = 0;
+            for (const Group& group : groups) {
+                const std::uint32_t stamp = std::uint32_t(group.first + 1);
+                border.clear();
+                for (std::size_t i = group.first; i < group.last; ++i) covered[reach[i].texel] = stamp;
+                for (std::size_t i = group.first; i < group.last; ++i) {
+                    const std::ptrdiff_t x = reach[i].texel % width, y = reach[i].texel / width;
+                    for (std::ptrdiff_t ny = std::max<std::ptrdiff_t>(0, y - 1); ny <= y + 1 && ny < std::ptrdiff_t(height); ++ny)
+                        for (std::ptrdiff_t nx = std::max<std::ptrdiff_t>(0, x - 1); nx <= x + 1 && nx < std::ptrdiff_t(width); ++nx) {
+                            const std::size_t j = std::size_t(ny) * width + std::size_t(nx);
+                            if (samples[p][j].chart != chart || covered[j] == stamp) continue;
+                            covered[j] = stamp;
+                            border.push_back(std::uint32_t(j));
+                        }
+                }
+                int channel = -1;
+                for (int k = 0; k < 4 && channel < 0 && placed < RtlPageSize; ++k) {
+                    bool free = true;
+                    for (std::size_t i = group.first; i < group.last && free; ++i) free = slots[p][reach[i].texel].light[k] < 0;
+                    for (std::size_t i = 0; i < border.size() && free; ++i) free = slots[p][border[i]].light[k] < 0;
+                    if (free) channel = k;
+                }
+                if (channel < 0) {
+                    ++bakedGroups;
+                    for (std::size_t i = group.first; i < group.last; ++i) {
+                        const Light& light = lights[reach[i].light];
+                        const auto& s = samples[p][reach[i].texel];
+                        const double scale = light.type == LightType::Sun
+                            ? std::max(0.0, dot(V3{s.nx, s.ny, s.nz}, -light.direction)) * reach[i].visible / 255.0
+                            : reach[i].score / luminance(light.intensity);
+                        baked[c].push_back({reach[i].texel, light.intensity * scale});
+                    }
+                    continue;
+                }
+                ++placed;
+                ++slottedGroups;
+                for (std::size_t i = group.first; i < group.last; ++i) {
+                    Slots& out = slots[p][reach[i].texel];
+                    out.light[channel] = reach[i].light;
+                    out.score[channel] = reach[i].score;
+                    out.visible[channel] = reach[i].visible;
+                }
+                for (const std::uint32_t j : border) slots[p][j].light[channel] = reach[group.first].light;
+            }
+        });
+        for (const auto& chart : baked)
+            for (const auto& [texel, colour] : chart) {
+                V3& sum = unslotted[p][texel];
+                sum = sum + colour;
+            }
+    }
+    if (options.sunSlots)
+        std::fprintf(stderr, "[bakepass] realtime lights per chart: %zu in slots, %zu baked into SKY A\n",
+                     slottedGroups.load(), bakedGroups.load());
+
+    // Titanfall 1 stores four light indices per texel and no visibility, so nothing is
+    // filtered: the four lights with the highest contribution x visibility win.
+    for (std::size_t p = 0; p < pages.size() && !options.sunSlots; ++p) {
         detail::parallelFor(pages[p].height, options.threads, [&](std::size_t y) {
             for (std::size_t x = 0; x < pages[p].width; ++x) {
                 const std::size_t i = y * pages[p].width + x;
@@ -840,48 +1137,29 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                 V3 tangent, bitangent;
                 detail::basis(n, tangent, bitangent);
                 Slots& out = slots[p][i];
-                const int environment = environmentAt(pos);
                 for (std::size_t l = 0; l < lights.size(); ++l) {
                     const Light& light = lights[l];
-                    if (!light.realtime || light.type == LightType::Ambient || !litBy(light, environment)) continue;
-                    if (light.type == LightType::Sun ? !(options.sunSlots && light.shadowMask)
-                                                     : !(light.shadowMask || options.unshadowedSlots))
-                        continue;
-                    double score;
-                    if (light.type == LightType::Sun) {
-                        // Suns outrank local lights so their shadow mask is always kept.
-                        score = dot(n, -light.direction) > 0 ? 1e9 + luminance(light.intensity) : 0;
-                    } else {
-                        // Conservative coverage: slots are light indices, so the
-                        // engine cannot blend them and a pixel whose texel lacks the
-                        // light goes dark. Centre-only scoring cut TF1 spot pools into
-                        // texel-sized steps at the cone edge (R1Delta and TFO, 27 Nov
-                        // 2026). Covering the texel's own footprint (+-0.5) still left
-                        // the steps; native probes showed one texel of dilation
-                        // removes them, so score over a +-1 texel neighbourhood.
-                        score = 0;
-                        static const double corners[9][2] = {{0, 0}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1},
-                                                             {-1, 0}, {1, 0}, {0, -1}, {0, 1}};
-                        for (const auto& c : corners) {
-                            const V3 at = pos + tangent * (c[0] * options.luxelSize) + bitangent * (c[1] * options.luxelSize);
-                            const V3 toLight = light.origin - at;
-                            const double d = length(toLight);
-                            if (d >= light.zeroDistance || d <= 0) continue;
-                            const V3 l3 = toLight * (1.0 / d);
-                            score = std::max(score, luminance(light.intensity) * falloff(light, d) *
-                                                        std::max(0.0, dot(n, l3)) * spotFactor(light, -l3));
-                        }
-                    }
+                    if (!light.realtime || (light.type != LightType::Point && light.type != LightType::Spot)) continue;
+                    if (!(light.shadowMask || options.unshadowedSlots)) continue;
+                    // Conservative coverage: slots are light indices, so the
+                    // engine cannot blend them and a pixel whose texel lacks the
+                    // light goes dark. Centre-only scoring cut TF1 spot pools into
+                    // texel-sized steps at the cone edge (R1Delta and TFO, 27 Nov
+                    // 2026). Covering the texel's own footprint (+-0.5) still left
+                    // the steps; native probes showed one texel of dilation
+                    // removes them, so score over a +-1 texel neighbourhood.
+                    double score = 0;
+                    static const double corners[9][2] = {{0, 0}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1},
+                                                         {-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+                    for (const auto& c : corners)
+                        score = std::max(score, contribution(light, pos + tangent * (c[0] * options.luxelSize) +
+                                                                    bitangent * (c[1] * options.luxelSize), n));
                     if (!(score > 0)) continue;
                     if (out.light[3] >= 0 && score <= out.score[3]) continue;  // cannot make the top four
-                    const std::uint8_t visible = visibility(s, light);
-                    // A shadowed sun keeps its slot here; the pass below drops it unless a
-                    // neighbouring texel sees the sun. Local lights that cannot reach the
-                    // texel give up their slot.
-                    if (light.type != LightType::Sun) {
-                        if (!visible) continue;
-                        score *= visible / 255.0;
-                    }
+                    // Lights that cannot reach the texel give up their slot.
+                    const std::uint8_t visible = visibility(s, l);
+                    if (!visible) continue;
+                    score *= visible / 255.0;
                     // Insert into the sorted top four.
                     for (int k = 0; k < 4; ++k) {
                         if (out.light[k] < 0 || score > out.score[k]) {
@@ -899,55 +1177,6 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                 }
             }
         });
-    }
-
-    // Retail TF2 gives a texel the sun's slot only where the sun reaches it or one of
-    // its eight neighbours: on Stacks, Township, Angel City, Homestead and Rise, 99.6-100%
-    // of sun slots with mask 0 are one texel from a lit one (lighting-survey/sun_dilation.py).
-    // The shader lights every texel holding the sun's slot through the cascaded shadow maps
-    // and ignores the baked mask in game, so a slot on a shadowed texel lets the sun in
-    // wherever the cascades do not shadow it (TF2-13).
-    if (options.sunSlots) {
-        for (std::size_t p = 0; p < pages.size(); ++p) {
-            const std::size_t width = pages[p].width, height = pages[p].height;
-            const auto sunLit = [&](std::size_t i) {
-                for (int k = 0; k < 4; ++k) {
-                    const int l = slots[p][i].light[k];
-                    if (l >= 0 && lights[l].type == LightType::Sun && slots[p][i].visible[k] > 0) return true;
-                }
-                return false;
-            };
-            std::vector<std::uint8_t> lit(samples[p].size());
-            for (std::size_t i = 0; i < lit.size(); ++i) lit[i] = samples[p][i].chart >= 0 && sunLit(i);
-            detail::parallelFor(height, options.threads, [&](std::size_t y) {
-                for (std::size_t x = 0; x < width; ++x) {
-                    const std::size_t i = y * width + x;
-                    if (lit[i] || samples[p][i].chart < 0) continue;
-                    bool near = false;
-                    for (int dy = -1; dy <= 1 && !near; ++dy)
-                        for (int dx = -1; dx <= 1 && !near; ++dx) {
-                            const std::ptrdiff_t nx = std::ptrdiff_t(x) + dx, ny = std::ptrdiff_t(y) + dy;
-                            if (nx < 0 || ny < 0 || nx >= std::ptrdiff_t(width) || ny >= std::ptrdiff_t(height)) continue;
-                            const std::size_t j = std::size_t(ny) * width + std::size_t(nx);
-                            near = lit[j] && samples[p][j].chart == samples[p][i].chart;
-                        }
-                    if (near) continue;
-                    Slots& out = slots[p][i];
-                    for (int k = 0; k < 4;) {
-                        const int l = out.light[k];
-                        if (l < 0 || lights[l].type != LightType::Sun) { ++k; continue; }
-                        for (int m = k; m < 3; ++m) {
-                            out.light[m] = out.light[m + 1];
-                            out.score[m] = out.score[m + 1];
-                            out.visible[m] = out.visible[m + 1];
-                        }
-                        out.light[3] = -1;
-                        out.score[3] = 0;
-                        out.visible[3] = 0;
-                    }
-                }
-            });
-        }
     }
 
     lap("pass1 slots");
@@ -1104,7 +1333,8 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                     }
 
                     // Static (non-realtime) local lights.
-                    for (const Light& light : lights) {
+                    for (std::size_t l = 0; l < lights.size(); ++l) {
+                        const Light& light = lights[l];
                         if (light.realtime || (light.type != LightType::Point && light.type != LightType::Spot)) continue;
                         const V3 toLight = light.origin - pos;
                         const double d = length(toLight);
@@ -1116,19 +1346,26 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                         if (!(scale > 0)) continue;
                         // Four sub-texel rays, as for realtime shadow masks: one ray
                         // from the texel centre leaves stair-stepped shadow edges.
-                        scale *= visibility(s, light) / 255.0;
+                        scale *= visibility(s, l) / 255.0;
                         if (!(scale > 0)) continue;
                         baked = baked + light.intensity * scale;
                         directLight[i] = directLight[i] + light.intensity * scale;
                     }
 
+                    // Realtime lights that found no slot channel on this surface.
+                    if (const auto extra = unslotted[p].find(std::uint32_t(i)); extra != unslotted[p].end()) {
+                        baked = baked + extra->second;
+                        directLight[i] = directLight[i] + extra->second;
+                    }
+
                     bakedSky[p][i] = baked;
                     auto bd = encodeDirection(sky);
                     if (options.sunOcclusionAlpha) {
-                        for (const Light& light : lights) {
+                        for (std::size_t l = 0; l < lights.size(); ++l) {
+                            const Light& light = lights[l];
                             if (!light.realtime || light.type != LightType::Sun || !litBy(light, environment)) continue;
                             bd[3] = dot(n, -light.direction) <= 0 ? 255
-                                  : static_cast<std::uint8_t>(255 - visibility(s, light));
+                                  : static_cast<std::uint8_t>(255 - visibility(s, l));
                             break;
                         }
                     }
@@ -1138,27 +1375,30 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                     const int page = chartPage[s.chart];
                     if (page >= 0) {
                         std::array<std::uint8_t, 4> slotIds{RtlUnusedSlot, RtlUnusedSlot, RtlUnusedSlot, RtlUnusedSlot};
-                        int used = 0;
+                        bool used = false;
                         for (int k = 0; k < 4; ++k) {
                             const int l = slots[p][i].light[k];
                             if (l < 0) continue;
                             const auto found = chartSlot[s.chart].find(l);
                             if (found == chartSlot[s.chart].end()) continue;  // dropped by the 63-light page cap
-                            slotIds[used] = static_cast<std::uint8_t>(found->second);
-                            masks[used] = slots[p][i].visible[k];
-                            ++used;
+                            // Each light stays in its own channel; empty ones hold slot 63.
+                            slotIds[k] = static_cast<std::uint8_t>(found->second);
+                            used = true;
+                            const double fraction = slots[p][i].visible[k] / 255.0;
                             // Realtime light reaching the surface, for bounce.
                             const Light& light = lights[l];
-                            double reach;
+                            double reach, cone = 1;
                             if (light.type == LightType::Sun) {
                                 reach = std::max(0.0, dot(n, -light.direction));
                             } else {
                                 const V3 toLight = light.origin - pos;
                                 const double d = length(toLight);
                                 const V3 l3 = toLight * (1.0 / std::max(d, 1e-6));
-                                reach = falloff(light, d) * std::max(0.0, dot(n, l3)) * spotFactor(light, -l3);
+                                cone = spotFactor(light, -l3);
+                                reach = falloff(light, d) * std::max(0.0, dot(n, l3)) * cone;
                             }
-                            directLight[i] = directLight[i] + light.intensity * (reach * masks[used - 1] / 255.0);
+                            masks[k] = encodeVisibility(fraction * cone);
+                            directLight[i] = directLight[i] + light.intensity * (reach * fraction);
                         }
                         if (used) {
                             word = packRtlWord(slotIds, static_cast<std::uint8_t>(page));
@@ -1168,11 +1408,12 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                     // Without sun slots the sun still lights surfaces (via CSM at
                     // run time); count its shadowed reach here so bounce sees it.
                     if (!options.sunSlots) {
-                        for (const Light& light : lights) {
+                        for (std::size_t l = 0; l < lights.size(); ++l) {
+                            const Light& light = lights[l];
                             if (!light.realtime || light.type != LightType::Sun || !litBy(light, environment)) continue;
                             const double reach = std::max(0.0, dot(n, -light.direction));
                             if (reach > 0)
-                                directLight[i] = directLight[i] + light.intensity * (reach * visibility(s, light) / 255.0);
+                                directLight[i] = directLight[i] + light.intensity * (reach * visibility(s, l) / 255.0);
                         }
                     }
                 }
@@ -1185,16 +1426,69 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
             if (s.chart < 0 || charts[s.chart].constant >= 0 || s.inside < 0 || s.buried) continue;
             const V3 a = charts[s.chart].albedo;
             const V3 e = directLight[i];
-            grid.add({s.px, s.py, s.pz}, {s.nx, s.ny, s.nz}, {a.x * e.x, a.y * e.y, a.z * e.z});
+            grid.add({s.px, s.py, s.pz}, {s.nx, s.ny, s.nz}, {a.x * e.x, a.y * e.y, a.z * e.z}, a);
         }
         // All slot references were encoded above; release them before the next
         // page's baked colour and direct-light arrays are allocated.
         std::vector<Slots>().swap(slots[p]);
+        std::unordered_map<std::uint32_t, V3>().swap(unslotted[p]);
     }
 
     // The complete radiance grid is kept even without bounce: cubemaps and
-    // probes read it. Pass 3 adds one diffuse bounce to SKY A.
+    // probes read it. Pass 3 adds the bounced light to SKY A.
     lap("pass2 direct");
+    if (options.reflectors && options.bounceSamples > 0) {
+        const auto& surfaces = *options.reflectors;
+        std::vector<V3> arriving(surfaces.size());
+        std::vector<std::uint8_t> open(surfaces.size(), 0);
+        detail::parallelFor(surfaces.size(), options.threads, [&](std::size_t i) {
+            const V3 pos = surfaces[i].position, n = surfaces[i].normal;
+            // Hidden where it touches the world or another piece.
+            if (occluders.inside(pos + n * std::max(1.0, options.rayOffset))) return;
+            open[i] = 1;
+            detail::Sample s;
+            s.px = float(pos.x); s.py = float(pos.y); s.pz = float(pos.z);
+            s.nx = float(n.x); s.ny = float(n.y); s.nz = float(n.z);
+            const int environment = environmentAt(pos);
+            for (std::size_t l = 0; l < lights.size(); ++l) {
+                const Light& light = lights[l];
+                if (light.type == LightType::Ambient || !litBy(light, environment)) continue;
+                const double lit = light.type == LightType::Sun ? luminance(light.intensity) * std::max(0.0, dot(n, -light.direction))
+                                                                : contribution(light, pos, n);
+                if (!(lit > leastScore)) continue;
+                arriving[i] = arriving[i] + light.intensity * (lit / luminance(light.intensity) * visibility(s, l) / 255.0);
+            }
+            const V3 ambientHere = ambientAt(environment);
+            if (luminance(ambientHere) > 0) {
+                const Occluders& sky = options.skyOccluders ? *options.skyOccluders : occluders;
+                V3 t, b;
+                detail::basis(n, t, b);
+                constexpr int rays = 8;
+                int seen = 0;
+                for (int k = 0; k < rays; ++k) {
+                    const double u = (k + 0.5) / rays, r = std::sqrt(u), a = 2.39996323 * (k + double(i % 7));
+                    const V3 dir = t * (r * std::cos(a)) + b * (r * std::sin(a)) + n * std::sqrt(1 - u);
+                    seen += !sky.blocked(pos + n * options.rayOffset, pos + n * options.rayOffset + dir * far);
+                }
+                arriving[i] = arriving[i] + ambientHere * std::max(options.minimumSkyVisibility, double(seen) / rays);
+            }
+        });
+        for (std::size_t i = 0; i < surfaces.size(); ++i) {
+            if (!open[i]) continue;
+            const V3 a = surfaces[i].albedo, e = arriving[i];
+            grid.add(surfaces[i].position, surfaces[i].normal, {a.x * e.x, a.y * e.y, a.z * e.z}, a);
+        }
+        lap("prop reflectors");
+    }
+    if (options.bounceSamples > 0 && options.bounces > 1) {
+        const int done = grid.solve(options.bounces, options.bounceSamples, [&](V3 p, V3 n, std::int32_t* hits) {
+            gatherRays(p + n * options.rayOffset, n, occluders, options.bounceSamples, options.bounceDistance,
+                       detail::hash(std::uint32_t(std::int64_t(p.x * 73 + p.y * 179 + p.z * 283))), false,
+                       [&](int k, V3 point, V3 normal) { hits[k] = grid.cellAt(point, normal); });
+        }, options.threads);
+        std::fprintf(stderr, "[bakepass] %d bounces over %zu cells\n", done, grid.size());
+        lap("bounce solve");
+    }
     for (std::size_t p = 0; p < pages.size(); ++p) {
         const std::size_t texels = std::size_t(pages[p].width) * pages[p].height;
         std::uint8_t* skyA = result.sky.data() + skyOffset[p];
@@ -1363,16 +1657,20 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
     const V3 jitter[8] = {{12, 0, 20}, {-12, 0, 20}, {0, 12, 20}, {0, -12, 20},
                           {12, 0, -20}, {-12, 0, -20}, {0, 12, -20}, {0, -12, -20}};
     // Fraction of the jittered rays that reach `to` (a point, or a direction when `directional`).
-    auto visibility = [&](V3 p, V3 to, bool directional) {
+    auto visibility = [&](V3 p, V3 to, bool directional, const std::vector<int>* ignore = nullptr) {
         int open = 0, used = 0;
         for (const V3& j : jitter) {
             if (occluders.inside(p + j)) continue;
             ++used;
-            if (!occluders.blocked(p + j, directional ? p + j + to : to)) ++open;
+            if (!occluders.blocked(p + j, directional ? p + j + to : to, ignore)) ++open;
         }
-        if (!used) return occluders.blocked(p, directional ? p + to : to) ? 0.0 : 1.0;
+        if (!used) return occluders.blocked(p, directional ? p + to : to, ignore) ? 0.0 : 1.0;
         return open / double(used);
     };
+    std::vector<std::vector<int>> holders(lights.size());  // see bake()
+    for (std::size_t l = 0; l < lights.size(); ++l)
+        if (lights[l].type == LightType::Point || lights[l].type == LightType::Spot)
+            holders[l] = occluders.holding(lights[l].origin);
     const Light* sun = nullptr;
     for (const Light& light : lights)
         if (light.type == LightType::Sun && light.realtime) { sun = &light; break; }
@@ -1386,12 +1684,30 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
             if (!occluders.blocked(p, p + d * far)) { visible += 1; bent = bent + d; }
         const double fraction = std::max(options.minimumSkyVisibility, visible / sky.size());
         const V3 direction = visible > 0 ? normalize(bent) : V3{};
-        V3 fill = ambient * (options.ambientScale * (0.4 + 0.6 * fraction));
-        // Full-sphere gathers are noisy: 32 rays let neighbouring probes 64 units
-        // apart differ 6-fold beside a light (E1M1), so probes take 8x the texel count.
-        if (bounce)
-            fill = fill + gatherBounce(p, {0, 0, 1}, occluders, *bounce, options.bounceSamples * 8, options.bounceDistance,
-                                       detail::hash(std::uint32_t(i * 3266489917u)), true) * options.bounceScale;
+        // First-order harmonics of the light arriving from surfaces: its mean over the sphere,
+        // and three times its mean weighted by direction. Retail's linear part is 1.2-2.0 times
+        // the average, rarely near 3, and points away from the sky, towards lit ground. Full-sphere gathers are noisy: 32 rays let neighbouring
+        // probes 64 units apart differ 6-fold beside a light (E1M1), so take 8x the texel count.
+        V3 fill{}, linear[3]{};
+        if (bounce && !bounce->empty() && options.bounceSamples > 0) {
+            const int rays = options.bounceSamples * 8;
+            gatherRays(p, {0, 0, 1}, occluders, rays, options.bounceDistance, detail::hash(std::uint32_t(i * 3266489917u)), true,
+                       [&](int, V3 point, V3 normal) {
+                V3 radiance;
+                if (!bounce->lookup(point, normal, radiance)) return;
+                const V3 from = normalize(point - p);
+                fill = fill + radiance;
+                linear[0] = linear[0] + from * radiance.x;
+                linear[1] = linear[1] + from * radiance.y;
+                linear[2] = linear[2] + from * radiance.z;
+            });
+            const double scale = options.probeBounce * options.bounceScale / rays;
+            fill = fill * scale;
+            for (V3& l : linear) l = l * (3 * scale);
+        } else {
+            // Without bounce, a little of the sky colour keeps shaded characters from going black.
+            fill = ambient * (options.ambientScale * (0.4 + 0.6 * fraction));
+        }
 
         Probe& probe = probes[i];
         // Up to four visible local lights, strongest first. Retail links baked
@@ -1409,7 +1725,7 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
             const double score = falloff(light, d) * spotFactor(light, toLight * (-1.0 / d)) *
                                  std::max({light.intensity.x, light.intensity.y, light.intensity.z});
             if (!(score > picks[3].score)) continue;
-            const double seen = visibility(p, light.origin, false);
+            const double seen = visibility(p, light.origin, false, &holders[l]);
             if (!(seen > 0)) continue;
             picks[3] = {score * seen, static_cast<int>(l), seen};
             std::sort(picks, picks + 4, [](const Pick& a, const Pick& b) { return a.score > b.score; });
@@ -1427,9 +1743,9 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
         };
         const double c[3] = {fill.x, fill.y, fill.z};
         for (int ch = 0; ch < 3; ++ch) {
-            probe.values[ch * 4 + 0] = fixed(c[ch] * 0.35 * direction.x);
-            probe.values[ch * 4 + 1] = fixed(c[ch] * 0.35 * direction.y);
-            probe.values[ch * 4 + 2] = fixed(c[ch] * 0.35 * direction.z);
+            probe.values[ch * 4 + 0] = fixed(linear[ch].x);
+            probe.values[ch * 4 + 1] = fixed(linear[ch].y);
+            probe.values[ch * 4 + 2] = fixed(linear[ch].z);
             probe.values[ch * 4 + 3] = fixed(c[ch]);
         }
         const V3 skyVector = direction * std::cbrt(fraction);

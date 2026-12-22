@@ -872,6 +872,16 @@ also work.
     RTL C is `RealTimeLightOverflows`, read only in debug views 503 and 504.
 - [ ] **TF2-13 Brightness parity** `[partial]`: retail fill spans about 20×;
   see ALL-10.
+  - 23 December 2026: slots, static PBR lights, bounces, probes and cubemaps now follow
+    retail; see [the comparison](RESPAWN_LIGHTING.md#slots-bounce-probes-and-cubemaps-against-retail-23-december-2026).
+    In Northstar (seven views each), luminance / error against retail: Kodai 0.929-1.037 /
+    0.020-0.057, Colony 0.886-1.075 / 0.029-0.064, Township 1.021-1.148 / 0.019-0.051,
+    Stacks 1.001-1.198 / 0.030-0.053. Kodai's views 0, 3 and 4 are fixed, and SKY A on
+    Township and Stacks matches (0.140 against 0.136, 0.351 against 0.338). Kodai, Township
+    and Stacks used retail's cubemap per mesh. Evidence: `.local/respawn/parity/cap31.out`,
+    `cap31c.out`. Still open: SKY A at about 60% of retail's on Colony and Kodai, seen in
+    small indoor rooms; the sky term 0.78-1.35 times and the cubemap term 0.91-1.39 times.
+    TF1 and Apex use the same code but were not looked at in game.
   - 22 December 2026: the full Forwardbase Kodai rebake confirms the prop
     shadow filter on a larger retail map (96.2% CSM membership agreement on
     30,900 matched props). Baked SKY A reaches 94% of retail on Kodai.

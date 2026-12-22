@@ -204,8 +204,14 @@ checks coverage by traversing serialized nodes, not lump sizes.
 meshes in 0.2.0. With 3,139 in 0.4.3, whole sections vanished at the reported position with a
 110-degree camera or wider, and returned on turning away, while the same view at 90 degrees was
 intact. A 929-mesh build was intact at every tested width up to 160 degrees. Only about 700
-meshes are in view at 110 degrees, under the audited 2,048 draw batch limit, so the limit behind
-this was not identified. Every traversal reference was present throughout.
+meshes are in view at 110 degrees, under the 2,048 draw batch limit. Two causes were found
+on 22 December 2026 and fixed in remap: mesh order that split materials into thousands of
+batches, and inner visibility nodes without a reference run, which the engine draws when a
+node is wholly in view (more common with a wider camera). See the
+[lighting notes](RESPAWN_LIGHTING.md#missing-geometry-not-brightness). A TF1 build of UMA
+without `_meshcluster` (8,944 meshes) is whole in eight views in Titanfall Online. The TF2
+build at the reported position and 110 degrees has not been repeated, so the cluster rule
+below stays for now.
 
 - `_meshcluster` (worldspawn, units): `Shared::MakeMeshes` groups faces by material, lightmap page
   and grid cell, in material order. Unset, the existing AABB merge is unchanged. Sky stays one mesh.

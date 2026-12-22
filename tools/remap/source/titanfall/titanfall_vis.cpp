@@ -216,39 +216,6 @@ void Titanfall::EmitOcclusionMeshes( const entity_t &entity ) {
     Emits obj references and returns an index to the first one
 */
 std::size_t Titanfall::EmitObjReferences(Shared::visNode_t &node) {
-    // Stores which indicies were found
-    std::list<std::size_t>  indicies;
-    // Try to check for duplicates
-    for (Shared::visRef_t &ref : node.refs) {
-        for (std::size_t i = 0; i < Titanfall::Bsp::objReferences.size(); i++) {
-            uint16_t &tf = Titanfall::Bsp::objReferences.at(i);
-            if (tf == ref.index) {
-                indicies.push_back(i);
-            }
-        }
-    }
-    indicies.sort();
-
-    // We found all, now check if they're next to each other
-    if (indicies.size() == node.refs.size()) {
-        std::size_t  lastIndex = -1;
-        for (std::size_t &i : indicies) {
-            if (lastIndex == -1) {
-                lastIndex = i;
-                continue;
-            }
-
-            if (i != lastIndex + 1) {
-                lastIndex = -1;
-                break;
-            }
-        }
-
-        if (lastIndex != -1) {
-            return indicies.front();
-        }
-    }
-
     for (Shared::visRef_t &ref : node.refs) {
         Titanfall::ObjReferenceBounds_t &rb = Titanfall::Bsp::objReferenceBounds.emplace_back();
         rb.maxs = ref.minmax.maxs;
@@ -265,10 +232,10 @@ std::size_t Titanfall::EmitObjReferences(Shared::visNode_t &node) {
     GetTotalVisRefCount
     Calculates the total number of obj refs under a vistree node
 */
-uint16_t GetTotalVisRefCount(Shared::visNode_t node) {
-    uint16_t  count = node.refs.size();
+std::size_t GetTotalVisRefCount(const Shared::visNode_t &node) {
+    std::size_t  count = node.refs.size();
 
-    for (Shared::visNode_t &n : node.children) {
+    for (const Shared::visNode_t &n : node.children) {
         count += GetTotalVisRefCount(n);
     }
 
@@ -292,35 +259,36 @@ uint16_t GetTotalVisNodeChildCount(Shared::visNode_t node) {
 
 
 /*
-    EmitVisChildrenOfTreeNode
-    Emits children of a vis tree node
+    EmitVisNode
+    Writes a vis tree node and everything under it.
+    A node's subtree must hold one contiguous run of references that starts at its
+    objRef, its own first: for a node wholly in view the engine does not visit the
+    children but draws objRef .. objRef + totalRefCount (TF2 client.dll +0x2E968B;
+    shadows +0x2ED2CC). Every node of the retail TF1 and TF2 maps checked is laid out
+    this way. Without it, geometry vanishes in views that contain a whole inner node.
 */
-int Titanfall::EmitVisChildrenOfTreeNode(Shared::visNode_t node) {
-    int  index = Titanfall::Bsp::cellAABBNodes.size();  // Index of first child of node
+static void EmitVisNode(Shared::visNode_t &node, std::size_t index) {
+    const std::size_t firstRef = Titanfall::Bsp::objReferences.size();
+    const std::size_t firstChild = Titanfall::Bsp::cellAABBNodes.size();
+    const std::size_t total = GetTotalVisRefCount(node);
+    if (node.children.size() > 255 || node.refs.size() > 255 ||
+        firstRef + total > 65535 || firstChild + node.children.size() > 65535)
+        Error("Visibility tree exceeds native count/index fields");
+    Titanfall::Bsp::cellAABBNodes.resize(firstChild + node.children.size());
+
+    Titanfall::CellAABBNode_t &bn = Titanfall::Bsp::cellAABBNodes.at(index);
+    bn.maxs = node.minmax.maxs;
+    bn.mins = node.minmax.mins;
+    bn.childCount = node.children.size();
+    bn.firstChild = node.children.empty() ? 0 : firstChild;
+    bn.objRef = firstRef;
+    bn.objRefCount = node.refs.size();
+    bn.totalRefCount = total;
+    Titanfall::EmitObjReferences(node);
 
     for (std::size_t i = 0; i < node.children.size(); i++) {
-        Shared::visNode_t &n = node.children.at(i);
-
-        Titanfall::CellAABBNode_t &bn = Titanfall::Bsp::cellAABBNodes.emplace_back();
-        bn.maxs = n.minmax.maxs;
-        bn.mins = n.minmax.mins;
-        bn.childCount = n.children.size();
-        bn.totalRefCount = GetTotalVisRefCount(n);
-
-        if (n.refs.size()) {
-            bn.objRef = Titanfall::EmitObjReferences(n);
-            bn.objRefCount = n.refs.size();
-        }
+        EmitVisNode(node.children[i], firstChild + i);
     }
-
-    for (std::size_t i = 0; i < node.children.size(); i++) {
-        int  firstChild = EmitVisChildrenOfTreeNode(node.children.at(i));
-
-        Titanfall::CellAABBNode_t &bn = Titanfall::Bsp::cellAABBNodes.at(index + i);
-        bn.firstChild = firstChild;
-    }
-
-    return index;
 }
 
 
@@ -329,26 +297,17 @@ int Titanfall::EmitVisChildrenOfTreeNode(Shared::visNode_t node) {
     Emits vistree
 */
 void Titanfall::EmitVisTree() {
-    Shared::visNode_t &root = Shared::visRoot;
+    const std::size_t index = Titanfall::Bsp::cellAABBNodes.size();
+    Titanfall::Bsp::cellAABBNodes.emplace_back();
+    EmitVisNode(Shared::visRoot, index);
 
-    Titanfall::CellAABBNode_t &bn = Titanfall::Bsp::cellAABBNodes.emplace_back();
-    bn.maxs = root.minmax.maxs;
-    bn.mins = root.minmax.mins;
     // A world with nothing drawn (only sky faces) leaves the accumulation
     // sentinels. Retail has those only on global roots (cell flag 0x2), so
     // an ordinary cell gets an empty box at the origin instead.
-    if (root.minmax.mins.x() > root.minmax.maxs.x()) {
-        bn.mins = bn.maxs = Vector3(0, 0, 0);
+    Titanfall::CellAABBNode_t &root = Titanfall::Bsp::cellAABBNodes.at(index);
+    if (root.mins.x() > root.maxs.x()) {
+        root.mins = root.maxs = Vector3(0, 0, 0);
     }
-    bn.firstChild = Titanfall::Bsp::cellAABBNodes.size();
-    bn.childCount = root.children.size();
-    bn.totalRefCount = GetTotalVisRefCount(root);
-    if (root.refs.size()) {
-        bn.objRef = EmitObjReferences(root);
-        bn.objRefCount = root.refs.size();
-    }
-
-    EmitVisChildrenOfTreeNode(Shared::visRoot);
 }
 
 
@@ -703,7 +662,7 @@ void Titanfall::EmitLevelInfoWorldspawn() {
     EmitStaticProp()
     Emits a static prop
 */
-void Titanfall::EmitStaticProp(entity_t &e) {
+void Titanfall::EmitStaticProp(entity_t &e, int kind) {
     const char *model = e.valueForKey("model");
     int16_t pathIdx = -1;
     MinMax minmax;
@@ -733,8 +692,9 @@ void Titanfall::EmitStaticProp(entity_t &e) {
     }
 
     Titanfall::Bsp::gameLumpPropHeader.numProps++;
-    Titanfall::Bsp::gameLumpPropHeader.unk0++;
-    Titanfall::Bsp::gameLumpPropHeader.unk1++;
+    // First translucent prop, then first prop with any translucent material (props arrive in that order).
+    Titanfall::Bsp::gameLumpPropHeader.unk0 += kind < 2;
+    Titanfall::Bsp::gameLumpPropHeader.unk1 += kind < 1;
     Titanfall::GameLumpProp_t &prop = Titanfall::Bsp::gameLumpProps.emplace_back();
     Vector3 origin;
     Vector3 angles;

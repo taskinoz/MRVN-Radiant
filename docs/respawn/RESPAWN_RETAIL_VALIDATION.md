@@ -41,6 +41,9 @@ selected cross-lump rules.
 | Static props shadow sky visibility | 3 | No: where props darken remap's sky factor from 0.65-0.86 to 0.06-0.08, retail's stays at 0.57-0.84 (Township, Stacks, Colony; `prop_dark.py`). remap's sky rays now see the world only |
 | Static props shadow sun masks with their render meshes | 3 | With their collision models (PHY): sun-mask error against retail 0.029/0.039/0.063 against 0.033/0.070/0.152 for render meshes (Township, Stacks, Colony; `sun_compare.py`). Colony's atmosphere shell has no PHY and blocks no sun in retail |
 | Every prop not flagged `0x10` is in the cascaded shadow tree | 3 | Only props the sun reaches: remap's 27-point sun test agrees with retail on 93.5%, 96.4% and 92.7% of props (`csm_compare.py`) |
+| Meshes with one vertex type and material sort form one unbroken run | 36 (and 6 TF1 maps) | The engine draws at most 2,048 batches. remap's order needed 11,009 on Kodai. **Fixed** |
+| Each visibility and shadow node's subtree is one run of references from its `objRef` | 4 (and all 29 TF1 maps) | The client draws the whole run when the node is wholly in view. remap left 0 on inner nodes. **Fixed**; `validate_records.py` checks it |
+| MDL vertices need a 90 degree turn for prop boxes | **no** | They are in game axes: 98.9-100% of boxes match retail without it, 14-27% with it (4 maps). **Fixed** |
 | Local lights that cannot reach a texel give up its slot | **2** | 17-24% of local slots keep a zero mask on most maps |
 | Probe weights are 255 (99.4%) | 23 | The others 94.8-99% |
 | Static props take the first probes, in order | 36 | |

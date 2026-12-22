@@ -30,6 +30,7 @@
 
 /* dependencies */
 #include "remap.h"
+#include "respawn/primitive_contents.h"
 
 
 
@@ -1196,7 +1197,8 @@ static bool RemoveDuplicateBrushPlanes( brush_t& b ){
    parses a brush out of a map file and sets it up
  */
 
-static void ParseBrush( bool onlyLights, bool noCollapseGroups, entity_t& mapEnt, int mapPrimitiveNum ){
+static void ParseBrush( bool onlyLights, bool noCollapseGroups, entity_t& mapEnt, int mapPrimitiveNum,
+                        const Respawn::PrimitiveContents& primitiveContents ){
 	/* parse the brush out of the map */
 	ParseRawBrush( onlyLights );
 
@@ -1222,8 +1224,7 @@ static void ParseBrush( bool onlyLights, bool noCollapseGroups, entity_t& mapEnt
 
 	// Recovered scenes retain per-primitive contents independently of render
 	// material names. Ordinary authored maps keep the existing parsing behavior.
-	const std::string recoveredKey = "_remap_contents_" + std::to_string(mapPrimitiveNum);
-	const char *recoveredContents = mapEnt.valueForKey(recoveredKey.c_str());
+	const char *recoveredContents = primitiveContents.find(mapPrimitiveNum);
 	if (g_game->bspVersion == 37 && recoveredContents[0]) {
 		char *end = nullptr;
 		const auto value = std::strtoull(recoveredContents, &end, 10);
@@ -1515,7 +1516,8 @@ static void LoadEntityIndexMap( entity_t& e ){
    parses a single entity out of a map file
  */
 
-static bool ParseMapEntity( bool onlyLights, bool noCollapseGroups, int mapEntityNum ){
+static bool ParseMapEntity( bool onlyLights, bool noCollapseGroups, int mapEntityNum,
+                            std::string& worldCelShader ){
 	/* eof check */
 	if ( !GetToken( true ) ) {
 		return false;
@@ -1531,6 +1533,7 @@ static bool ParseMapEntity( bool onlyLights, bool noCollapseGroups, int mapEntit
 
 	/* setup */
 	entity_t& mapEnt = entities.emplace_back();
+	Respawn::PrimitiveContents primitiveContents;
 	int mapPrimitiveNum = 0; /* track .map file numbering of primitives inside an entity */
 
 	/* ydnar: true entity numbering */
@@ -1570,20 +1573,24 @@ static bool ParseMapEntity( bool onlyLights, bool noCollapseGroups, int mapEntit
 					Sys_FPrintf( SYS_VRB, "       Detected brushType = BRUSH PRIMITIVES\n" );
 					g_brushType = EBrushType::Bp;
 				}
-				ParseBrush( onlyLights, noCollapseGroups, mapEnt, mapPrimitiveNum );
+				ParseBrush( onlyLights, noCollapseGroups, mapEnt, mapPrimitiveNum, primitiveContents );
 			}
 			else
 			{
 				/* AP or 220 */
 				UnGetToken(); // (
-				ParseBrush( onlyLights, noCollapseGroups, mapEnt, mapPrimitiveNum );
+				ParseBrush( onlyLights, noCollapseGroups, mapEnt, mapPrimitiveNum, primitiveContents );
 			}
 			++mapPrimitiveNum;
 		}
 		else
 		{
 			/* parse a key / value pair */
+			const auto previousSize = mapEnt.epairs.size();
 			ParseEPair( mapEnt.epairs );
+			if ( g_game->bspVersion == 37 && mapEnt.epairs.size() != previousSize ) {
+				primitiveContents.add( mapEnt.epairs.back() );
+			}
 		}
 	}
 
@@ -1620,11 +1627,17 @@ static bool ParseMapEntity( bool onlyLights, bool noCollapseGroups, int mapEntit
 	if ( lightmapScale != 0 )
 		Sys_Printf( "Entity %d (%s) has lightmap scale of %.4f\n", mapEnt.mapEntityNum, classname, lightmapScale );
 
-	/* ydnar: get cel shader :) for this entity */
+	// Read the inherited shader once. Recovered worldspawn entities may
+	// contain hundreds of thousands of primitive metadata keys.
+	const char *value = mapEnt.valueForKey( "_celshader" );
+	if ( &mapEnt == &entities.front() ) {
+		worldCelShader = value;
+	}
+	if ( !value[0] ) {
+		value = worldCelShader.c_str();
+	}
 	shaderInfo_t *celShader;
-	const char *value;
-	if( mapEnt.read_keyvalue( value, "_celshader" ) ||
-	    entities[ 0 ].read_keyvalue( value, "_celshader" ) ){
+	if ( value[0] ) {
 		celShader = ShaderInfoForShader( String512()( "textures/", value ) );
 		Sys_Printf( "Entity %d (%s) has cel shader %s\n", mapEnt.mapEntityNum, classname, celShader->shader.c_str() );
 	}
@@ -1735,7 +1748,8 @@ void LoadMapFile( const char *filename, bool onlyLights, bool noCollapseGroups )
 
 	/* parse the map file */
 	int mapEntityNum = 0; /* track .map file entities numbering */
-	while ( ParseMapEntity( onlyLights, noCollapseGroups, mapEntityNum++ ) ){};
+	std::string worldCelShader = entities.empty() ? "" : entities.front().valueForKey( "_celshader" );
+	while ( ParseMapEntity( onlyLights, noCollapseGroups, mapEntityNum++, worldCelShader ) ){};
 
 	/* light loading */
 	if ( onlyLights ) {

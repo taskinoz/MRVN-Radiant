@@ -36,6 +36,7 @@ SCHEMAS = {
     106: ("iI", 0), 107: ("3Hh", 0), 108: ("4B2HI", 0),
     109: ("3f", 0), 110: ("2H", 0), 111: ("8h", 0),
     112: ("H", 0), 113: ("H", 0), 114: ("8h", 0), 115: ("8h", 0), 116: ("2I", 0),
+    99: ("3fBBH3fHH", 0), 100: ("H", 0),
     119: ("3fBBH3fHH", 0), 120: ("H", 0), 121: ("3fI3fI", 0),
     123: ("4I3f", 0),
 }
@@ -43,7 +44,6 @@ SCHEMAS = {
 # v29 only: v37 world lights and probe references have different strides.
 TF1_SCHEMAS = {
     36: ('2fi', 1), 42: ('3iI', 0), 44: ('I', 0), 54: ('12f3i7f3i', 1),
-    99: ('3fBBH3fHH', 0), 100: ('H', 0),
     # Retail VERTEX_BLINN_PHONG is always empty; this is the writer's layout.
     75: ('2I2f4B2f4f', 0),
     # One u32 per static prop: every retail upper half is zero.
@@ -77,6 +77,30 @@ def check_tf2_object_references(records, prop_count):
     for i,(ref,) in enumerate(records[120]):
         if ref >= base + prop_count or (world_meshes <= ref < base):
             error(120,i,'object reference outside world mesh/static prop namespace')
+    return issues
+
+
+def check_reference_runs(records):
+    """Every node's subtree must be one run of references, its own first, from its first reference.
+
+    For a node wholly in view the engine skips the children and takes
+    first .. first + total (TF2 client.dll +0x2E968B, shadows +0x2ED2CC), so a node
+    that breaks this draws other objects in place of its own.
+    """
+    issues = []
+    for lump in (99, 119):
+        nodes = records.get(lump, [])
+        for index, node in enumerate(nodes):
+            children, own, total, first_child, first = node[3:6] + node[9:11]
+            runs = sorted((c[10], c[5]) for c in nodes[first_child:first_child + children] if c[5])
+            position = first + own
+            for start, count in runs:
+                if start != position:
+                    break
+                position += count
+            if total and position != first + total:
+                issues.append({'severity': 'error', 'lump': lump, 'record': index,
+                               'message': "subtree references are not one run from the node's first reference"})
     return issues
 
 
@@ -820,6 +844,7 @@ def validate(path):
     report = {"path": str(Path(path).resolve()), "version": inventory["version_raw"],
             "counts": {str(i): len(v) for i, v in records.items()},
             "issues": check_records(records)}
+    report["issues"].extend(check_reference_runs(records))
     report["issues"].extend(check_tricoll_records(records, inventory["version_raw"]))
     if inventory['version_raw'] == 29:
         report['issues'].extend(check_tf1_records(records, inventory))

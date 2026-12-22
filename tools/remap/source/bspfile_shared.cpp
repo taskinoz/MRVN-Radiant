@@ -25,7 +25,10 @@
 #include "bspfile_abstract.h"
 #include "respawn/lightmap.h"
 #include "respawn/csg.h"
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <tuple>
@@ -482,6 +485,27 @@ void Shared::MakeMeshes(const entity_t &e) {
         } else {
             opaque_meshes.push_back(mesh);
         }
+    }
+
+    // Within a group, keep meshes that share a material and lightmap page together.
+    // The engine walks the visible meshes in file order and starts a new batch when
+    // the vertex type, material sort or light mask changes; TF2 stops drawing the
+    // world at 2,048 batches (engine.dll+0xB7304). In all 42 retail TF1 and TF2 maps
+    // checked, each material sort is one unbroken run.
+    for (std::vector<Shared::Mesh_t> *group : {&opaque_meshes, &decal_meshes, &trans_meshes, &sky_meshes}) {
+        std::map<std::pair<std::string, int>, std::size_t>  order;  // by first appearance
+        std::vector<std::vector<Shared::Mesh_t>>  runs;
+        for (Shared::Mesh_t &mesh : *group) {
+            std::string name = mesh.shaderInfo->shader.c_str();
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            const auto [run, added] = order.try_emplace({name, mesh.lightmapPage}, runs.size());
+            if (added)
+                runs.emplace_back();
+            runs[run->second].push_back(std::move(mesh));
+        }
+        group->clear();
+        for (std::vector<Shared::Mesh_t> &run : runs)
+            std::move(run.begin(), run.end(), std::back_inserter(*group));
     }
 
     // rebuild Shared::meshes from the sorted groups

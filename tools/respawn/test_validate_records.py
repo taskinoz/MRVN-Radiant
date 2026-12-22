@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from inspect_bsp import FormatError, HEADER_SIZE, inspect
-from validate_records import SCHEMAS, check_records, check_tf2_object_references, load_records, validate
+from validate_records import SCHEMAS, check_records, check_reference_runs, check_tf2_object_references, load_records, validate
 
 
 def fixture():
@@ -203,6 +203,23 @@ class RecordTests(unittest.TestCase):
             path.with_name(path.name + ".005d.bsp_lump.client").write_bytes(b"xx")
             with self.assertRaises(FormatError):
                 validate(path)
+
+
+class ReferenceRunTests(unittest.TestCase):
+    def tree(self, root_first=0, right_first=3):
+        box = (0, 0, 0)
+        return {119: [(*box, 2, 1, 5, *box, 1, root_first),
+                      (*box, 0, 2, 2, *box, 0, 1), (*box, 0, 2, 2, *box, 0, right_first)]}
+
+    def test_accepts_depth_first_runs(self):
+        self.assertEqual(check_reference_runs(self.tree()), [])
+
+    def test_rejects_an_inner_node_without_its_run(self):
+        issues = check_reference_runs(self.tree(root_first=2))
+        self.assertEqual([(i['lump'], i['record']) for i in issues], [(119, 0)])
+
+    def test_rejects_a_gap_between_children(self):
+        self.assertEqual(len(check_reference_runs(self.tree(right_first=4))), 1)
 
 
 if __name__ == "__main__":

@@ -48,7 +48,7 @@ void CompileR2BSPFile();
 
 namespace Titanfall2 {
     void SetUpGameLump();
-    void EmitStaticProp(entity_t &e);
+    void EmitStaticProp(entity_t &e, int kind);
     // A static prop triangle (world space) that blocks baked lightmap light.
     // One convex piece of a static prop's collision model, in world space: it shadows
     // lightmap sun and bounce (TF2-13).

@@ -771,6 +771,15 @@ also work.
 - [ ] **TF2-03 Production-scale map** `[unproven]`: a dense authored map near
   retail budgets (Drydock reaches 67.9% of the 3,145,728-index capacity), with
   real draw batches and visibility measured in Northstar.
+  - 22 December 2026: the recovered Forwardbase Kodai project (842,100
+    patches) now compiles in 216 s and emits an estimated 2,561,484 padded
+    world indices (81.4% of the limit). Indexing recovered collision contents
+    and caching the inherited cel-shader key removed repeated scans of the
+    worldspawn key list. This is a retail recovery fixture. The authored-map
+    and visibility measurements remain open. The first in-game run went over the
+    engine's 2,048 draw batches; remap now groups meshes by material sort (11,009
+    batches down to 505) and warns above the limit. See
+    [compiler performance](RESPAWN_BUILD_PERFORMANCE.md#recovered-retail-maps-22-december-2026).
 - [ ] **TF2-04 Main Northstar profile** `[unproven]`: retest on the main
   `R2Northstar` profile (labelled `1.31.16`). Evidence so far is from the
   `1.31.13` harness profile.
@@ -863,6 +872,17 @@ also work.
     RTL C is `RealTimeLightOverflows`, read only in debug views 503 and 504.
 - [ ] **TF2-13 Brightness parity** `[partial]`: retail fill spans about 20×;
   see ALL-10.
+  - 22 December 2026: the full Forwardbase Kodai rebake confirms the prop
+    shadow filter on a larger retail map (96.2% CSM membership agreement on
+    30,900 matched props). Baked SKY A reaches 94% of retail on Kodai.
+    Offline spatial filtering reduced SKY B vector-length error from 0.153
+    to 0.129. The bright floor in the first captures was missing geometry. Three
+    faults are fixed and checked in Northstar: more than 2,048 draw batches, prop
+    boxes turned 90 degrees, and inner visibility nodes without their reference
+    run. Error is now 0.049-0.175. Still open: Kodai's shaded rooms (too blue in
+    view 0, floor too dark in view 3), Township's sky (1.32 times) and cubemap
+    (1.56 times) terms, and SKY A at half of retail's on Township and Stacks. See
+    [the Kodai comparison](RESPAWN_LIGHTING.md#forwardbase-kodai-rebuild-22-december-2026).
   - 3 December 2026: the bounce in SKY A is too strong against retail. Decoded linear
     SKY A means: Stacks retail 0.35, remap 1.59 at the default `_bouncescale 3`, 0.19
     with no bounce. Coliseum retail 0.003, remap 0.085.

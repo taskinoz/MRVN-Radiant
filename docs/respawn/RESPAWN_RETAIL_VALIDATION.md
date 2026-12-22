@@ -51,7 +51,7 @@ selected cross-lump rules.
 | The probe reference's cubemap high bits are uninitialised | 9 | Zero on 27 maps |
 | Cubemaps: one VTF 7.5, 256×256, BC6H, 9 mips, one frame per cubemap; stored ZIP with comment `XZP1 0`; no `env_cubemap` in the entity files | 36 | |
 | One cubemap at the menu stage | 23 of 23 MP | |
-| Mesh cubemaps: highest-priority `envmap_volume`, else nearest (80.3% on seven maps) | **9** | 60.8% over all 237,248 meshes: 74.9% inside volumes, 52.2% outside. Nearest-centre and nearest-box give the same. The real rule is unknown |
+| Mesh cubemaps: highest-priority `envmap_volume`, else nearest (80.3% on seven maps) | **9** | 60.8% over all 237,248 meshes: 74.9% inside volumes, 52.2% outside. Nearest-centre and nearest-box give the same. Brush sides follow Valve's `Cubemap_FindClosestCubemap` (**Fixed** 23 December 2026: Glitch 14% to 93%, Township 56% to 83%); Kodai still differs |
 | TEXTURE_DATA reflectivity is zero | 36 | |
 | Entity text ends with one NUL | 36 | |
 | PHYSICS_COLLIDE holds only the terminator | **22** | The world model never has physics, but `fog_volume` brush models do (100 on 13 maps), as do three `trigger_no_grapple` on Angel City. remap writes none |

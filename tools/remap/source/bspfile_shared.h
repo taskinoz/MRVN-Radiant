@@ -56,6 +56,7 @@ namespace Shared {
         int                    lightmapPage = -1;
         bool                   noCollision = false;
         int                    cellKey = -1;  // visibility cell; meshes merge only within one
+        int                    cubemap = -1;  // chosen by brush side (sideCubemap); -1: by the mesh's position
         std::vector<Vertex_t>  vertices;
         std::vector<uint16_t>  triangles;
     };
@@ -66,6 +67,10 @@ namespace Shared {
     // 92-99% of world meshes lie in a single cell), so cells can cull them.
     inline std::function<std::vector<std::pair<std::vector<std::array<double, 3>>, int>>(
         const std::vector<std::array<double, 3>> &, const std::array<double, 3> &)> splitFaceByCells;
+
+    // Optional (Titanfall 2): the cubemap of a flat face, from the whole side's centre and
+    // outward normal. Meshes merge only with others of the same cubemap.
+    inline std::function<int(const Vector3 &centre, const Vector3 &normal)> sideCubemap;
 
     struct Island_t {
         MinMax2D  bounds;

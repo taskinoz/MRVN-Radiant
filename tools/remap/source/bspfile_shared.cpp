@@ -81,6 +81,8 @@ void ReadRecoveredMeshes(const entity_t &entity, const char *key, int &meshIndex
             if (index >= nv) Error("Recovered mesh index outside vertex pool");
             mesh.triangles.push_back(index);
         }
+        // sideCubemap is not asked: retail gives curved meshes and props the nearest cubemap
+        // instead, and a recovered chart does not tell which kind it came from.
         if ((mesh.shaderInfo->surfaceFlags & 0x600) < 0x400) Shared::islands.push_back(island);
         ++meshIndex;
     }
@@ -89,7 +91,7 @@ void ReadRecoveredMeshes(const entity_t &entity, const char *key, int &meshIndex
 // Merges meshes sharing a material, lightmap page and grid cell, in material order.
 // Sky stays one mesh: splitting a dome by cell gains no culling.
 void ClusterMeshes(float size) {
-    using Key = std::tuple<std::string, int, int, int, int, int>;
+    using Key = std::tuple<std::string, int, int, int, int, int, int>;
     std::map<Key, std::vector<Shared::Mesh_t>> clusters;
     for (Shared::Mesh_t &mesh : Shared::meshes) {
         const Vector3 centre = (mesh.minmax.mins + mesh.minmax.maxs) * 0.5f;
@@ -97,7 +99,7 @@ void ClusterMeshes(float size) {
         Key key{mesh.shaderInfo->shader.c_str(), mesh.lightmapPage,
                 sky ? 0 : static_cast<int>(std::floor(centre.x() / size)),
                 sky ? 0 : static_cast<int>(std::floor(centre.y() / size)),
-                sky ? 0 : static_cast<int>(std::floor(centre.z() / size)), mesh.cellKey};
+                sky ? 0 : static_cast<int>(std::floor(centre.z() / size)), mesh.cellKey, mesh.cubemap};
         std::vector<Shared::Mesh_t> &group = clusters[key];
         if (group.empty() || group.back().triangles.size() + mesh.triangles.size() > 63000
          || group.back().vertices.size() + mesh.vertices.size() > 60000) {
@@ -210,6 +212,14 @@ void Shared::MakeMeshes(const entity_t &e) {
                 }
             }
 
+            // Source picks a side's cubemap from its whole winding, before anything cuts it.
+            int cubemap = -1;
+            if (Shared::sideCubemap && !fragments.empty() && (side.shaderInfo->surfaceFlags & 0x600) != 0x400) {
+                Vector3 centre(0, 0, 0);
+                for (const Vector3 &vertex : side.winding) centre += vertex;
+                cubemap = Shared::sideCubemap(centre * (1.0f / side.winding.size()) + e.originbrush_origin, side.plane.normal());
+            }
+
             for (const auto &[fragment, cell] : fragments) {
                 winding_t winding;
                 for (const Respawn::Csg::Point &p : fragment)
@@ -219,6 +229,7 @@ void Shared::MakeMeshes(const entity_t &e) {
                 mesh.shaderInfo = side.shaderInfo;
                 mesh.noCollision = brush.noCollision;
                 mesh.cellKey = cell;
+                mesh.cubemap = cubemap;
                 Shared::Island_t  island;
 
                 Vector3 normal = side.plane.normal();

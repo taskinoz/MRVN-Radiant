@@ -689,6 +689,7 @@ void Titanfall2::CollectLight(const entity_t &e) {
         pending.record = BaseRecord(light, spot ? 2 : 1);
         const bool pbr = HasKey(e, "_pbr_falloff") && e.intForKey("_pbr_falloff") == 1;
         SetFalloff(e, light, pending.record, quakeBrightness);
+        light.pbrFalloff = pbr;
         if (HasKey(e, "_source_attenuation")) {
             if (light.realtime) throw std::invalid_argument("Source attenuation requires a baked light");
             double c = 0, l = 0, q = 0;
@@ -736,6 +737,34 @@ void Titanfall2::CollectLight(const entity_t &e) {
 namespace {
 // Convex pieces of static props' collision models, as brushes.
 std::vector<Respawn::Bake::Brush> g_propOccluders;
+// Their triangles, for the light they bounce back.
+struct PropTriangle { V3 a, b, c, normal; };
+std::vector<PropTriangle> g_propTriangles;
+
+// Points every ~`spacing` units over the triangles, each standing for the same area; wider
+// apart on maps with huge props (Forwardbase Kodai's rocks would take 6 million).
+std::vector<Respawn::Bake::Options::Reflector> PropReflectors(double spacing, double albedo) {
+    constexpr double most = 1000000;
+    double total = 0;
+    for (const PropTriangle &t : g_propTriangles)
+        total += 0.5 * Respawn::Bake::length(Respawn::Bake::cross(t.b - t.a, t.c - t.a));
+    spacing = std::max(spacing, std::sqrt(total / most));
+    std::vector<Respawn::Bake::Options::Reflector> out;
+    double owed = 0;  // area not yet given a point, so small triangles still count
+    for (const PropTriangle &t : g_propTriangles) {
+        const double area = 0.5 * Respawn::Bake::length(Respawn::Bake::cross(t.b - t.a, t.c - t.a)) / (spacing * spacing);
+        owed += area;
+        const int points = static_cast<int>(owed);
+        owed -= points;
+        for (int i = 0; i < points; i++) {
+            // R2 sequence folded into the triangle.
+            double u = std::fmod(0.5 + (i + 1) * 0.7548776662466927, 1.0), v = std::fmod(0.5 + (i + 1) * 0.5698402909980532, 1.0);
+            if (u + v > 1) { u = 1 - u; v = 1 - v; }
+            out.push_back({t.a + (t.b - t.a) * u + (t.c - t.a) * v, t.normal, {albedo, albedo, albedo}});
+        }
+    }
+    return out;
+}
 }
 
 void Titanfall2::AddPropOccluderHull(const std::vector<Vector3> &points, const std::vector<std::array<int, 3>> &triangles) {
@@ -754,6 +783,7 @@ void Titanfall2::AddPropOccluderHull(const std::vector<Vector3> &points, const s
         hull.maxs = Respawn::Bake::vmax(hull.maxs, v);
     }
     centre = centre * (1.0 / p.size());
+    std::vector<PropTriangle> faces;
     for (const auto &t : triangles) {
         if (t[0] < 0 || t[1] < 0 || t[2] < 0 || std::size_t(std::max({t[0], t[1], t[2]})) >= p.size()) return;
         const V3 cross = Respawn::Bake::cross(p[t[1]] - p[t[0]], p[t[2]] - p[t[0]]);
@@ -761,8 +791,11 @@ void Titanfall2::AddPropOccluderHull(const std::vector<Vector3> &points, const s
         V3 n = Respawn::Bake::normalize(cross);
         if (Respawn::Bake::dot(n, p[t[0]] - centre) < 0) n = n * -1.0;
         hull.planes.push_back({n.x, n.y, n.z, Respawn::Bake::dot(n, p[t[0]])});
+        faces.push_back({p[t[0]], p[t[1]], p[t[2]], n});
     }
-    if (hull.planes.size() >= 4) g_propOccluders.push_back(std::move(hull));
+    if (hull.planes.size() < 4) return;
+    g_propOccluders.push_back(std::move(hull));
+    g_propTriangles.insert(g_propTriangles.end(), faces.begin(), faces.end());
 }
 
 
@@ -865,16 +898,19 @@ void Titanfall2::EmitLighting(const entity_t &world) {
             if (Titanfall::Bsp::meshCompileFlags.at(m) & (C_ALPHASHADOW | C_TRANSLUCENT)) continue;
             const auto base = Titanfall::Bsp::materialSorts.at(mesh.materialOffset).vertexOffset;
             for (uint32_t t = 0; t < mesh.triCount; ++t) {
-                V3 points[3];
+                V3 points[3], facing{};
                 for (int k = 0; k < 3; ++k) {
                     const auto v = base + Titanfall::Bsp::meshIndices.at(mesh.triOffset + t*3 + k);
-                    uint32_t p;
+                    uint32_t p, normal;
+                    const auto take = [&](const auto &vertex) { p = vertex.vertexIndex; normal = vertex.normalIndex; };
                     switch (mesh.flags & 0x600) {
-                        case S_VERTEX_LIT_BUMP: p = Titanfall::Bsp::vertexLitBumpVertices.at(v).vertexIndex; break;
-                        case S_VERTEX_UNLIT: p = Titanfall::Bsp::vertexUnlitVertices.at(v).vertexIndex; break;
-                        case S_VERTEX_UNLIT_TS: p = Titanfall::Bsp::vertexUnlitTSVertices.at(v).vertexIndex; break;
-                        default: p = Titanfall::Bsp::vertexLitFlatVertices.at(v).vertexIndex; break;
+                        case S_VERTEX_LIT_BUMP: take(Titanfall::Bsp::vertexLitBumpVertices.at(v)); break;
+                        case S_VERTEX_UNLIT: take(Titanfall::Bsp::vertexUnlitVertices.at(v)); break;
+                        case S_VERTEX_UNLIT_TS: take(Titanfall::Bsp::vertexUnlitTSVertices.at(v)); break;
+                        default: take(Titanfall::Bsp::vertexLitFlatVertices.at(v)); break;
                     }
+                    const auto &seen = Titanfall::Bsp::vertexNormals.at(normal);
+                    facing = facing + V3{seen.x(), seen.y(), seen.z()};
                     const auto &xyz = Titanfall::Bsp::vertices.at(p);
                     points[k] = {xyz.x(),xyz.y(),xyz.z()};
                 }
@@ -891,6 +927,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
                     const V3 edge = Respawn::Bake::normalize(Respawn::Bake::cross(points[(k+1)%3]-points[k],n));
                     prism.planes.push_back({edge.x,edge.y,edge.z,Respawn::Bake::dot(edge,points[k])});
                 }
+                prism.facing = Respawn::Bake::dot(n, facing) < 0 ? n * -1.0 : n;
                 brushes.push_back(std::move(prism));
             }
         }
@@ -955,7 +992,10 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         if (!std::isfinite(samples)) Error("Sky sample count must be finite");
         options.ambientSamples = static_cast<int>(std::clamp(samples, 1.0, 256.0));
     }
-    // Worldspawn "_bouncescale" scales the one-bounce indirect light (0 disables it).
+    // Worldspawn "_bounces" caps the diffuse bounces (default: until they converge).
+    if (HasKey(world, "_bounces"))
+        options.bounces = static_cast<int>(std::clamp(DoubleForKey(world, "_bounces", 100), 1.0, 1000.0));
+    // Worldspawn "_bouncescale" scales the indirect light (0 disables it).
     if (HasKey(world, "_bouncescale")) {
         options.bounceScale = DoubleForKey(world, "_bouncescale", 1);
         if (options.bounceScale <= 0)
@@ -996,6 +1036,24 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         options.environmentAmbients.insert(environmentAmbients.begin(), environmentAmbients.end());
     }
     options.skyOccluders = &occluders;
+    // The light props bounce back. Without it they only absorb, and rooms built from
+    // props go dark (TF2-13).
+    // "_albedoscale" multiplies the world's reflectance, taken from its images.
+    if (HasKey(world, "_albedoscale")) {
+        const double scale = std::max(0.0, DoubleForKey(world, "_albedoscale", 1));
+        for (Respawn::Bake::Chart &chart : Titanfall::Bsp::lightmapCharts) {
+            chart.albedo.x = std::min(0.95, chart.albedo.x * scale);
+            chart.albedo.y = std::min(0.95, chart.albedo.y * scale);
+            chart.albedo.z = std::min(0.95, chart.albedo.z * scale);
+        }
+    }
+    const double propAlbedo = std::clamp(DoubleForKey(world, "_propalbedo", 0.3), 0.0, 0.95);
+    const auto reflectors = PropReflectors(std::max(16.0, double(Shared::luxelSize)), propAlbedo);
+    std::vector<PropTriangle>().swap(g_propTriangles);
+    if (propAlbedo > 0 && !reflectors.empty()) {
+        options.reflectors = &reflectors;
+        Sys_Printf("%9zu points on static props bounce light\n", reflectors.size());
+    }
     Respawn::Bake::Result result;
     try {
         REMAP_STAGE("  lightmap bake");

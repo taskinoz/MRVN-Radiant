@@ -36,9 +36,10 @@ retail lump versions.
   Without any, remap places one 64 units above the first `menu_` anchor and one 64
   units above the average human spawn.
 - **Meshes:** byte 11 of each mesh is its cubemap. Lit meshes (flags `0x200`,
-  `0x000`, `0x600`) take the nearest gameplay cubemap; unlit (`0x400`) and sky
-  meshes take -1. Nearest-centre matches retail on 30-100% of meshes, so retail
-  probably also tests visibility. Material sorts always store cubemap 0.
+  `0x000`, `0x600`) take the highest-priority `envmap_volume`'s, else the cubemap closest
+  to the whole brush side's centre among those in front of its plane (Valve's
+  `Cubemap_FindClosestCubemap`), else the closest; curved meshes take the closest. Unlit
+  (`0x400`) and sky meshes take -1. Material sorts always store cubemap 0.
 - **Texture:** `materials/maps/<map>/cubemaps.hdr.vtf` in a stored ZIP whose
   comment is `XZP1 0` padded to 32 bytes; offsets are relative to the lump. The
   VTF is version 7.5, 256x256 faces, flags `0x420C`, format 66 (BC6H unsigned),
@@ -48,12 +49,12 @@ retail lump versions.
 - **Faces:** the standard D3D cube order and orientation (+X, -X, +Y, -Y, +Z, -Z),
   sampled with Source world vectors directly. Face seams of decoded retail
   cubemaps join under this mapping (error 0.008 against 0.14 mirrored).
-- **Contents:** each face is ray traced at 64x64 against the bake's occluding
-  brushes and upsampled. Hits take the bake's radiance grid (albedo times direct
-  light) plus 15% of the sky colour; misses take the first light_environment's
-  ambient, plus the sun disc. All of it is divided by π, to radiance, which brings
-  mean luminance times CMA to the level of retail's (worldspawn `_cubemapscale`
-  multiplies further; see RESPAWN_LIGHTING.md, "Cubemaps against retail").
+- **Contents:** each face is ray traced at 256x256 against the bake's occluding
+  brushes. Hits take the bake's radiance grid (albedo times all light); misses take
+  a stand-in for the visible sky (`_cubemapsky "r g b"` sets it), without a sun disc.
+  Mips are convolved with a cosine lobe fitted to retail. Worldspawn `_cubemapscale`
+  multiplies the result. See RESPAWN_LIGHTING.md, "Slots, bounce, probes and cubemaps
+  against retail".
   `respawn/bc6h.h` encodes mode-11 BC6H blocks; a GPU round trip through D3D11's
   BC6H decoder confirmed the bit layout.
 - **CMA:** one float per cubemap, inline (`CMA\x02`) for a single cubemap: the
@@ -159,6 +160,6 @@ See [portal research](RESPAWN_TRICOLL_PORTALS.md).
   Byte parity with retail's lists remains open; the functional rule is kept
   (GOALS TF2-08: no game builds bevels).
 - **CMA:** settled; see above and GOALS TF2-15.
-- **Cubemap choice:** retail mesh assignment is not purely nearest, and no simple rule
-  found fits better than remap's (60.8% of 237,248 meshes). Where it fits worst
-  (Forwardbase Kodai) it looks like retail in game (GOALS TF2-34).
+- **Cubemap choice:** settled for brush sides (see "Meshes" above; 70-93% of flat meshes on
+  five maps, from 14-75%). Forwardbase Kodai still differs: retail uses cubemap 2 almost
+  everywhere.

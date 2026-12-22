@@ -272,5 +272,10 @@ first survey. Most of the waste came from how the work was run, not from failed 
 - **Long threads.** The main thread passed 19,000 items and was summarised many times; each
   summary loses detail. Keep the state in GOALS.md and the topic note as work goes, so a
   resumed session reads it there instead of working it out again.
+- **A constant fitted with a wrong input.** Cubemaps got a 1/pi that only fitted because the
+  rebuild used the 0.5 placeholder albedo. Give a rebuild retail's albedos before fitting.
+- **Recovered volumes use other keys.** `envmap_volume` from retail has
+  `*trigger_brush_N_plane_M` relative to its origin, not brushes. A reader that skips them
+  silently falls back to the nearest cubemap.
 - **A TFO run with many checks hung** after `_mapspawn`; the same map with trace checks
   only finished. Start a new map with a small check set and add to it.

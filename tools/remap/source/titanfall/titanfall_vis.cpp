@@ -471,6 +471,7 @@ void Titanfall::EmitMeshes(const entity_t &e) {
         Titanfall::Bsp::meshCompileFlags.push_back(mesh.shaderInfo->compileFlags);
         m.const0 = 4294967040;  // :)
         m.flags = surfaceFlags;
+        if (g_game->bspVersion != 29) m.cubemap = int8_t(mesh.cubemap);  // see Titanfall2::EmitCubemaps
         if (g_game->bspVersion == 29 && (mesh.shaderInfo->compileFlags & C_ALPHASHADOW))
             m.flags |= S_TF1_ALPHA_TEST;
         // Engine surface/decal queries iterate through this index inclusively.

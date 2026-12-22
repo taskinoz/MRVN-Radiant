@@ -104,11 +104,14 @@ int main() {
         require(r.rtlPages.size() == 1 && r.rtlPages[0][0] == 0, "Sun occupies the first RTL page entry");
         // Floor texels 2..9 cover world -64..64; texel 3 is under the roof, texel 8 is not.
         auto texel = [](int x, int y) { return std::size_t(y) * 16 + x; };
-        const std::size_t shaded = texel(3, 8), lit = texel(8, 8), empty = texel(0, 15);
-        require(rtlWord(r, shaded) == 0x00ffffc0u && rtlWord(r, lit) == 0x00ffffc0u, "Floor texels reference the sun");
+        const std::size_t shaded = texel(3, 8), edge = texel(5, 8), lit = texel(8, 8), empty = texel(0, 15);
+        // The sun's slot covers the lit texels and one texel around them, as in retail.
+        require(rtlWord(r, lit) == 0x00ffffc0u, "Sunlit floor texel references the sun");
+        require(rtlWord(r, edge) == 0x00ffffc0u, "Shadowed texel beside a lit one references the sun");
+        require(rtlWord(r, shaded) == RtlUnusedTexel, "Texel deep in shadow has no sun slot");
         require(rtlWord(r, empty) == RtlUnusedTexel, "Unused texels are 0xffffffff");
         const std::uint8_t* rtlB = r.rtl.data() + 16 * 16 * 4;
-        require(rtlB[shaded * 4] == 0, "Roofed texel is shadowed");
+        require(rtlB[edge * 4] == 0 && rtlB[shaded * 4] == 0, "Roofed texels are shadowed");
         require(rtlB[lit * 4] == 255, "Open texel sees the sun");
         const std::uint8_t* skyA = r.sky.data();
         const std::array<std::uint8_t, 4> shadedSky{skyA[shaded * 4], skyA[shaded * 4 + 1], skyA[shaded * 4 + 2], skyA[shaded * 4 + 3]};
@@ -170,6 +173,86 @@ int main() {
         const Result g = bake({glowing}, pages, {sun, point}, {0.8, 0.8, 0.8}, scene, options);
         const std::array<std::uint8_t, 4> glow{g.sky[shaded * 4], g.sky[shaded * 4 + 1], g.sky[shaded * 4 + 2], g.sky[shaded * 4 + 3]};
         require(near(decodeRGBM(glow).x, 0.8, 0.02) && rtlWord(g, shaded) == RtlUnusedTexel, "Constant chart is self-lit");
+
+        // RTL B is the sRGB encoding of shadow x spot cone.
+        {
+            require(encodeVisibility(0) == 0 && encodeVisibility(1) == 255, "Visibility range");
+            require(encodeVisibility(0.0625) == 71 && encodeVisibility(0.25) == 137 && encodeVisibility(0.75) == 225,
+                    "Visibility is sRGB encoded");
+            Light spot;
+            spot.type = LightType::Spot;
+            spot.origin = {8, 8, 48};
+            spot.direction = {0, 0, -1};
+            spot.intensity = {1, 1, 1};
+            spot.zeroDistance = 300;
+            spot.attenuation = fitAttenuation(300, 90);
+            spot.cosOuter = 0.5;
+            spot.cosInner = 0.99;
+            spot.hardwareIndex = 0;
+            const Result m = bake({floorChart()}, pages, {spot}, {0, 0, 0}, Occluders(), options);
+            const std::uint8_t* visible = m.rtl.data() + 256 * 4;
+            // Texel (8, 6) is centred 32 units from the axis, 48 below the spot.
+            const double c = 48 / std::sqrt(48.0 * 48.0 + 32.0 * 32.0);
+            require(visible[texel(6, 6) * 4] == 255, "Texel on the spot's axis is fully lit");
+            require(near(visible[texel(8, 6) * 4], encodeVisibility((c - 0.5) / 0.49), 1), "Spot cone is baked into RTL B");
+
+            // A light on a brush face, or inside the brush, still lights the room.
+            const Occluders ceiling({box({-64, -64, 48}, {64, 64, 64})});
+            const Result f = bake({floorChart()}, pages, {spot}, {0, 0, 0}, ceiling, options);
+            require(f.rtl == m.rtl, "Light on a ceiling face is not blocked by the ceiling");
+            require(ceiling.holding(spot.origin).size() == 1 && ceiling.holding({0, 0, 40}).empty(), "Holding brushes");
+            require(ceiling.blocked({0, 0, 0}, {0, 0, 56}), "The ceiling still blocks other rays");
+        }
+
+        // Lights keep one channel over a chart; one that finds none free goes to SKY A.
+        {
+            std::vector<Light> lamps;
+            for (int i = 0; i < 5; ++i) {
+                Light lamp = point;
+                lamp.origin = {double(i * 16 - 32), 0, 60};
+                lamp.intensity = {1.0 + (4 - i), 1.0 + (4 - i), 1.0 + (4 - i)};
+                lamp.zeroDistance = 400;
+                lamp.attenuation = fitAttenuation(400, 120);
+                lamp.hardwareIndex = i;
+                lamps.push_back(lamp);
+            }
+            const Result five = bake({floorChart()}, pages, lamps, {0, 0, 0}, Occluders(), options);
+            const std::uint32_t word = rtlWord(five, texel(6, 6));
+            for (int y = 2; y < 10; ++y)
+                for (int x = 2; x < 10; ++x) require(rtlWord(five, texel(x, y)) == word, "Channels are constant over the chart");
+            for (int k = 0; k < 4; ++k)
+                require(five.rtlPages[word >> 24][(word >> (6 * k)) & 0x3f] == k, "The four strongest lights keep slots");
+            Light weakest = lamps[4];
+            weakest.realtime = false;
+            const Result alone = bake({floorChart()}, pages, {weakest}, {0, 0, 0}, Occluders(), options);
+            require(five.sky == alone.sky && decodeRGBM({five.sky[texel(6, 6) * 4], five.sky[texel(6, 6) * 4 + 1],
+                                                         five.sky[texel(6, 6) * 4 + 2], five.sky[texel(6, 6) * 4 + 3]}).x > 0.1,
+                    "The fifth light is baked into SKY A like a static light");
+        }
+
+        // Bounces converge to the closed-box sum: albedo a in a sealed box with uniform
+        // emission e has radiance e / (1 - a) everywhere.
+        {
+            const Occluders sealed({box({-80, -80, -80}, {80, 80, -64}), box({-80, -80, 64}, {80, 80, 80}),
+                                    box({-80, -80, -64}, {-64, 80, 64}), box({64, -80, -64}, {80, 80, 64}),
+                                    box({-64, -80, -64}, {64, -64, 64}), box({-64, 64, -64}, {64, 80, 64})});
+            RadianceGrid closed(32);
+            for (double u = -56; u < 64; u += 16)
+                for (double v = -56; v < 64; v += 16)
+                    for (double side : {-1.0, 1.0}) {
+                        closed.add({side * 64, u, v}, {-side, 0, 0}, {.1, .1, .1}, {.6, .6, .6});
+                        closed.add({u, side * 64, v}, {0, -side, 0}, {.1, .1, .1}, {.6, .6, .6});
+                        closed.add({u, v, side * 64}, {0, 0, -side}, {.1, .1, .1}, {.6, .6, .6});
+                    }
+            const auto trace = [&](V3 p, V3 n, std::int32_t* hits) {
+                gatherRays(p + n * 0.5, n, sealed, 32, 1000, 0, false,
+                           [&](int k, V3 point, V3 normal) { hits[k] = closed.cellAt(point, normal); });
+            };
+            const int done = closed.solve(100, 32, trace, 2);
+            V3 radiance;
+            require(done > 5 && closed.lookup({0, 0, -64}, {0, 0, 1}, radiance), "Bounces are iterated");
+            require(near(radiance.x, 0.25, 0.01), "Bounces converge to e / (1 - albedo)");
+        }
 
         // Titanfall 1 slot mode: the sun never takes a slot, unshadowed realtime
         // lights do, and the sun still reaches the bounce irradiance.
@@ -338,6 +421,33 @@ int main() {
         require(bakedProbes[1].lights[0] == 1 && bakedProbes[1].weights[0] == 255,
                 "Baked local lights are linked as in retail");
         require(probes[1].values[3] > 0 && probes[1].values[3] < 8192, "Ambient W term in fixed point");
+
+        // Probes hold only light from surfaces (the engine adds the sky): mean x probeBounce, and
+        // three times the direction-weighted mean, pointing at the lit floor.
+        {
+            const Occluders floor({box({-512, -512, -16}, {512, 512, 0})});
+            RadianceGrid lit(32);
+            for (double x = -496; x < 512; x += 16)
+                for (double y = -496; y < 512; y += 16) lit.add({x, y, 0}, {0, 0, 1}, {2, 1, 0}, {.5, .5, .5});
+            Options gather = options;
+            gather.bounceSamples = 32;
+            gather.bounceDistance = 4096;
+            const auto low = bakeProbes({{0, 0, 8}}, {}, {5, 5, 5}, floor, gather, &lit);
+            const auto& v = low[0].values;
+            // Nearly a full lower hemisphere of radiance (2, 1, 0): mean half, z moment -1/4.
+            require(near(v[3] / 8192.0, 2 * 0.5 * gather.probeBounce, 0.03), "Probe average is the bounced light");
+            require(near(v[2] / 8192.0, -2 * 0.25 * 3 * gather.probeBounce, 0.04), "Probe linear part points at the floor");
+            require(near(v[7] * 2, v[3], 2) && v[11] == 0, "Probe colour follows the surfaces, not the sky");
+        }
+
+        // "_pbr_falloff": the pixel shader's windowed inverse square, with the record's x100000.
+        {
+            Light pbr;
+            pbr.pbrFalloff = true;
+            pbr.zeroDistance = 400;
+            require(near(falloff(pbr, 100), 100000 * std::pow(1 - 1.0 / 256, 2) / 10001, 1e-6), "PBR falloff at 100 units");
+            require(falloff(pbr, 399) < 0.001 && falloff(pbr, 400) == 0, "PBR falloff reaches zero at the radius");
+        }
 
         // KD tree: every probe referenced once, leaves of at most eight, cuts separate children.
         std::vector<V3> cloud;

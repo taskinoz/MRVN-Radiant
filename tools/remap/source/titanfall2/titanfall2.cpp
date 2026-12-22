@@ -276,6 +276,7 @@ void CompileR2BSPFile() {
         Titanfall::Bsp::planes.resize(planeCount);
     }
 
+    Shared::sideCubemap = Titanfall2::SideCubemapLookup();
     REMAP_STAGE("CompileR2BSPFile (total)");
     for (entity_t &entity : entities) {
         const char *pszClassname = entity.classname();

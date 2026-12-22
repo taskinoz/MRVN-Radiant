@@ -265,8 +265,8 @@ Implemented in `tools/remap/source/respawn/lightbake.h` (tested by
    resolution (cuts add vertices where grid lines cross the island's edges);
    they used to be shrunk as a whole. Page sizes are rounded up to powers of two, as retail pages are.
 2. Lit material sorts point at their page, and vertex UVs are normalised to it.
-3. For each texel, the four realtime lights with the highest contribution ×
-   visibility get slots. A sun keeps its slot only where it reaches the texel or one
+3. In each chart, the four realtime lights with the highest contribution ×
+   visibility get slots, one channel for the whole chart; the rest are baked into SKY A. A sun keeps its slot only where it reaches the texel or one
    of its eight neighbours in the same chart, as retail does (TF2 only; see
    [Sun slots and prop shadows](#sun-slots-and-prop-shadows-20-december-2026)).
    Lights behind walls give up their slot. Each chart gets one RTL page holding
@@ -787,7 +787,8 @@ remap wrote 1.58 on Stacks: its cubemaps held albedo × irradiance and the full 
 sky radiance. A Lambertian surface's radiance is albedo × irradiance / π, and a sky that
 gives irradiance E has radiance E / π: a surface under a uniform sky of radiance L
 receives ∫ L cos θ dω = π L over its hemisphere, so going back from irradiance to
-radiance divides by π. remap's cubemaps now take the 1/π.
+radiance divides by π. remap's cubemaps took the 1/π
+(superseded 23 December 2026, see [below](#slots-bounce-probes-and-cubemaps-against-retail-23-december-2026)).
 
 **In game, Stacks** (bounce 0 and ambient 0 rebake, `.local/respawn/parity/mp_lf_stacks/`,
 `cubescale_20261219.sh`; frame luminance and error against retail, seven poses):
@@ -1080,6 +1081,106 @@ Evidence: `.local/respawn/patch-contents-index/` (`batches.py`, `prop_boxes.py`,
 `compiled-r21-batch`, `-r22-props`, `-r23-tree`). DLL sha256: `client.dll` 002b3648 (TF2),
 0c8bba1e (TFO); `engine.dll` 58eb1a1b (TF2). Build timings are in the
 [compiler performance notes](RESPAWN_BUILD_PERFORMANCE.md#recovered-retail-maps-22-december-2026).
+
+## Slots, bounce, probes and cubemaps against retail (23 December 2026)
+
+Compared on Live Fire Township and Stacks, Colony and Forwardbase Kodai, rebuilt from
+recovered projects with retail's mean albedos. "Fitted" marks rules found in data, not in code.
+
+### Local lights
+
+From the TF2 world pixel shader: a local light is visibility (RTL B) x falloff x cone.
+
+- **Falloff.** Legacy lights use `1 + l d + q d^2`. Lights with `_pbr_falloff 1` (record flag
+  bit 0) use `max(0, 1 - (d^2 / R^2)^2)^2 / (d^2 + 1)` times the intensity x 100000. remap
+  baked static PBR lights with the legacy curve; it now uses the shader's formula.
+- **RTL B** is the sRGB encoding of shadow fraction x spot cone, the sun's included.
+- **Slots.** A light keeps one channel over a whole mesh; it covers its lit texels plus a
+  one-texel border. The sun takes slot 0. A light that finds no free channel is baked into
+  SKY A at full strength.
+- **Lights in solids.** A solid that contains a light's origin, or has it on a face, does not
+  block that light.
+
+Near a single static light, retail's SKY A rises with the light's predicted strength at a
+slope of mostly 0.7-1.3 (Colony, Kodai; `bakedper.py`), so the direct part is right.
+
+### Bounced light
+
+- Bounces are solved on the radiance grid until they converge (worldspawn `_bounces` caps them).
+- Static props reflect as well as block: `_propalbedo`, default 0.3, **fitted**. The props'
+  own textures average about 0.07 on all four maps (`propalb.py`), so 0.3 is not a real
+  reflectance; it stands in for something not yet found. TF2 leaves TEXTURE_DATA reflectivity
+  at zero, so the BSP does not hold retail's values.
+- `_albedoscale` multiplies the world's reflectance (default 1).
+- A texel is buried when at least 5 of 8 rays first hit back faces.
+
+### Character probes
+
+The harmonics hold only light from surfaces; the engine adds sky through the sky vector.
+Average = k x mean(L), linear part = 3 k x mean(L w), k = 0.25 (**fitted**: 0.25 on Stacks,
+0.21 on Township). remap's average had been 6-11 times retail's, with the linear part pointing
+at the sky, which made props too bright.
+
+| | Township | Stacks | Colony | Kodai |
+| --- | --- | --- | --- | --- |
+| Probe average, retail / remap | 0.026 / 0.031 | 0.050 / 0.050 | 0.041 / 0.024 | 0.095 / 0.060 |
+| SKY A mean, retail / remap | 0.136 / 0.140 | 0.338 / 0.351 | 0.311 / 0.196 | 0.237 / 0.136 |
+
+### Cubemaps
+
+- **Units.** The radiance grid already holds albedo x all light in the units the screen shows.
+  The factor 1/pi above was wrong: it had been fitted with the 0.5 placeholder albedo, and hid
+  the flat sky term and the added realtime lights. All three are gone.
+- **Sky.** Retail draws no sun disc. Its visible sky has a median of 0.6 x the ambient's
+  luminance (quartiles 0.41-0.82, 23 MP maps) and about half its saturation. remap uses that as
+  a stand-in (**fitted**); worldspawn `_cubemapsky "r g b"` sets the real value and
+  `_cubemapscale` multiplies the whole.
+- **Mips** are convolved with cos^(2048 / 4^k + 1) within 60 degrees (**fitted**; RMS error
+  2-9% on Township, Kodai, Glitch, Coliseum and Relic, against up to 38% for GGX). Apex S3 uses
+  cos^(2048 / 4^k) over the hemisphere, checked on one map only.
+- **Assignment** follows Valve's public `cubemap.cpp` (`Cubemap_FindClosestCubemap`): the
+  cubemap closest to the whole brush side's winding centre among those in front of its plane,
+  else the closest of all. Agreement on flat retail meshes: Glitch 14% to 93%, Township 56% to
+  83%, Rise 56% to 86%, Deck 50% to 70%, Stacks unchanged at about 75%. Curved meshes and props
+  take the nearest. Kodai is an outlier: retail uses cubemap 2 almost everywhere, against its
+  own volumes.
+- Recovered `envmap_volume`s store `*trigger_brush_N_plane_M` keys relative to their origin.
+  remap ignored them; reading them takes Colony's agreement from 0.730 to 0.978.
+
+### In game
+
+Northstar, fixed exposure, seven views each, remap's sum of each term against retail's:
+
+| Map | Sun | Sky | Cubemap | SKY A, local lights, probes | Luminance | Error |
+| --- | --- | --- | --- | --- | --- | --- |
+| Kodai | 1.01 | 0.78 | 0.91 | 1.00 | 0.929-1.037 | 0.020-0.057 |
+| Colony (own cubemap choice) | 1.03 | 1.35 | 1.34 | 1.00 | 0.886-1.075 | 0.029-0.064 |
+| Township | 0.97 | 1.17 | 1.14 | 1.07 | 1.021-1.148 | 0.019-0.051 |
+| Stacks | 0.95 | 1.16 | 1.39 | 1.11 | 1.001-1.198 | 0.030-0.053 |
+
+Kodai, Township and Stacks use retail's cubemap per mesh, because recovered scenes have lost
+the brush sides the rule needs. With remap's own choice an earlier Township build was worse
+(cubemap 2.11 times, against 1.16). Kodai was 0.849-1.342 and 0.048-0.178 before. Its views 0,
+3 and 4, open since 22 December, now match.
+
+### Still open
+
+- **SKY A on Colony and Kodai is about 60% of retail's.** The missing light is additive, neutral
+  in colour, strongest in small lit rooms, and as large by realtime lights as by static ones.
+  It is not slot overflow (`regr.py`), glowing fixtures (`glow.py`), prop albedo (`propalb.py`)
+  or TEXTURE_DATA reflectivity (`refl.py`). No reflectance setting fits all four maps. Most
+  views do not show it; Colony's view 6, an indoor room, does (0.053 against 0.090).
+- **Sky.** remap has no sky at 26% of Kodai's texels that face up, 47% of Township's; most of
+  those have some in retail (`skyzeroup.py`). Whether they are visible is not known.
+- The spot exponent selector in the shader is not baked.
+- **TF1 and Apex.** Both share this code and pass the regression. TF1 was checked only by
+  compiling the Stacks project in its format (SKY A 0.218 to 0.239); whether retail TF1 also
+  bakes lights beyond four slots is unknown. Neither has been looked at in game since.
+
+Evidence: `.local/respawn/parity/` (`cap31.out`, `cap31c.out`, builds `r31`, `r31-cubecopy`;
+`fit.sh`, `propalb.py`, `refl.py`) and `.local/respawn/lighting-survey/` (`skycube.py`,
+`cubelobe2.py`, `cubefront2.py`, `cubeassign.py`, `kodaiasg.py`, `probecmp.py`, `bakedper.py`,
+`regr.py`, `glow.py`, `resid.py`, `skyzeroup.py`), `.local/respawn/tf1-lit/`.
 
 ## Remaining work
 

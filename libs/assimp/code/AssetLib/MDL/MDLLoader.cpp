@@ -240,20 +240,19 @@ void MDLImporter::InternReadFile(const std::string &pFile,
             iGSFileVersion = 7;
             InternReadFile_3DGS_MDL7();
         }
-        // Respawn mdl
+        // Respawn mdl. Vertices are already in game axes (x forward, z up), as the engine,
+        // the model's hull box and its collision model use them: the Half-Life turn below
+        // would leave the model 90 degrees off about z.
         else if (AI_MDL_MAGIC_NUMBER_BE_TF == iMagicWord || AI_MDL_MAGIC_NUMBER_LE_TF == iMagicWord ) {
             if (iFileVersion == AI_MDL_VERSION_R1) {
                 ASSIMP_LOG_DEBUG("MDL subtype: Titanfall1 MDL");
                 InternReadFile_Titanfall1(pFile);
-                is_half_life = true;
             } else if (iFileVersion == AI_MDL_VERSION_R2) {
                 ASSIMP_LOG_DEBUG("MDL subtype: Titanfall2 MDL");
                 InternReadFile_Titanfall2(pFile);
-                is_half_life = true;
             } else if(iFileVersion == AI_MDL_VERSION_R5) {
                 ASSIMP_LOG_DEBUG("MDL subtype: Titanfall3 MDL");
                 InternReadFile_ApexLegends(pFile);
-                is_half_life = true;
             } else {
                 throw DeadlyImportError("Unknown MDL version ", pFile, ". Version: ", iFileVersion );
             }

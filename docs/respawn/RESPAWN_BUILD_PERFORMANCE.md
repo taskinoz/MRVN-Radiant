@@ -90,3 +90,32 @@ BSP, `regression-byte-comparison.json`, `lighting-cli-comparison.json`,
 `tests-memory.log`, `python-tests.log`, and the compile logs. The measurement
 and comparison scripts, frozen reference header and differential check source
 are saved alongside them. Large map assets and binaries are not checked in.
+
+## Recovered retail maps (22 December 2026)
+
+Recovered TF2 projects can have one `_remap_contents_<primitive>` entity key
+for every collision patch or brush. The compiler used to scan the entity's
+entire key list for each primitive and again for nearly every entity looking for
+the worldspawn's `_celshader`. Sampling the stalled Forwardbase Kodai rebuild
+identified the inherited shader lookup in the map parser. The parser now
+stores that value once and indexes brush contents as it reads the keys. The
+collision emitter indexes patch contents from the complete entity. Both
+indexes honor the first duplicate key, and brushes still see only the keys
+read before the brush.
+
+On the recovered Stacks project, collision emission fell from 52.0 s to
+0.3 s, and the full compile from 84 s to 19 s. All 128 BSP lump payloads
+and metadata matched. Colony rebuilt in 77 s, with 1.0 s spent emitting
+collision. Its BSP lumps match the earlier build recorded at 602 s total
+and 453.1 s for collision (`parity/mp_colony02/compiled-r20-phy/compile.log`).
+Township rebuilt in 82 s and passed record validation.
+The compiler regression also passed all 80 checks, with
+identical lump payloads and metadata across 86 BSPs. Local evidence is under
+`.local/respawn/patch-contents-index/`.
+
+Forwardbase Kodai completed in 216 s after an earlier run was stopped at
+90 minutes. Its recovered source contains 842,100 patches. Map parsing took
+10.5 s, world mesh construction 35.6 s, collision emission 5.3 s and lighting
+150.4 s. The compiler wrote a 294,139,668-byte BSP and five entity sidecars.
+The generated BSP passed the cross-lump record checks. See `kodai-final.log`
+and `kodai-records.json` in the evidence directory.

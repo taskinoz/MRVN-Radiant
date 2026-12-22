@@ -124,7 +124,7 @@ std::vector<PhyPiece> ReadPhyPieces(const MemBuffer &file) {
     EmitStaticProp()
     Emits a static prop
 */
-void Titanfall2::EmitStaticProp(entity_t &e) {
+void Titanfall2::EmitStaticProp(entity_t &e, int kind) {
     const char *model = e.valueForKey("model");
     int pathIdx = -1;
     MinMax minmax;
@@ -161,8 +161,9 @@ void Titanfall2::EmitStaticProp(entity_t &e) {
     }
 
     Titanfall2::Bsp::gameLumpPropHeader.numProps++;
-    Titanfall2::Bsp::gameLumpPropHeader.unk0++;
-    Titanfall2::Bsp::gameLumpPropHeader.unk1++;
+    // First translucent prop, then first prop with any translucent material (props arrive in that order).
+    Titanfall2::Bsp::gameLumpPropHeader.unk0 += kind < 2;
+    Titanfall2::Bsp::gameLumpPropHeader.unk1 += kind < 1;
     Titanfall2::GameLumpProp_t &prop = Titanfall2::Bsp::gameLumpProps.emplace_back();
     Vector3 origin;
     Vector3 angles(0);

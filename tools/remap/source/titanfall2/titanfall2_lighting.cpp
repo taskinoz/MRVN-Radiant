@@ -354,8 +354,10 @@ static void EmitCsmNode(const Shared::visNode_t &node, std::size_t index) {
     out.maxs = node.minmax.maxs;
     out.childCount = static_cast<uint8_t>(node.children.size());
     out.totalRefCount = static_cast<uint16_t>(std::min<std::size_t>(total, 65535));
+    // Inner nodes too: the engine draws objRef .. objRef + totalRefCount for a node
+    // wholly in view, without visiting its children (client.dll +0x2ED2CC).
+    out.objRef = static_cast<uint16_t>(Titanfall2::Bsp::csmObjReferences.size());
     if (!node.refs.empty()) {
-        out.objRef = static_cast<uint16_t>(Titanfall2::Bsp::csmObjReferences.size());
         out.objRefCount = static_cast<uint8_t>(node.refs.size());
         for (const Shared::visRef_t &ref : node.refs) Titanfall2::Bsp::csmObjReferences.push_back(ref.index);
     }

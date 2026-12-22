@@ -26,6 +26,7 @@
 #include "../bspfile_abstract.h"
 #include "../respawn/lump_versions.h"
 #include "../respawn/physics_triangles.h"
+#include "../respawn/static_prop_order.h"
 #include "../respawn/stage_timer.h"
 #include <ctime>
 #include "mp_menu.h"
@@ -314,8 +315,6 @@ void CompileR2BSPFile() {
             Titanfall::EndModel();
         /* props for gamelump */
         } else if (ENT_IS("prop_static")) { // Compile as static props into gamelump
-            // TODO: use prop_static instead
-            Titanfall2::EmitStaticProp(entity);
             continue; // Don't emit as entity
         } else if (ENT_IS("func_occluder")) {
             Titanfall::EmitOcclusionMeshes( entity );
@@ -338,6 +337,16 @@ void CompileR2BSPFile() {
         Titanfall2::EmitEntity(entity);
 
         #undef ENT_IS
+    }
+
+    // Static props go in by class, so they wait until the other entities are done.
+    {
+        const auto runs = Respawn::StaticPropRuns();
+        for (int kind = 0; kind < 3; ++kind)
+            for (entity_t *prop : runs[kind])
+                Titanfall2::EmitStaticProp(*prop, kind);
+        if (!runs[1].empty() || !runs[2].empty())
+            Sys_Printf("%9zu static props with translucent parts, %zu translucent\n", runs[1].size(), runs[2].size());
     }
 
     Titanfall::ClearVertexIndices(); // Geometry is complete; release lookup caches before lighting.
@@ -386,10 +395,20 @@ void Titanfall2::CheckWorldIndexBudget(std::size_t firstMesh) {
     // 36 retail maps exceed it in total (sp_beacon_spoke0 1.41x, mp_eden 1.17x)
     // and rely on visibility, so it only matters for a map without portals.
     constexpr std::uint64_t capacity = 0x300000;
+    // It also stops at 2,048 batches (+0xB7304): runs of visible meshes, in file
+    // order, with one vertex type, material sort and light mask. Light masks are set
+    // at run time, so this counts the fewest batches a full view can need.
+    constexpr std::size_t batchCapacity = 0x800;
+    std::size_t batches = 0;
+    std::pair<int, int> previous = {-1, -1};
     std::uint64_t padded = 0;
     for (std::size_t i = firstMesh; i < Titanfall::Bsp::meshes.size(); i++) {
         const std::uint64_t triangles = Titanfall::Bsp::meshes[i].triCount;
         padded += 3 * (triangles + (triangles & 1));
+        const std::pair<int, int> batch = {int(Titanfall::Bsp::meshes[i].flags & 0x600),
+                                           int(Titanfall::Bsp::meshes[i].materialOffset)};
+        batches += batch != previous;
+        previous = batch;
     }
 
     Sys_Printf("%9llu estimated padded world indices (%.2f%% of retail capacity)\n",
@@ -397,6 +416,10 @@ void Titanfall2::CheckWorldIndexBudget(std::size_t firstMesh) {
     if (padded > capacity)
         Sys_FPrintf(SYS_WRN, "WARNING: World model has more indices than Titanfall 2 draws in one frame (%llu); "
                     "it needs visibility (_viewportals) so no view submits them all\n", (unsigned long long)capacity);
+    Sys_Printf("%9zu draw batches with the whole world in view\n", batches);
+    if (batches > batchCapacity)
+        Sys_FPrintf(SYS_WRN, "WARNING: World model needs more draw batches than Titanfall 2 allows in one view (%zu); "
+                    "meshes past the limit are not drawn\n", batchCapacity);
 }
 
 

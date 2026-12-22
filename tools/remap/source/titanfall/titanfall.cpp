@@ -26,6 +26,7 @@
 #include "../bspfile_abstract.h"
 #include "../respawn/lump_versions.h"
 #include "../respawn/physics_triangles.h"
+#include "../respawn/static_prop_order.h"
 #include "../titanfall2/titanfall2.h"
 #include <algorithm>
 #include <ctime>
@@ -352,7 +353,6 @@ void CompileR1BSPFile() {
 
             Titanfall::EndModel();
         } else if (ENT_IS("prop_static")) { // Compile as static props into gamelump
-            Titanfall::EmitStaticProp(entity);
             continue; // Don't emit as entity
         } else if (ENT_IS("func_occluder")) {
             Titanfall::EmitOcclusionMeshes( entity );
@@ -371,6 +371,16 @@ void CompileR1BSPFile() {
         Titanfall::EmitEntity(entity);
 
         #undef ENT_IS
+    }
+
+    // Static props go in by class, so they wait until the other entities are done.
+    {
+        const auto runs = Respawn::StaticPropRuns();
+        for (int kind = 0; kind < 3; ++kind)
+            for (entity_t *prop : runs[kind])
+                Titanfall::EmitStaticProp(*prop, kind);
+        if (!runs[1].empty() || !runs[2].empty())
+            Sys_Printf("%9zu static props with translucent parts, %zu translucent\n", runs[1].size(), runs[2].size());
     }
 
     Titanfall::ClearVertexIndices(); // Geometry is complete; release lookup caches before lighting.

@@ -45,7 +45,7 @@ void CompileR1BSPFile();
 
 namespace Titanfall {
     void         SetupGameLump();
-    void         EmitStaticProp(entity_t &e);
+    void         EmitStaticProp(entity_t &e, int kind);
     void         BeginModel(entity_t &entity);
     void         EndModel();
     void         EmitEntity(const entity_t &e);
@@ -65,7 +65,6 @@ namespace Titanfall {
     uint16_t     EmitOcclusionMeshVertex(Vector3 vertex);
     void         EmitOcclusionMeshes(const entity_t &entity);
     std::size_t  EmitObjReferences(Shared::visNode_t &node);
-    int          EmitVisChildrenOfTreeNode(Shared::visNode_t node);
     void         EmitVisTree();
     uint16_t     EmitMaterialSort(uint32_t index, int offset, int count, int lightmapHeader = -1);
     void         EmitCollisionGrid(entity_t &e);

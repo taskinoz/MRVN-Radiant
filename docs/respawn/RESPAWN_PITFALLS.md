@@ -88,6 +88,12 @@ mod id.
 
 ## Harnesses and games
 
+- **Geometry missing from some views** (a hole that shows bright terrain can look like a
+  lighting fault: look at the frames before measuring them). Check the compile log for more
+  than 2,048 draw batches, and run `validate_records.py`: "subtree references are not one run"
+  means the engine draws the wrong objects when a visibility node is wholly in view. BSPs
+  from remap builds before 22 December 2026 have both faults; recompile them.
+
 The ARES harnesses (`../ARES/harnesses/adapters/`) are the ones to run. MRVN-Radiant's
 `tools/respawn/r1_harness.py`, `tfo_harness.py`, `r5_harness.py` and `r5_harnessctl.py`
 are older forks that drifted, and agents kept fixing the wrong copy. ARES commit `ab503c6`

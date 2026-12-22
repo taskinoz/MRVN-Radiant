@@ -29,6 +29,7 @@
 #include "../respawn/tricoll_bevel_select.h"
 #include "../respawn/convex_brushes.h"
 #include "../respawn/physics_triangles.h"
+#include "../respawn/primitive_contents.h"
 #include <map>
 #include <numeric>
 #include <algorithm>
@@ -303,11 +304,18 @@ std::vector<PatchCollision> EmitPatchCollision(const entity_t &entity) {
     std::vector<std::uint32_t> batchSizes;
     std::vector<std::uint32_t> batchOffsets;
     std::uint32_t entityTriangleCount = 0;
+    if (!entity.patches) return result;
+
+    // Recovered maps can carry one contents key per patch. Index these once
+    // instead of scanning the entity's key list for each patch. Keep the first
+    // value for duplicate keys, as entity_t::valueForKey does.
+    Respawn::PrimitiveContents contentsOverrides;
+    for (const auto& epair : entity.epairs)
+        contentsOverrides.add(epair);
     for (const parseMesh_t *patch = entity.patches; patch; patch = patch->next) {
         const shaderInfo_t &shader = *patch->shaderInfo;
         int contents = shader.contentFlags;
-        const std::string key = "_remap_contents_" + std::to_string(patch->brushNum);
-        const char *overrideValue = entity.valueForKey(key.c_str());
+        const char *overrideValue = contentsOverrides.find(patch->brushNum);
         if (overrideValue[0]) {
             char *end = nullptr;
             const auto value = std::strtoull(overrideValue, &end, 10);

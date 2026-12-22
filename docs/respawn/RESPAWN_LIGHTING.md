@@ -988,7 +988,8 @@ about 100-200 units lifts its correlation with retail on Township from 0.69 to 0
 6-17%, where retail has small values that 16 rays per texel cannot give (cube root of
 1/16 is 0.40). A wider in-chart filter (`_skyfilter 4`) did not help (0.152 to 0.141), so
 retail's smoothing crosses charts or comes from indirect sky light. SKY A is about half
-of retail's on all three maps.
+of retail's on Township (0.064 against 0.135) and Stacks (0.160 against 0.343), but close
+on Colony (0.316 against 0.349) and Kodai (0.225 against 0.239), so no single factor fits.
 
 Evidence: `.local/respawn/parity/` (`csm_20261220.sh`, `csm_margin.sh`,
 `skyocc_20261220.sh`, `skyfilter_20261220.sh`, `colony_skyocc_20261220.sh`,
@@ -997,6 +998,88 @@ Evidence: `.local/respawn/parity/` (`csm_20261220.sh`, `csm_margin.sh`,
 `prop_dark.py`, `prop_sky.py`, `sun_compare.py`, `sky_blur.py`, `skyb_hist.py`,
 `mdl_flags.py`, `phy_check.py`). A Forwardbase Kodai rebuild was stopped after 90 minutes in
 a single-threaded stage (about 800,000 recovered patches).
+
+## Forwardbase Kodai rebuild (22 December 2026)
+
+Indexing the recovered collision contents and caching the inherited cel-shader
+lookup brought the full compile down to 216 s. The retail and rebuilt
+cascaded shadow trees agree on 96.2% of 30,900 matched props. Retail includes
+481 matched props that remap omits, and remap includes 699 that retail omits.
+This extends the sun-reach check to a large map with indoor and outdoor areas.
+Across 1,743,779 matched spatial and normal bins, the sun mask averages 0.187
+against retail's 0.222 (mean absolute error 0.074, correlation 0.878).
+SKY A averages 0.225 against 0.239 in retail. Kodai reaches 94% of retail's
+SKY A, compared with roughly half on the previous three maps. A single
+multiplier would need to account for that spread.
+An offline 128-unit sky visibility filter lowered mean absolute error in
+SKY B's vector length from 0.153 to 0.129. In the 132,216 bins with the
+strongest local darkening, the mean rose from 0.248 to 0.691 against retail's
+0.679. This measures a candidate filter on the recovered BSP. The compiler
+still uses its per-chart filter.
+
+### Missing geometry, not brightness
+
+The first captures of the rebuild showed a floor 4.3 times too bright. It was not lit
+wrongly: the floor was not drawn, and the bright patch was sunlit terrain seen through the
+hole. Look at the frames before measuring them. Three compiler faults hid geometry, each
+found in the game's code and fixed on 22 December 2026:
+
+1. **Draw batches.** The engine walks visible meshes in file order and starts a batch when
+   the vertex type, material sort or light mask changes. It stops drawing at 2,048 batches
+   (`engine.dll +0xB7304`). remap wrote meshes in an order that needed 11,009 for Kodai.
+   Retail keeps each vertex type and material sort in one run (36 TF2 maps, 6 TF1 maps,
+   Kings Canyon). remap now groups meshes the same way and warns above the limit:
+
+   | Map | Batches before | After | Retail |
+   | --- | --- | --- | --- |
+   | Kodai | 11,009 | 505 | 151 |
+   | Colony | 5,347 | 699 | 291 |
+   | Township | 1,855 | 144 | 76 |
+   | Stacks | 629 | 53 | 40 |
+
+2. **Static prop boxes.** Respawn's MDL vertices are already in game axes, but the assimp
+   loader turned them 90 degrees as for GoldSrc models. Every prop's visibility and shadow
+   box was turned, so props disappeared at some angles. Boxes within 2 units of retail's:
+   Stacks 13.7% before, 99.5% after; Township 26.5% and 99.7%; Colony 14.7% and 100%;
+   Kodai 21.5% and 98.9%. The editor shares the loader, so MDL props are now upright there
+   too. A `misc_model` that uses an `.mdl` also turns by 90 degrees.
+3. **Visibility tree.** For a node wholly in view the client does not visit the children:
+   it draws the run `objRef .. objRef + totalRefCount` (TF2 `client.dll +0x2E968B`, TFO
+   `client.dll +0x5E80DA`; cascaded shadows `+0x2ED2CC`). In maps without `_viewportals`
+   remap left `objRef` at 0 on inner nodes, so such a node drew the map's first objects
+   instead of its own. The wider the view, the more nodes are wholly inside it. Every node
+   on four retail TF2 maps and all 29 TF1 maps holds one contiguous run, in both trees;
+   about half of remap's did not. The shadow tree had the same fault, with or without portals.
+   `validate_records.py` now checks both trees.
+
+Static props also go in by class now, as in retail: opaque, then partly translucent, then
+translucent. Header words 1 and 2 are the first index of the last two classes.
+`static_prop_classes.py` reads each model's class from retail maps.
+
+In Northstar the floor (fault 1), the sign in view 4 (2), and the end wall and tarp in
+view 3 and the orange building in view 5 (3) came back in turn. Mean sRGB error against
+retail is 0.049-0.175 and luminance 0.84-1.35 times. The rest is lighting: the shaded
+hardpoint room is too blue (view 0), the floor of view 3 is much darker than retail's, and
+the back wall in view 4 is lighter. TF2-13 stays open for these.
+
+Township (0.034-0.057) and Stacks (0.028-0.042) did not change, as neither lost geometry.
+
+**TF1 format, in Titanfall Online.** The UMA Minecraft port without `_meshcluster` has 8,944
+meshes. Old remap needed 6,137 batches and lost blocks in most views; the new one needs 307
+and draws all of them. The new BSP with only its inner nodes' `objRef` set back to 0 loses
+the far part of the map in the two high views (`.local/respawn/tf1-tree-check/`, `sheet.png`
+and `tree.png`).
+
+A capture at `fov 90` in 16:9 has a focal length of 480 pixels at 1280 wide (106.26 degrees
+across, Source's 4:3 rule). Rays traced with 640 land on the wrong surface.
+
+Evidence: `.local/respawn/patch-contents-index/` (`batches.py`, `prop_boxes.py`,
+`prop_ranges.py`, `contiguous.py`, `contiguous_csm.py`, `see_through.py`,
+`kodai-{csm,sun,sky,ray}.log`) and `.local/respawn/parity/` (`batch_20261222.sh`,
+`props_20261222.sh`, `tree_20261222.sh`, `cap_tree.sh`, `k23.png`; builds
+`compiled-r21-batch`, `-r22-props`, `-r23-tree`). DLL sha256: `client.dll` 002b3648 (TF2),
+0c8bba1e (TFO); `engine.dll` 58eb1a1b (TF2). Build timings are in the
+[compiler performance notes](RESPAWN_BUILD_PERFORMANCE.md#recovered-retail-maps-22-december-2026).
 
 ## Remaining work
 

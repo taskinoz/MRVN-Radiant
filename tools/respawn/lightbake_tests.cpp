@@ -479,6 +479,11 @@ int main() {
             require(near(v[3] / 8192.0, 2 * 0.5 * gather.probeBounce, 0.03), "Probe average is the bounced light");
             require(near(v[2] / 8192.0, -2 * 0.25 * 3 * gather.probeBounce, 0.04), "Probe linear part points at the floor");
             require(near(v[7] * 2, v[3], 2) && v[11] == 0, "Probe colour follows the surfaces, not the sky");
+
+            // By default bounce rays cross the whole map: from 3000 units up the floor still shows.
+            gather.bounceDistance = Options{}.bounceDistance;
+            const auto high = bakeProbes({{0, 0, 3000}}, {}, {5, 5, 5}, floor, gather, &lit);
+            require(high[0].values[3] > 0, "Bounce rays reach past 2048 units");
         }
 
         // "_pbr_falloff": the pixel shader's windowed inverse square, with the record's x100000.

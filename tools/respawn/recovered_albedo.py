@@ -9,6 +9,9 @@ luminance), so bounce light and cubemaps come out several times too bright. This
 `common(NN).rpak`) and writes a 4x4 image of each material's mean colour to
 `PROJECT/assets/textures/<material>.png`, which remap averages for the bake's albedo.
 
+`--specular` adds the mean of the material's `_spc` texture. Metals have a nearly black `_col` and
+keep their reflectance in `_spc`; with it the baked SKY A follows retail's better (TF2-13).
+
 The images are derived from game files: keep them local, never commit or ship them.
 
 Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
@@ -73,10 +76,29 @@ def match(material, textures, by_leaf):
     return None
 
 
+def mean_linear(path):
+    """Mean colour in linear light; remap applies 2.2 back."""
+    import numpy as np
+    from PIL import Image
+    with Image.open(path) as image:
+        px = np.asarray(image.convert('RGB'), np.float64) / 255
+    return (px ** 2.2).reshape(-1, 3).mean(axis=0)
+
+
+def reflectance(colour, specular=False):
+    """Mean linear reflectance of a `_col` texture, with its `_spc` neighbour (0.04 without one)."""
+    mean = mean_linear(colour)
+    if specular:
+        spc = colour.with_name(colour.name[:-len('_col.png')] + '_spc.png')
+        mean = (mean + (mean_linear(spc) if spc.exists() else 0.04)).clip(0, 0.95)
+    return mean
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('project', type=Path, help='recovered project (decompile_bsp.py export)')
     ap.add_argument('textures', type=Path, nargs='+', help='RSX txtr export folders, level pak first')
+    ap.add_argument('--specular', action='store_true', help='add the mean of the _spc textures')
     ap.add_argument('--dry-run', action='store_true', help='report coverage only')
     args = ap.parse_args()
     import numpy as np
@@ -95,8 +117,7 @@ def main():
         return
     weighted = 0.0
     for m, p in found.items():
-        px = np.asarray(Image.open(p).convert('RGB'), np.float64) / 255
-        linear = (px ** 2.2).reshape(-1, 3).mean(axis=0)  # mean in linear light; remap applies 2.2 back
+        linear = reflectance(p, args.specular)
         srgb = (linear ** (1 / 2.2) * 255).round().astype(np.uint8)
         out = args.project / 'assets/textures' / f'{m}.png'
         out.parent.mkdir(parents=True, exist_ok=True)

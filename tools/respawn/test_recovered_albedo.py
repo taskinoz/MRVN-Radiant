@@ -28,6 +28,21 @@ class RecoveredAlbedoTest(unittest.TestCase):
             self.assertEqual(ra.match('world/a/b_01_bm', found, {}), found['world/a/b_01'])
             self.assertIsNone(ra.match('x/y', found, {}))
 
+    def test_specular_reflectance(self):
+        try:
+            import numpy as np
+            from PIL import Image
+        except ImportError:
+            self.skipTest('needs numpy and Pillow')
+        with tempfile.TemporaryDirectory() as d:
+            col, spc, bare = Path(d) / 'm_col.png', Path(d) / 'm_spc.png', Path(d) / 'n_col.png'
+            level = lambda v: round(255 * v ** (1 / 2.2))
+            for path, v in ((col, .1), (spc, .5), (bare, .1)):
+                Image.fromarray(np.full((8, 8, 3), level(v), np.uint8)).save(path)
+            self.assertAlmostEqual(ra.reflectance(col)[0], .1, delta=.005)
+            self.assertAlmostEqual(ra.reflectance(col, True)[0], .6, delta=.01)
+            self.assertAlmostEqual(ra.reflectance(bare, True)[0], .14, delta=.005)
+
 
 if __name__ == '__main__':
     unittest.main()

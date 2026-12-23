@@ -528,6 +528,10 @@ struct Options {
     const std::vector<Reflector>* reflectors = nullptr;
 };
 
+namespace detail {
+inline void parallelFor(std::size_t count, unsigned threads, const std::function<void(std::size_t)>& body);
+}
+
 /*
     Outgoing diffuse radiance (albedo x direct irradiance) of lit surfaces, in a
     sparse grid with six bins per cell by surface facing, so gathers read the

@@ -186,7 +186,7 @@ stress map and record missing assets as failures.
 
 ### TF2-MAP-03 — visibility and runtime area portals — Partial (`N`)
 
-Opt-in `_viewportals "1"` emits whole-BSP-subtree cells, portals, sky apertures,
+Brush-built maps by default, and others with `_viewportals "1"`, emit whole-BSP-subtree cells, portals, sky apertures,
 intersection tables and per-cell object trees. A 1,022-cell / 6,970-directed-portal
 stress fixture passed selected traces and three views in Northstar `1.31.13`.
 

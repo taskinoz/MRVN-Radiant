@@ -326,6 +326,10 @@ def collision_brush_bevel_fixture(folder, command, reports, game):
     if (validate(bsp)['issues'] or len(r[92])!=2 or any(not b[3]<b[4]<=255 for b in r[92]) or
             'rejected by native bevel-plane budget' not in path.with_suffix('.log').read_text(errors='replace')):
         raise RuntimeError('Convex merging overflowed the native plane budget instead of retaining its valid pieces')
+    # The cone tips join more portal edges than the format holds. Without a _viewportals
+    # key that must not stop the compile: the map gets one visibility cell.
+    if 'one visibility cell: Portal vertex ends more than eight edges' not in path.with_suffix('.log').read_text(errors='replace') or len(r[107])!=1:
+        raise RuntimeError('automatic visibility cells did not fall back to one cell at a native limit')
     reports.append({'game':game,'fixture':'native-brush-bevel-budget','issues':[]})
 
 
@@ -429,8 +433,9 @@ def portal_budget_fixture(folder, command, reports, game):
 def lightmap_split_fixture(folder, command, reports, game):
     # A lit floor about 1,500 texels long at 16 units per texel: larger than a
     # 1,024-texel page, it must be cut into page tiles, not shrunk as a whole.
+    # One cell: automatic visibility cells would already cut the floor into short pieces.
     path = folder / 'lightmap-split.map'
-    path.write_text('{\n"classname" "worldspawn"\n' + box((-12000, -512, -16), (12000, 512, 0), 'bump') + '\n}\n'
+    path.write_text('{\n"classname" "worldspawn"\n"_viewportals" "0"\n' + box((-12000, -512, -16), (12000, 512, 0), 'bump') + '\n}\n'
                     + entity(classname='light_environment', origin='0 0 512', pitch='-60', angles='60 30 0',
                              _light='255 240 220 600', _ambient='150 180 255 100'))
     with path.with_suffix('.log').open('wb') as log:
@@ -452,7 +457,8 @@ def lightmap_split_fixture(folder, command, reports, game):
 LIT_FIXTURE = (
     # Bounce is off so the roof check below isolates sky occlusion; bounce has
     # its own unit test in lightbake_tests.cpp.
-    '{\n"classname" "worldspawn"\n"_bouncescale" "0"\n'
+    # One visibility cell, so the floor stays one face with one lightmap mapping.
+    '{\n"classname" "worldspawn"\n"_bouncescale" "0"\n"_viewportals" "0"\n'
     + box((-512, -512, -16), (512, 512, 0), "bump") + "\n"
     + box((-512, -512, 256), (0, 512, 272), "bump") + "\n"
     + box((-512, -512, 768), (512, 512, 800), "sky_shell") + "\n}\n"
@@ -587,7 +593,8 @@ TF2_ENV_MENU_FIRST_FIXTURE = (
 # priority volume around its centre, so the middle meshes must take "far"
 # although "near" is closer; the left ones keep the nearest ("near").
 TF2_ENVMAP_VOLUME_FIXTURE = (
-    '{\n"classname" "worldspawn"\n"_bouncescale" "0"\n'
+    # One visibility cell: split meshes would take a cubemap by the way each face looks.
+    '{\n"classname" "worldspawn"\n"_bouncescale" "0"\n"_viewportals" "0"\n'
     + box((-700, -128, -16), (-400, 128, 0), "bump") + "\n"
     + box((-600, -32, 0), (-536, 32, 64), "bump") + "\n"
     + box((-150, -128, -16), (150, 128, 0), "bump") + "\n"

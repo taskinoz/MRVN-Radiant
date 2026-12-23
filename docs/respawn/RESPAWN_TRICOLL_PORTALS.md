@@ -15,7 +15,9 @@ This does not add Bezier tessellation: the existing render path uses the importe
 patch grid. Non-content and sky patches do not generate ordinary collision;
 recovered sky collision with explicit contents stays in the world model cell.
 
-Set worldspawn **`_viewportals "1"`** to generate a brush-derived visibility BSP,
+TF1 and TF2 maps built from brushes get visibility cells by default since 23 December 2026;
+see [Automatic cells](#automatic-cells-23-december-2026). Worldspawn **`_viewportals "1"`**
+requires them, and is still needed on Apex. The compiler generates a brush-derived visibility BSP,
 directed cell portals, sky apertures, edge incidence/intersection tables and
 per-cell object-access trees. It reuses this project's inherited NetRadiant
 structural BSP and portal builder. Respawn parsing bypasses Q3 brush-content
@@ -779,9 +781,25 @@ Also from this investigation:
 to the portal-free build in all 12 views (`MapTest.Harness` client camera,
 window captures, Northstar 1.31.13). The same map built by the previous
 clustering code crashed the TF2 client while loading, with an access violation
-at `client.dll+0x2e8281`. `_viewportals` remains opt-in: its automatic detail
-escalation is new, and maps whose structure cannot fit 1,022 subtree cells stop
-with an error rather than falling back to a single cell.
+at `client.dll+0x2e8281`.
+
+### Automatic cells (23 December 2026)
+
+Without a `_viewportals` key, TF1 and TF2 maps get cells if they can. `"0"` keeps one cell.
+`"1"` requires cells: a native limit stops the compile. In automatic mode the map falls back
+to one cell and the log says why:
+
+- **Recovered maps** (worldspawn `_remap_mesh`). They draw an imported mesh; their brushes are
+  rough collision (`toolsclip`, `toolsblockbullets`) with parts of the mesh inside. On Stacks
+  in Northstar, cells built from them hid floors, crates and the sky.
+- **Maps over a native limit**, such as 1,022 cells or eight portal edges per vertex. Voxel
+  maps (UMA, Glitch) don't fit even with brushes under 512 units as detail. remap tries that
+  coarsest step early, so UMA compiles in 109 s against 88 s with `"0"`.
+- **Maps without opaque structural brushes.**
+
+Lockdown (Northstar and TFO) and E1M1 (TFO) lose no geometry against one cell. The culling
+gain is not measured. Invisible solid brushes still count as walls, as caulk does in Quake 3:
+make a collision brush with visible geometry inside it detail, or set `"_viewportals" "0"`.
 
 ## Provenance and attribution
 

@@ -456,22 +456,20 @@ const WorldLight_t *ApexLegends::EnvironmentWorldLight(std::size_t slot, int32_t
 /*
     LocalLightFalloff
     Distance falloff of a point or spot light, 0 at and beyond its radius.
-    Non-PBR lights use their stored attenuation polynomial. PBR lights are
-    stored x100000, which only fits an inverse-square law, so they use a
-    windowed inverse square; that shape is an approximation of the engine's
-    shader, not a measurement.
+    Non-PBR lights use their stored attenuation polynomial. PBR lights (stored
+    x100000) use the windowed inverse square of Titanfall 2's world shader,
+    max(0, 1 - (d^2 / R^2)^2)^2 / (d^2 + 1); Apex's own was not disassembled.
 */
 float ApexLegends::LocalLightFalloff(const WorldLight_t &light, float dist) {
     if (light.radius > 0.0f && dist >= light.radius) return 0.0f;
     if (light.flags & WORLDLIGHT_FLAG_PBR) {
-        const float d = std::max(dist, 1.0f);
         float window = 1.0f;
         if (light.radius > 0.0f) {
             const float x = dist / light.radius, x4 = x * x * x * x;
             window = std::max(0.0f, 1.0f - x4);
             window *= window;
         }
-        return window / (d * d);
+        return window / (dist * dist + 1.0f);
     }
     const float value = light.constant_attn + light.linear_attn * dist + light.quadratic_attn * dist * dist;
     return std::clamp(value, 0.0f, 1.0f);

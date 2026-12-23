@@ -301,6 +301,47 @@ int main() {
                     "TF1 mode: sunlit floor still bounces onto the wall");
         }
 
+        // Titanfall 1 stores hardware light indices, not slots of a 63-light page, so a weak
+        // light keeps its texels however many stronger lights share the chart.
+        {
+            std::vector<Light> many;
+            // One small lamp over each luxel of the floor, so all 64 win a slot; the page
+            // has room for 63 and drops the weakest.
+            for (int k = 0; k < 64; ++k) {
+                Light lamp;
+                lamp.type = LightType::Point;
+                const bool weak = k == 63;
+                lamp.origin = {-56.0 + 16 * (k % 8), -56.0 + 16 * (k / 8), 4};
+                const double power = weak ? 0.2 : 1;
+                lamp.intensity = {power, power, power};
+                lamp.zeroDistance = 12;
+                lamp.attenuation = fitAttenuation(12, 6);
+                lamp.shadowMask = false;
+                lamp.hardwareIndex = weak ? 200 : k + 1;
+                many.push_back(lamp);
+            }
+            Options o = options;
+            o.sunSlots = false;
+            o.unshadowedSlots = true;
+            auto holds = [&](const Result& r, int index, bool hardware) {
+                for (int y = 0; y < 16; ++y) for (int x = 0; x < 16; ++x) {
+                    const std::uint32_t word = rtlWord(r, texel(x, y));
+                    if (word == RtlUnusedTexel) continue;
+                    for (int k = 0; k < 4; ++k) {
+                        const int slot = hardware ? (word >> (8 * k)) & 0xff : (word >> (6 * k)) & 0x3f;
+                        if (hardware ? slot == index
+                                     : slot != RtlUnusedSlot && r.rtlPages[word >> 24][slot] == index) return true;
+                    }
+                }
+                return false;
+            };
+            const Result paged = bake({floorChart()}, pages, many, {0, 0, 0}, Occluders(), o);
+            require(!holds(paged, 200, false), "Slot page: the 64th light of a chart is dropped");
+            o.hardwareSlots = true;
+            const Result direct = bake({floorChart()}, pages, many, {0, 0, 0}, Occluders(), o);
+            require(holds(direct, 200, true), "TF1 hardware slots: no 63-light limit per chart");
+        }
+
         // Realtime slot margin: a texel takes a light's slot when the light reaches
         // anywhere within +-1 texel of its centre. Slot indices cannot be blended,
         // so centre-only scoring cut TF1/TFO/Apex spot pools into texel steps.

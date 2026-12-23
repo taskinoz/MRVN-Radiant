@@ -120,29 +120,20 @@ void WriteR1BSPFile(const char *filename) {
         realtime.assign(texels * 4, 255);
         // Each bake page stores RTL A (4 bytes/texel), RTL B (4) and RTL C (1).
         const std::vector<uint8_t> &rtl = Titanfall2::Bsp::lightmapDataRtl;
-        std::size_t source = 0, target = 0, dropped = 0;
+        std::size_t source = 0, target = 0;
         for (const Titanfall2::LightmapHeader_t &page : Titanfall2::Bsp::lightmapHeaders) {
             const std::size_t count = std::size_t(page.width) * page.height;
             if (source + count * 9 > rtl.size()) Error("TF1 realtime-light conversion: RTL plane is truncated");
             for (std::size_t i = 0; i < count; ++i) {
-                uint32_t word;
-                std::memcpy(&word, &rtl[source + i * 4], 4);
-                if (word == Respawn::Bake::RtlUnusedTexel) continue;
-                const auto &table = Titanfall2::Bsp::lightmapRtlPages.at(word >> 24);
+                // Hardware light indices (Options::hardwareSlots), 255 for none; close the gaps.
                 int used = 0;
-                for (int k = 0; k < 4; ++k) {
-                    const uint32_t slot = (word >> (6 * k)) & 63;
-                    if (slot == Respawn::Bake::RtlUnusedSlot) continue;
-                    const int16_t hardware = table.at(slot);
-                    if (hardware < 0 || hardware > 254) { ++dropped; continue; }
-                    realtime[(target + i) * 4 + used++] = static_cast<uint8_t>(hardware);
-                }
+                for (int k = 0; k < 4; ++k)
+                    if (const uint8_t hardware = rtl[source + i * 4 + k]; hardware != 255)
+                        realtime[(target + i) * 4 + used++] = hardware;
             }
             source += count * 9;
             target += count;
         }
-        if (dropped)
-            Sys_FPrintf(SYS_WRN, "WARNING: %zu TF1 realtime-light slots name a light past hardware index 254 and were dropped\n", dropped);
         for (const Respawn::Bake::ProbeReference &reference : Titanfall2::Bsp::lightprobeReferences) {
             const auto *bytes = reinterpret_cast<const uint8_t *>(&reference);
             probeReferences.insert(probeReferences.end(), bytes, bytes + 16);
@@ -307,11 +298,8 @@ void CompileR1BSPFile() {
     // can cull them, as retail does (TF2 1.3 cells per mesh): build the cell
     // graph first and split world faces along it (Shared::splitFaceByCells).
     // "_vis_nosplit" "1" keeps merged meshes.
-    if (!entities.empty() && entities[0].intForKey("_viewportals") && !entities[0].intForKey("_vis_nosplit")) {
-        std::vector<std::vector<std::size_t>> cellObjects;
-        std::vector<MinMax> cellBounds;
-        const std::size_t planeCount = Titanfall::Bsp::planes.size();
-        Titanfall2::BuildVisibilityCells(entities[0], {}, cellObjects, cellBounds);
+    const std::size_t planeCount = Titanfall::Bsp::planes.size();
+    if (!entities.empty() && Titanfall2::PrepareVisibilityCells(entities[0])) {
         Shared::splitFaceByCells = Titanfall2::CellFaceSplitter();  // keeps its own plane copies
         // Drop the portal planes again so the plane lump keeps its usual order
         // (collision planes first): with them here, Northstar created none of
@@ -441,7 +429,7 @@ void CompileR1BSPFile() {
     Titanfall::EmitStubs();
     Titanfall::FinishPhysics();
     // TF1 shares TF2's cell and portal layouts: sky portals from authored sky
-    // faces, or the full portal graph with worldspawn "_viewportals" "1".
+    // faces, or the full portal graph (PrepareVisibilityCells).
     if (world)
         Titanfall2::EmitVisibility(*world);
     Titanfall::AssignWaterCells();

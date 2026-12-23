@@ -290,7 +290,7 @@ The full list, with the error text each one prints, is
 4. **A sky.**
    - *TF1, TF2:* worldspawn `skyname` (or the sky is black), and for a 3D sky a sealed room
      outside the map with a `sky_camera` (`targetname skybox_cam_level`, `skyscale 1000`)
-     compiled with `_viewportals "1"`. The TF2 ports draw a textured dome instead.
+     compiled with visibility cells (see 11). The TF2 ports draw a textured dome instead.
    - *Apex S3, Flowstate:* a closed, lit room with a `sky_camera`
      (`apex_native_regression.sky_backdrop`). Without it, sky pixels keep old frames.
 5. **A menu stage** (TF2): `mrvn_mp_menu`, which remap expands into the script anchors
@@ -309,7 +309,9 @@ The full list, with the error text each one prints, is
    (`$contentflag playerclip` with `nodraw`) at the roof and edges. A `trigger_hurt` brush
    alone did not hurt in TF2.
 10. **Navmesh or AIN** for anything that walks. A hull that fits no spawn is left out.
-11. **Visibility.** `_viewportals "1"` for anything bigger than one room. TF2 draws at most
+11. **Visibility.** TF1/TF2 maps built from brushes get cells by default; the log says when a
+    map gets only one. Apex needs `_viewportals "1"` for anything bigger than one room, and
+    `"0"` turns cells off. TF2 draws at most
     3,145,728 world indices per frame; a world above that in total (`audit_tf2_budget.py`)
     needs portals so no view sees it all (13 of 36 retail maps are larger, up to 1.41x).
     Keep Apex S3 at 32 lightmap pages (`_remap_luxelsize`).

@@ -149,7 +149,7 @@ because a retail-complete map needs AI and titan navigation.
     record changed nothing in Northstar or R1Delta (TF1-15). All three writers
     now bake styled lights as constant lights with a warning. Script-driven
     light switching is a separate gameplay feature (TF2-14).
-- [ ] **ALL-10 Default fill level** `[wrong]`: the `_ambientscale` default 0.04
+- [x] **ALL-10 Default fill level** `[wrong]`: the `_ambientscale` default 0.04
   was calibrated on Coliseum, the dimmest retail map. Decoded retail SKY A
   medians span 0.013–0.277, so no single default matches retail. Choose a
   per-map calibration rule backed by captures.
@@ -161,6 +161,13 @@ because a retail-complete map needs AI and titan navigation.
     `_ambientscale` 0.04) is close to retail in game on Stacks and Township (TF2-13), and its
     SKY A is lower than retail's, not higher. The double-counted ambient above still
     stands; its share of SKY A changed luminance by 1-2% on Stacks.
+  - Decided 23 December 2026: 0.04 stays, for every map. Retail has no such fill (Stacks'
+    darkest SKY A texels are 0), so there is no per-map rule to copy. Without it the typical
+    SKY A error against retail grows on all four maps: Stacks 0.84 to 0.88 (log2), Township
+    0.84 to 1.01, Colony 1.14 to 1.29, Kodai 1.05 to 1.57. It stands in for the indoor light
+    still missing on Colony and Kodai; drop it when that is found (TF2-13). In Northstar the
+    default gives 0.89-1.20 times retail's luminance on the four maps.
+    Evidence: `.local/respawn/light-ab/fill.py`, `dark3.py`.
 - [ ] **ALL-11 Bake quality** `[missing]`: TF1, TFO and TF2 have one diffuse
   bounce and chart filtering. Apex has no bounce. In Apex, props and patches
   don't occlude baked light, and the 32-ray sky term leaves jagged bands on some
@@ -442,6 +449,12 @@ edges.
     (informative): the grunt also routed through the doorway, after a 17 s
     delay, then wandered off and died (`r1-grunt`).
   - Open items moved to TF1-28.
+- [x] **TF1-29 Lights lost past 63 per mesh** `[wrong]`: TF1 stores hardware light indices
+  per texel, with no page. remap built TF2's 63-light pages first and converted them, so a
+  large mesh kept only its 63 strongest lights. Fixed 23 December 2026: the baker writes the
+  indices directly, and realtime lights past index 254 are baked. In E1M1 built as one cell a
+  mesh now holds up to 120 lights, and its light-lit corridor is 7% brighter in TFO
+  (`.local/respawn/light-ab/sheetE.png`, view 1). Builds with cells did not lose any there.
 - [ ] **TF1-28 AI graph breadth** `[unproven]`: retail's zones are decoded and
   generated, one-way traverses included: from retail's own links they rebuild
   all 17 retail graphs' zones and zone tables byte for byte (12 December 2026).
@@ -794,7 +807,7 @@ also work.
     `client.dll` hold no area-portal code or class (no `func_areaportal`, no `areaportal`
     string), and no sampled retail TF1, TF2 or Apex S3 map places one. Visibility is the cell
     and portal graph alone.
-- [ ] **TF2-07 Default visibility** `[wrong]`: without `_viewportals "1"` the
+- [x] **TF2-07 Default visibility** `[wrong]`: without `_viewportals "1"` the
   map is a single cell. Retail maps are multi-cell, so the opt-in path should
   become the proven default.
   - Progress 27 November 2026: with `_viewportals`, world faces are now split
@@ -804,9 +817,20 @@ also work.
     - Checked in Northstar and R1Delta with the three-room fixture
       (`.local/respawn/apex-cells-20261127/tf2-cells-contact.png`,
       `tf1-cells-contact.png`).
-  - Still open:
-    - `_viewportals` itself is still opt-in.
-    - Culling gains aren't measured (HV-04).
+  - Closed 23 December 2026: TF1 and TF2 maps built from brushes get cells without a key.
+    `"_viewportals" "0"` keeps one cell; `"1"` requires cells and stops at a native limit.
+    One cell, with a message, is still used for:
+    - recovered retail maps (`_remap_mesh`). Their brushes are rough collision, and parts of
+      the drawn mesh lie inside them. As walls they hid floors, crates and the sky on Stacks
+      in Northstar (`ns-mp_lf_stacks.png`);
+    - maps over a native limit, such as blocky voxel maps (UMA, Glitch).
+  - Checked in game, one cell against automatic cells, with no geometry missing: Lockdown in
+    Northstar (eight views, pixel differences at repeat noise in seven and 0.46% in the
+    eighth) and in TFO (eight views, geometry only, as its materials were not mounted);
+    E1M1 in TFO (six views).
+  - Not measured: how much culling saves. Apex stays opt-in (HV-04).
+    Evidence: `.local/respawn/light-ab/` (`nscells.py`, `ns-mp_source_lockdown.png`,
+    `tfoL.png`, `sheetE.png`, `cells3/`); regression `regress-20261223-group1-final`.
 - [x] **TF2-31 Split meshes lose spawn entities** `[research]`: in Northstar a
   split three-room fixture (`.local/respawn/apex-cells-20261127/titanfall2-cells`)
   loads, renders and collides, but has no `_spawn.ent` entities: 0
@@ -1369,10 +1393,14 @@ shadows and trigger touch also work.
       `apex-envballs-chrome-zoom.png` (HV-01).
   - Done: the user judged the current reflections (HV-01 row C) good,
     27 November 2026. Remaining quality work is APEX-29.
-- [ ] **APEX-29 Cubemap content quality** `[wrong]`:
+- [x] **APEX-29 Cubemap content quality** `[wrong]`:
   - CMA is written by the retail rule since 1 December 2026 (TF2-15).
-  - There is no bounce light, and PBR lights are left out of the cubemaps.
-  - Reflections are not compared with a retail map.
+  - Fixed 23 December 2026: cubemaps now draw the bake's radiance (all bounces and sky light)
+    and include PBR lights; `_cubemapsky` and `_cubemapscale` work as on TF2. In R5Reloaded
+    the floor reflected in a chrome ball is 0.266 against 0.292 drawn; it was 0.599 against
+    0.251. See [the notes](RESPAWN_LIGHTING.md#tf1-and-apex-checks-23-december-2026).
+  - Retail S3 cubemaps were compared by value only (open ground on three maps), not as the
+    same scene side by side. No rule for retail's sky brightness was found.
 - [x] **APEX-16 Character lighting** `[unproven]`: check the third-person probe
   response near static and realtime lights.
   - Fixed 28 November 2026. A character in a sealed, unlit room was lit like

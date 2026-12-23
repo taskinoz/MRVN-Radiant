@@ -264,11 +264,8 @@ void CompileR2BSPFile() {
     // can cull them, as retail does (TF2 1.3 cells per mesh): build the cell
     // graph first and split world faces along it (Shared::splitFaceByCells).
     // "_vis_nosplit" "1" keeps merged meshes.
-    if (!entities.empty() && entities[0].intForKey("_viewportals") && !entities[0].intForKey("_vis_nosplit")) {
-        std::vector<std::vector<std::size_t>> cellObjects;
-        std::vector<MinMax> cellBounds;
-        const std::size_t planeCount = Titanfall::Bsp::planes.size();
-        Titanfall2::BuildVisibilityCells(entities[0], {}, cellObjects, cellBounds);
+    const std::size_t planeCount = Titanfall::Bsp::planes.size();
+    if (!entities.empty() && Titanfall2::PrepareVisibilityCells(entities[0])) {
         Shared::splitFaceByCells = Titanfall2::CellFaceSplitter();  // keeps its own plane copies
         // Drop the portal planes again so the plane lump keeps its usual order
         // (collision planes first): with them here, Northstar created none of
@@ -416,7 +413,7 @@ void Titanfall2::CheckWorldIndexBudget(std::size_t firstMesh) {
                (unsigned long long)padded, 100.0 * padded / capacity);
     if (padded > capacity)
         Sys_FPrintf(SYS_WRN, "WARNING: World model has more indices than Titanfall 2 draws in one frame (%llu); "
-                    "it needs visibility (_viewportals) so no view submits them all\n", (unsigned long long)capacity);
+                    "it needs visibility cells (_viewportals) so no view submits them all\n", (unsigned long long)capacity);
     Sys_Printf("%9zu draw batches with the whole world in view\n", batches);
     if (batches > batchCapacity)
         Sys_FPrintf(SYS_WRN, "WARNING: World model needs more draw batches than Titanfall 2 allows in one view (%zu); "

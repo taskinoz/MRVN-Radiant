@@ -616,8 +616,8 @@ void Titanfall::AssignWaterCells() {
     // All 140 wet cells of the 11 retail TF1 water maps lie wholly under their record's
     // surface, their tops at the surface: the cells are split there. One cell can't be.
     if (!Titanfall::Bsp::leafWaterData.empty() && cells.size() == 1)
-        Sys_Warning("water in a single visibility cell, which is %s; set worldspawn \"_viewportals\" \"1\" "
-                    "so cells split at the water surface, as in retail\n",
+        Sys_Warning("water in a single visibility cell, which is %s; it needs visibility "
+                    "cells (_viewportals), which split at the water surface, as in retail\n",
                     assigned ? "marked wet as a whole" : "not marked wet");
 
     // Visibility references are conservative: a mesh can cross several cells.

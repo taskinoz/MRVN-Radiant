@@ -586,6 +586,37 @@ static std::vector<Face> RenderCubemap(V3 origin, int size, const Respawn::Bake:
     return rendered;
 }
 
+/*
+    CubemapSky()
+    The visible sky is the level's sky image, which remap does not read. On 23 retail
+    Titanfall 2 multiplayer maps the sky in the cubemaps has 0.6 (quartiles 0.5-0.8) of the
+    ambient's luminance, with about half its saturation: a fitted stand-in. Worldspawn
+    "_cubemapsky" "r g b" gives the sky's own linear colour.
+*/
+V3 Titanfall2::CubemapSky(V3 ambient) {
+    const double grey = Respawn::Bake::luminance(ambient);
+    V3 visible = (ambient + V3{grey, grey, grey}) * 0.3;
+    if (const char *key = entities[0].valueForKey("_cubemapsky"); key[0]) {
+        V3 c{};
+        if (std::sscanf(key, "%lf %lf %lf", &c.x, &c.y, &c.z) == 3) visible = c;
+        else Sys_Warning("worldspawn _cubemapsky (%s) is not three numbers; ignored\n", key);
+    }
+    return visible;
+}
+
+// Worldspawn "_cubemapscale" multiplies the whole image.
+static double CubemapScale() {
+    const char *key = entities[0].valueForKey("_cubemapscale");
+    return key[0] ? std::atof(key) : 1.0;
+}
+
+static void ScaleCubemap(std::vector<std::vector<Face>> &faces, double scale) {
+    if (scale == 1) return;
+    for (auto &face : faces)
+        for (Face &mip : face)
+            for (V3 &c : mip) c = c * scale;
+}
+
 void Titanfall2::EmitCubemaps(const Respawn::Bake::Occluders *occluders, const Respawn::Bake::RadianceGrid *grid) {
     const std::vector<std::size_t> gameplay = PlaceCubemaps();
 
@@ -624,27 +655,13 @@ void Titanfall2::EmitCubemaps(const Respawn::Bake::Occluders *occluders, const R
         if (light.realtime) suns.push_back(light);  // suns, plus realtime point/spot lights
     const V3 sky = Titanfall2::Bsp::ambient.x + Titanfall2::Bsp::ambient.y + Titanfall2::Bsp::ambient.z > 0
         ? Titanfall2::Bsp::ambient : V3{0, 0, 0};  // no light_environment: no sky light
-    // The visible sky is the level's sky image, which remap does not read. On 23 retail
-    // multiplayer maps the sky in the cubemaps has 0.6 (quartiles 0.5-0.8) of the ambient's
-    // luminance, with about half its saturation: a fitted stand-in. Worldspawn "_cubemapsky"
-    // "r g b" gives the sky's own linear colour, "_cubemapscale" multiplies the whole image.
-    const double skyLuminance = Respawn::Bake::luminance(sky);
-    V3 visibleSky = (sky + V3{skyLuminance, skyLuminance, skyLuminance}) * 0.3;
-    if (const char *key = entities[0].valueForKey("_cubemapsky"); key[0]) {
-        V3 c{};
-        if (std::sscanf(key, "%lf %lf %lf", &c.x, &c.y, &c.z) == 3) visibleSky = c;
-        else Sys_Warning("worldspawn _cubemapsky (%s) is not three numbers; ignored\n", key);
-    }
-    const char *scaleKey = entities[0].valueForKey("_cubemapscale");
-    const double cubemapScale = scaleKey[0] ? std::atof(scaleKey) : 1.0;
+    const V3 visibleSky = CubemapSky(sky);
+    const double cubemapScale = CubemapScale();
     std::vector<std::vector<std::vector<Face>>> rendered(pendingCubemaps.size());
     std::vector<float> cma;
     for (std::size_t i = 0; i < pendingCubemaps.size(); ++i) {
         rendered[i] = RenderPrefiltered(pendingCubemaps[i].origin, occluders, grid, visibleSky, suns, false, false);
-        if (cubemapScale != 1)
-            for (auto &face : rendered[i])
-                for (Face &mip : face)
-                    for (V3 &c : mip) c = c * cubemapScale;
+        ScaleCubemap(rendered[i], cubemapScale);
         cma.push_back(AmbientReciprocal(pendingCubemaps[i].origin, Titanfall2::Bsp::lightprobeReferences,
                                         Titanfall2::Bsp::lightprobes, sky));
     }
@@ -733,7 +750,7 @@ void Titanfall2::EmitCubemapsTF1(const Respawn::Bake::Occluders *occluders, cons
     Renders cubemaps at `origins` and returns a PAKFILE lump holding
     materials/maps/<level>/cubemaps.hdr.vtf: VTF 7.5, BC6H (format 66), 256 x 256
     faces with 9 mips, one frame per cubemap and a CMA value each. Apex S0-S3
-    ship the same layout. Without a radiance grid, surfaces are lit by the suns.
+    ship the same layout. Surfaces the radiance grid does not hold are lit by the lights.
 */
 std::vector<uint8_t> Titanfall2::CubemapPakfile(const std::string &level, const std::vector<V3> &origins,
                                                 const std::vector<float> &cma, const Respawn::Bake::Occluders *occluders,
@@ -748,7 +765,9 @@ std::vector<uint8_t> Titanfall2::CubemapPakfile(const std::string &level, const 
                                                 const Respawn::Bake::RadianceGrid *grid, const std::vector<V3> &skies,
                                                 const std::vector<std::vector<Respawn::Bake::Light>> &lights) {
     std::vector<std::vector<std::vector<Face>>> rendered(origins.size());
-    for (std::size_t i = 0; i < origins.size(); ++i)
+    for (std::size_t i = 0; i < origins.size(); ++i) {
         rendered[i] = RenderPrefiltered(origins[i], occluders, grid, skies.at(i), lights.at(i), occluders != nullptr, true);
+        ScaleCubemap(rendered[i], CubemapScale());
+    }
     return StoredZip({{"materials/maps/" + level + "/cubemaps.hdr.vtf", BuildVtf(rendered, cma)}});
 }

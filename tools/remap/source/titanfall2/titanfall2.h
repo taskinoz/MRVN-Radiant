@@ -56,6 +56,8 @@ namespace Titanfall2 {
     void EmitLevelInfo();
     void CheckWorldIndexBudget(std::size_t firstMesh);
     void EmitVisibility(const entity_t &world);
+    // Chooses single- or multi-cell visibility; true when world faces should be split by cell.
+    bool PrepareVisibilityCells(const entity_t &world);
     // Splits faces along the cell BSP last built by BuildVisibilityCells.
     std::function<std::vector<std::pair<std::vector<std::array<double, 3>>, int>>(
         const std::vector<std::array<double, 3>> &, const std::array<double, 3> &)> CellFaceSplitter();
@@ -80,6 +82,7 @@ namespace Titanfall2 {
                                         const std::vector<float> &cma, const Respawn::Bake::Occluders *occluders,
                                         const Respawn::Bake::RadianceGrid *grid, Respawn::Bake::V3 sky,
                                         const std::vector<Respawn::Bake::Light> &suns);
+    Respawn::Bake::V3 CubemapSky(Respawn::Bake::V3 ambient);  // sky colour the cubemaps show
     // Per cubemap: skies[i] and lights[i] light origins[i] (Apex light environments).
     std::vector<uint8_t> CubemapPakfile(const std::string &level, const std::vector<Respawn::Bake::V3> &origins,
                                         const std::vector<float> &cma, const Respawn::Bake::Occluders *occluders,

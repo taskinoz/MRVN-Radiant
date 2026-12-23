@@ -2002,6 +2002,8 @@ namespace {
 std::unique_ptr<Respawn::Bake::Occluders> g_occluders;
 // Every visible or sky brush: what seals the playable space (probe placement).
 std::unique_ptr<Respawn::Bake::Occluders> g_sealers;
+// Light leaving each baked surface, all bounces included: what the cubemaps show.
+std::unique_ptr<Respawn::Bake::RadianceGrid> g_radiance;
 // Thin closed prisms around static prop triangles (as Titanfall 2 shadows
 // recovered meshes), added to the light occluders but not to the sealers.
 std::vector<Respawn::Bake::Brush> g_propPrisms;
@@ -2148,7 +2150,10 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
     EmitCubemapPakfile()
     Renders every lump 0x2A cubemap from the light occluders, the sun and the
     sky ambient, and stores materials/maps/<map>/cubemaps.hdr.vtf in the
-    PAKFILE in the retail S0-S3 layout (shared with Titanfall 2). CMA is the
+    PAKFILE in the retail S0-S3 layout (shared with Titanfall 2). Surfaces show
+    the bake's radiance grid, in the units the game draws: open ground in the
+    retail cubemaps of Kings Canyon, its night version and World's Edge has
+    0.18-0.27 of the sun and sky reaching it, an ordinary albedo. CMA is the
     reciprocal of the ambient light at the cubemap, at most 1000: luminance
     (Rec. 709) of the nearest probe's average plus that of the sky ambient times
     the probe's sky vector length. Exact on three retail S3 maps.
@@ -2181,15 +2186,15 @@ void ApexLegends::EmitCubemapPakfile() {
     }
     for (const WorldLight_t &light : ApexLegends::Bsp::worldLights) {
         const V3 intensity{light.intensity[0], light.intensity[1], light.intensity[2]};
-        if ((light.type == emit_point || light.type == emit_spotlight) && !(light.flags & WORLDLIGHT_FLAG_PBR)
-                   && light.radius > 0) {
-            // Non-PBR falloff is the stored polynomial, as in the shared baker.
-            // PBR lights (x100000, inverse square) are left out of the cubemaps.
+        if ((light.type == emit_point || light.type == emit_spotlight) && light.radius > 0) {
+            // These light only what the radiance grid does not hold (props).
             Respawn::Bake::Light local;
             local.type = light.type == emit_spotlight ? Respawn::Bake::LightType::Spot : Respawn::Bake::LightType::Point;
             local.origin = {light.origin[0], light.origin[1], light.origin[2]};
             local.direction = {light.normal[0], light.normal[1], light.normal[2]};
-            local.intensity = intensity;
+            // The shared baker's PBR falloff holds the x100000 of the record.
+            local.pbrFalloff = (light.flags & WORLDLIGHT_FLAG_PBR) != 0;
+            local.intensity = local.pbrFalloff ? intensity * 1e-5 : intensity;
             local.zeroDistance = light.radius;
             local.attenuation = {light.constant_attn, light.linear_attn, light.quadratic_attn};
             local.cosInner = light.stopdot;
@@ -2228,8 +2233,12 @@ void ApexLegends::EmitCubemapPakfile() {
                              + luminance(cubemapSkies[i].x, cubemapSkies[i].y, cubemapSkies[i].z) * Respawn::Bake::length(skyVector);
         cma.push_back(static_cast<float>(1.0 / std::max(ambient, 0.001)));
     }
+    // The sky's image is not read. In retail cubemaps its luminance is 2.9 (Kings
+    // Canyon), 0.15 (at night) and 0.28 (World's Edge) times the ambient's, so no rule
+    // fits: Titanfall 2's stand-in is kept, and worldspawn "_cubemapsky" sets it.
+    for (V3 &sky : cubemapSkies) sky = Titanfall2::CubemapSky(sky);
     ApexLegends::Bsp::pakfile = Titanfall2::CubemapPakfile(level, origins, cma,
-                                                           g_occluders.get(), nullptr, cubemapSkies, cubemapLights);
+                                                           g_occluders.get(), g_radiance.get(), cubemapSkies, cubemapLights);
     Sys_Printf("  %zu cubemaps rendered into the PAKFILE (%zu bytes)\n", origins.size(), ApexLegends::Bsp::pakfile.size());
 }
 
@@ -2275,13 +2284,16 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
     entities[0].read_keyvalue(kSkyFilter, "_skyfilter");
     kSkyRays = std::clamp(kSkyRays, 1, 4096);
     kSkyFilter = std::clamp(kSkyFilter, 0, 8);
-    // One diffuse bounce into plane A, with the Titanfall baker's keys. It is
-    // unscaled: baked and realtime light share plane A's unit.
+    // Diffuse bounces into plane A, with the Titanfall baker's rules and keys: all
+    // light counts, the sky's too, and "_bounces" caps them (default: until they
+    // converge). Unscaled: baked and realtime light share plane A's unit.
     float kBounceScale = 1.0f;
-    int kBounceRays = 64, kBounceFilter = 2;
+    int kBounceRays = 64, kBounceFilter = 2, kBounces = 100;
     entities[0].read_keyvalue(kBounceScale, "_bouncescale");
     entities[0].read_keyvalue(kBounceRays, "_bouncesamples");
     entities[0].read_keyvalue(kBounceFilter, "_bouncefilter");
+    entities[0].read_keyvalue(kBounces, "_bounces");
+    kBounces = std::clamp(kBounces, 1, 1000);
     kBounceRays = std::clamp(kBounceRays, 1, 1024);
     kBounceFilter = std::clamp(kBounceFilter, 0, 8);
     const bool bounce = kBounceScale > 0.0f;
@@ -2428,10 +2440,12 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                     if (OccludersBlocked(start, light->origin - l * 1.0f)) continue;
                     colour = colour + light->intensity * scale;
                 }
-                // Everything reaching the surface, for the bounce.
+                // Everything reaching the surface, for the bounce and the cubemaps. The
+                // engine adds the sky itself, from plane B.
                 colours[s][i] = colour;
-                if (bounce) {
+                {
                     Vector3 total = colour;
+                    if (ambient) total = total + ambient->intensity * float(fraction - kAmbientScale * (0.4 + 0.6 * fraction));
                     if (sun && sunVisible > 0.0f) total = total + sun->intensity * (sunVisible * std::max(0.0f, float(vector3_dot(n, sun->normal * -1.0f))));
                     for (const WorldLight_t *light : realtimes) {
                         const Vector3 toLight = light->origin - start;
@@ -2457,9 +2471,10 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
             }
         }
     });
-    // Pass 3: one diffuse bounce, gathered from the light reaching each surface.
-    if (bounce) {
-        Respawn::Bake::RadianceGrid grid(32.0);
+    // Pass 3: the light leaving each surface, then the bounces gathered from it.
+    g_radiance = std::make_unique<Respawn::Bake::RadianceGrid>(32.0);
+    {
+        Respawn::Bake::RadianceGrid &grid = *g_radiance;
         for (std::size_t s = 0; s < LightmapBuild::surfaces.size(); s++) {
             const SurfaceLightmap_t &surf = LightmapBuild::surfaces[s];
             // Average texture colour, linearised; 0.2 when the material has no
@@ -2477,11 +2492,20 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                     const std::size_t i = (size_t)y * surf.rect.width + x;
                     if (!usable[s][i]) continue;
                     const Vector3 &e = incident[s][i];
-                    grid.add(ToV3(starts[s][i]), ToV3(TexelNormal(surf, x, y)), {albedo.x * e.x(), albedo.y * e.y(), albedo.z * e.z()});
+                    grid.add(ToV3(starts[s][i]), ToV3(TexelNormal(surf, x, y)), {albedo.x * e.x(), albedo.y * e.y(), albedo.z * e.z()}, albedo);
                 }
             }
         }
-        Respawn::Bake::detail::parallelFor(g_occluders ? LightmapBuild::surfaces.size() : 0, 0, [&](std::size_t s) {
+    }
+    if (bounce && g_occluders) {
+        Respawn::Bake::RadianceGrid &grid = *g_radiance;
+        const int done = grid.solve(kBounces, kBounceRays, [&](Respawn::Bake::V3 p, Respawn::Bake::V3 n, std::int32_t *hits) {
+            const uint32_t seed = Respawn::Bake::detail::hash(uint32_t(std::int64_t(p.x * 73 + p.y * 179 + p.z * 283)));
+            Respawn::Bake::gatherRays(p, n, *g_occluders, kBounceRays, 4096, seed, false,
+                                      [&](int k, Respawn::Bake::V3 point, Respawn::Bake::V3 normal) { hits[k] = grid.cellAt(point, normal); });
+        }, 0);
+        Sys_Printf("  %d bounces over %zu radiance cells\n", done, grid.size());
+        Respawn::Bake::detail::parallelFor(LightmapBuild::surfaces.size(), 0, [&](std::size_t s) {
             const SurfaceLightmap_t &surf = LightmapBuild::surfaces[s];
             const int width = surf.rect.width, height = surf.rect.height;
             std::vector<Vector3> gathered((size_t)width * height, Vector3(0, 0, 0));

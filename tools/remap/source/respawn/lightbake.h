@@ -501,6 +501,10 @@ struct Options {
     // never stores the sun (CSM shadows it) and does store unshadowed realtime
     // lights: retail TF1 slots hold flag-14 and flag-30 lights, never the sun.
     bool sunSlots = true;
+    // Titanfall 1: RTL A holds each light's own hardware index, one byte per slot (255: none),
+    // so a chart may use any number of lights. Titanfall 2 stores 6-bit slots of a page that
+    // lists at most 63 lights.
+    bool hardwareSlots = false;
     bool unshadowedSlots = false;
     // Titanfall 1 stores baked sun occlusion in SKY B alpha: 0 sunlit, 255
     // blocked or facing away (analyze_rtl.py: Angel City blocked sun rays
@@ -1195,6 +1199,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
     std::vector<std::unordered_map<int, int>> chartSlot(charts.size());  // light -> slot within its page
     for (std::size_t c = 0; c < charts.size(); ++c) {
         if (chartLights[c].empty()) continue;
+        if (options.hardwareSlots) { chartPage[c] = 0; continue; }
         std::vector<std::pair<int, double>> wanted(chartLights[c].begin(), chartLights[c].end());
         std::sort(wanted.begin(), wanted.end(), [](auto& a, auto& b) { return a.second > b.second; });
         if (wanted.size() > RtlPageSize) wanted.resize(RtlPageSize);
@@ -1374,15 +1379,21 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                     // Realtime slots and their shadow masks.
                     const int page = chartPage[s.chart];
                     if (page >= 0) {
-                        std::array<std::uint8_t, 4> slotIds{RtlUnusedSlot, RtlUnusedSlot, RtlUnusedSlot, RtlUnusedSlot};
+                        std::array<std::uint8_t, 4> slotIds;
+                        slotIds.fill(options.hardwareSlots ? 255 : RtlUnusedSlot);
                         bool used = false;
                         for (int k = 0; k < 4; ++k) {
                             const int l = slots[p][i].light[k];
                             if (l < 0) continue;
-                            const auto found = chartSlot[s.chart].find(l);
-                            if (found == chartSlot[s.chart].end()) continue;  // dropped by the 63-light page cap
-                            // Each light stays in its own channel; empty ones hold slot 63.
-                            slotIds[k] = static_cast<std::uint8_t>(found->second);
+                            if (options.hardwareSlots) {
+                                if (lights[l].hardwareIndex > 254) continue;
+                                slotIds[k] = static_cast<std::uint8_t>(lights[l].hardwareIndex);
+                            } else {
+                                const auto found = chartSlot[s.chart].find(l);
+                                if (found == chartSlot[s.chart].end()) continue;  // dropped by the 63-light page cap
+                                // Each light stays in its own channel; empty ones hold slot 63.
+                                slotIds[k] = static_cast<std::uint8_t>(found->second);
+                            }
                             used = true;
                             const double fraction = slots[p][i].visible[k] / 255.0;
                             // Realtime light reaching the surface, for bounce.
@@ -1401,7 +1412,8 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                             directLight[i] = directLight[i] + light.intensity * (reach * fraction);
                         }
                         if (used) {
-                            word = packRtlWord(slotIds, static_cast<std::uint8_t>(page));
+                            if (options.hardwareSlots) std::memcpy(&word, slotIds.data(), 4);
+                            else word = packRtlWord(slotIds, static_cast<std::uint8_t>(page));
                             realtime.fetch_add(1, std::memory_order_relaxed);
                         }
                     }

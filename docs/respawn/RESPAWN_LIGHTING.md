@@ -269,8 +269,8 @@ Implemented in `tools/remap/source/respawn/lightbake.h` (tested by
    visibility get slots, one channel for the whole chart; the rest are baked into SKY A. A sun keeps its slot only where it reaches the texel or one
    of its eight neighbours in the same chart, as retail does (TF2 only; see
    [Sun slots and prop shadows](#sun-slots-and-prop-shadows-20-december-2026)).
-   Lights behind walls give up their slot. Each chart gets one RTL page holding
-   at most 63 lights.
+   Lights behind walls give up their slot. In TF2 and Apex each chart gets one RTL page
+   holding at most 63 lights. TF1 has no pages: its texels hold hardware light indices.
 4. Shadow masks, and static (`realtime 0`) lights, average four sub-texel
    rays against opaque, non-sky world brushes and, in TF2, the collision models of
    static props not flagged `0x10` (see
@@ -1173,14 +1173,43 @@ the brush sides the rule needs. With remap's own choice an earlier Township buil
 - **Sky.** remap has no sky at 26% of Kodai's texels that face up, 47% of Township's; most of
   those have some in retail (`skyzeroup.py`). Whether they are visible is not known.
 - The spot exponent selector in the shader is not baked.
-- **TF1 and Apex.** Both share this code and pass the regression. TF1 was checked only by
-  compiling the Stacks project in its format (SKY A 0.218 to 0.239); whether retail TF1 also
-  bakes lights beyond four slots is unknown. Neither has been looked at in game since.
+- Whether retail TF1 also bakes lights beyond four slots is unknown.
 
 Evidence: `.local/respawn/parity/` (`cap31.out`, `cap31c.out`, builds `r31`, `r31-cubecopy`;
 `fit.sh`, `propalb.py`, `refl.py`) and `.local/respawn/lighting-survey/` (`skycube.py`,
 `cubelobe2.py`, `cubefront2.py`, `cubeassign.py`, `kodaiasg.py`, `probecmp.py`, `bakedper.py`,
 `regr.py`, `glow.py`, `resid.py`, `skyzeroup.py`), `.local/respawn/tf1-lit/`.
+
+## TF1 and Apex checks (23 December 2026)
+
+The changes above, compared with the compiler from before them.
+
+**TF1, in Titanfall Online.** Twelve views on three brush-built maps (E1M1, UMA, Glitch) are
+within 1.2% of their old mean luminance. Only E1M1 has bounce on. Its light probes now have
+retail's shape: on ten retail maps a probe's average is 0.07-0.23 of the median SKY A and its
+linear part 1.2-1.8 times the average. E1M1 went from 1.21 and 0.35 to 0.14 and 1.46.
+
+**TF1 light limit.** RTL A is four hardware light indices, one byte each (255: none); retail
+uses indices up to 239 and at most 33 lights per mesh. remap went through TF2's 63-light
+pages and dropped the rest. In an E1M1 built as one cell, a wall kept one light of the three
+that reach it. The baker now writes the indices directly (`Options::hardwareSlots`). Realtime
+lights past index 254 are baked, with a warning.
+
+**Apex S3 cubemaps.** Only the cubemap lump had changed with the TF2 work. It drew surfaces
+with one direct term, no bounces and no PBR lights. It now draws the bake's radiance grid.
+
+- Retail's units are plain radiance, with no 1/pi: open ground in the cubemaps of Kings
+  Canyon, its night version and World's Edge has 0.18-0.27 of the sun and sky reaching it.
+- Retail's visible sky is 2.9, 0.15 and 0.28 times the ambient on those maps, so no rule fits.
+  remap keeps TF2's 0.6, a stand-in; worldspawn `_cubemapsky` sets it.
+- In R5Reloaded, the floor reflected in a chrome ball is 0.266 against 0.292 drawn directly
+  (before: 0.599 against 0.251). No retail scene was compared side by side.
+
+**Fill level.** `_ambientscale` 0.04 stays (ALL-10): retail has no such term, but it covers
+part of the indoor light still missing on Colony and Kodai.
+
+Evidence: `.local/respawn/light-ab/` (`tfo-*.png`, `tf1probe.py`, `sheetE.png`, `s3cube.py`,
+`apex-ab.png`, `fill.py`).
 
 ## Remaining work
 

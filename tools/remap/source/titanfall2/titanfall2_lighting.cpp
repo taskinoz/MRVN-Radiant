@@ -831,7 +831,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     const double lightScale = HasKey(world, "_lightscale") ? DoubleForKey(world, "_lightscale", 1) : 1.0;
     if (lightScale != 1.0)
         Sys_Printf("%9.2f light scale\n", lightScale);
-    int hardware = 0;
+    int hardware = 0, pastByte = 0;
     for (PendingLight &pending : pendingLights) {
         if (pending.light.type == LightType::Point || pending.light.type == LightType::Spot) {
             pending.light.intensity = pending.light.intensity * lightScale;
@@ -842,10 +842,18 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         }
         if (pending.light.type != LightType::Ambient)
             pending.light.hardwareIndex = hardware++;
+        // TF1 texels name a realtime light in one byte, so lights past index 254 are baked.
+        if (tf1 && pending.light.realtime && pending.light.hardwareIndex > 254) {
+            pending.light.realtime = false;
+            pending.record.flags &= ~(8 | 16);
+            ++pastByte;
+        }
         Titanfall2::Bsp::worldLights.push_back(pending.record);
         Titanfall2::Bsp::bakeLights.push_back(pending.light);
         bakeLightEnvironments.push_back(pending.environment);
     }
+    if (pastByte)
+        Sys_Warning("%d realtime lights past the 255 Titanfall 1 can address are baked instead\n", pastByte);
     Titanfall2::Bsp::gameplayLights = Titanfall2::Bsp::bakeLights;
     for (std::size_t i = 0; i < Titanfall2::Bsp::gameplayLights.size(); i++)
         if (Titanfall2::Bsp::gameplayLights[i].type == LightType::Sun && bakeLightEnvironments[i] != GameplayEnvironment())
@@ -972,6 +980,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     options.threads = static_cast<unsigned>(std::max(1, numthreads));
     if (tf1) {
         options.sunSlots = false;
+        options.hardwareSlots = true;
         options.unshadowedSlots = true;
         options.sunOcclusionAlpha = true;
     }

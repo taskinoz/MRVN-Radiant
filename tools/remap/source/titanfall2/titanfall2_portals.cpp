@@ -13,8 +13,10 @@
 #include <cstdint>
 #include <functional>
 #include <numeric>
+#include <string>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -23,6 +25,19 @@ namespace {
 namespace B = Titanfall::Bsp;
 using Key = std::tuple<long long, long long, long long>;
 using Pair = std::pair<uint16_t, uint16_t>;
+
+// Set while cells are only wanted if they work. A native limit then throws, and the map
+// falls back to one cell; otherwise it stops the compile.
+bool g_cellsOptional = false;
+// The choice PrepareVisibilityCells made for this map.
+bool g_multiCell = false;
+
+struct CellLimit : std::runtime_error { using std::runtime_error::runtime_error; };
+
+[[noreturn]] void CellError(const std::string &message) {
+    if (g_cellsOptional) throw CellLimit(message);
+    Error("%s", message.c_str());
+}
 
 uint32_t PortalPlane(const Plane3f &plane) {
     for (std::size_t i = 0; i < B::planes.size(); ++i) {
@@ -46,7 +61,7 @@ struct PortalGeometry {
         Key key{std::llround(p.x() * 1024.0), std::llround(p.y() * 1024.0), std::llround(p.z() * 1024.0)};
         auto found = points.find(key);
         if (found != points.end()) return found->second;
-        if (B::portalVertices_stub.size() > 32767) Error("Portal vertex index exceeds signed intersection field");
+        if (B::portalVertices_stub.size() > 32767) CellError("Portal vertex index exceeds signed intersection field");
         const uint16_t id = B::portalVertices_stub.size();
         B::portalVertices_stub.push_back(p);
         incident.emplace_back();
@@ -59,7 +74,7 @@ struct PortalGeometry {
         auto found = edges.find(key);
         uint16_t id;
         if (found == edges.end()) {
-            if (edges.size() > 32767) Error("Portal edge index exceeds signed intersection field");
+            if (edges.size() > 32767) CellError("Portal edge index exceeds signed intersection field");
             id = edges.size();
             edges.emplace(key, id);
             B::portalEdges_stub.push_back(key.first);
@@ -71,25 +86,25 @@ struct PortalGeometry {
     }
 
     Titanfall::Portal_t Polygon(const winding_t &winding, const Plane3f &plane) {
-        if (winding.size() < 3 || winding.size() > 255) Error("Portal polygon vertex count is outside 3..255");
+        if (winding.size() < 3 || winding.size() > 255) CellError("Portal polygon vertex count is outside 3..255");
         std::vector<Vector3> points(winding.begin(), winding.end());
         Vector3 area(0);
         for (std::size_t i = 1; i + 1 < points.size(); ++i)
             area += vector3_cross(points[i] - points[0], points[i + 1] - points[0]);
         const double facing = vector3_dot(area, plane.normal());
-        if (!std::isfinite(facing) || std::abs(facing) < 1e-8) Error("Degenerate portal polygon");
+        if (!std::isfinite(facing) || std::abs(facing) < 1e-8) CellError("Degenerate portal polygon");
         // Retail polygons retain positive plane winding for BOTH directed records.
         if (facing < 0) std::reverse(points.begin(), points.end());
         Titanfall::Portal_t out = ZeroedRecord<Titanfall::Portal_t>();
         out.refCount = points.size();
-        if (B::portalVertexReferences_stub.size() + points.size() > 65535) Error("Portal reference offset exceeds 16 bits");
+        if (B::portalVertexReferences_stub.size() + points.size() > 65535) CellError("Portal reference offset exceeds 16 bits");
         out.firstRef = B::portalVertexReferences_stub.size();
         out.plane = PortalPlane(plane);
         std::vector<uint16_t> vertices;
         for (const auto &p : points) vertices.push_back(Vertex(p));
         for (std::size_t i = 0; i < vertices.size(); ++i) {
             const auto previous = vertices[(i + vertices.size() - 1) % vertices.size()];
-            if (previous == vertices[i]) Error("Portal polygon has a collapsed edge");
+            if (previous == vertices[i]) CellError("Portal polygon has a collapsed edge");
             B::portalVertexReferences_stub.push_back(vertices[i]);
             // Each reference describes the edge arriving at this polygon vertex.
             B::portalEdgeReferences_stub.push_back(Edge(previous, vertices[i]));
@@ -182,7 +197,7 @@ struct PortalGeometry {
         for (std::size_t e = 0; e < edgeCount; ++e)
             for (int k = 0; k < 2; ++k) endpoints[B::portalEdges_stub[e * 2 + k]].push_back(e);
         for (const auto &list : endpoints) {
-            if (list.size() > 8) Error("Portal vertex ends more than eight edges");
+            if (list.size() > 8) CellError("Portal vertex ends more than eight edges");
             std::array<int16_t, 8> block;
             block.fill(-1);
             std::copy(list.begin(), list.end(), block.begin());
@@ -363,7 +378,7 @@ std::vector<MinMax> CollapseVisibilityCells(node_t *headnode, const std::vector<
     };
     assign(top, -1);
     Sys_Printf("%9zu cell-budget subtree merges\n", budgetMerges);
-    if (bounds.size() >= 65535) Error("Portal cell count exceeds the sky-sentinel field");
+    if (bounds.size() >= 65535) CellError("Portal cell count exceeds the sky-sentinel field");
     return bounds;
 }
 
@@ -371,7 +386,7 @@ void WriteAccessNode(const Shared::visNode_t &node, std::size_t index, const Min
     if (node.children.size() > 255 || node.refs.size() > 255 || RefCount(node) > 65535 ||
         B::objReferences.size() + node.refs.size() > 65535 ||
         B::cellAABBNodes.size() + node.children.size() > 65535)
-        Error("Cell access tree exceeds native count/index fields");
+        CellError("Cell access tree exceeds native count/index fields");
     Titanfall::CellAABBNode_t out = ZeroedRecord<Titanfall::CellAABBNode_t>();
     out.mins = bounds.mins; out.maxs = bounds.maxs;
     out.childCount = node.children.size(); out.objRefCount = node.refs.size();
@@ -461,7 +476,7 @@ std::function<std::vector<std::pair<std::vector<std::array<double, 3>>, int>>(
 
 /*
     BuildVisibilityCells()
-    The opt-in ("_viewportals" "1") cell and portal graph shared by Titanfall 2
+    The cell and portal graph shared by Titanfall 2
     and Apex Legends, whose cell, cell BSP and portal records are identical:
     fills the Titanfall::Bsp *_stub cell/portal lumps and planes, and returns
     each cell's bounds and the indices of the `objects` (bounds) that overlap it.
@@ -484,6 +499,10 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
     std::vector<float> thresholds{requested};
     for (float step : {16.f, 24.f, 32.f, 48.f, 64.f, 96.f, 128.f, 192.f, 256.f, 384.f, 512.f})
         if (step > requested) thresholds.push_back(step);
+    // Voxel maps don't fit even at the coarsest step. When cells are optional, find that
+    // out before trying the steps between.
+    const bool probe = g_cellsOptional && thresholds.size() > 2;
+    if (probe) thresholds.insert(thresholds.begin() + 1, thresholds.back());
     for (std::size_t attempt = 0; attempt < thresholds.size(); ++attempt) {
         const float visDetail = thresholds[attempt];
         if (attempt) {
@@ -509,7 +528,7 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
             brush.compileFlags = flags;
         }
         facelist_t faces = MakeStructuralBSPFaceList(structural.brushes);
-        if (faces.empty()) Error("_viewportals requires structural world brushes");
+        if (faces.empty()) CellError("_viewportals requires structural world brushes");
         tree = FaceBSP(faces);
         for (const MinMax &box : objects) tree.minmax.extend(box);
         MakeTreePortals(tree);
@@ -557,6 +576,11 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
         }
         // Two sentinel cells occupy the last two bits of the native fixed masks.
         cellBounds = CollapseVisibilityCells(tree.headnode, leaves, ids, Respawn::MaxVisibilityCells);
+        if (probe && attempt == 1) {
+            if (cellBounds.empty()) break;
+            cellBounds.clear();
+            continue;
+        }
         if (!cellBounds.empty()) {
             if (visDetail > requested)
                 Sys_Warning("Visibility cells fit the native budget only with brushes thinner than %g units in two axes as detail "
@@ -565,8 +589,8 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
         }
     }
     if (cellBounds.empty())
-        Error("Visibility needs more than %zu cells even with brushes under %g units as detail; "
-              "mark small brushes detail", Respawn::MaxVisibilityCells, thresholds.back());
+        CellError("Visibility needs more than " + std::to_string(Respawn::MaxVisibilityCells) + " cells even with brushes under "
+                  + std::to_string(static_cast<int>(thresholds.back())) + " units as detail; mark small brushes detail");
     // Each sealed sky room (the open region around a sky_camera) becomes one
     // cell, placed after the others, as in every retail TF1/TF2 map with a 3D
     // sky. The skybox view draws only the sky_camera's cell, so a room split
@@ -671,7 +695,7 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
         p = next;
     }
     for (std::size_t i = 0; i < cellBounds.size(); ++i) {
-        if (B::portals_stub.size() + outgoing[i].size() > 65535) Error("Portal record count exceeds 16 bits");
+        if (B::portals_stub.size() + outgoing[i].size() > 65535) CellError("Portal record count exceeds 16 bits");
         Titanfall::Cell_t cell = ZeroedRecord<Titanfall::Cell_t>();
         cell.firstPortal = B::portals_stub.size(); cell.portalCount = outgoing[i].size();
         cell.flags = 1; cell.leafWaterData = -1;
@@ -730,8 +754,8 @@ static void MarkSkyCameraCells() {
         if (n >= nodes.size() || nodes[n].child >= B::cells_stub.size()) continue;
         Titanfall::Cell_t &cell = B::cells_stub[nodes[n].child];
         if (B::cells_stub.size() == 1) {
-            Sys_Warning("sky_camera at (%g %g %g): a 3D skybox needs its own visibility cell; set worldspawn "
-                        "\"_viewportals\" \"1\" and seal the sky room\n", origin.x(), origin.y(), origin.z());
+            Sys_Warning("sky_camera at (%g %g %g): a 3D skybox needs its own visibility cell, and this map "
+                        "has only one; allow cells (_viewportals) and seal the sky room\n", origin.x(), origin.y(), origin.z());
             continue;
         }
         cell.flags |= 2;
@@ -739,35 +763,112 @@ static void MarkSkyCameraCells() {
     }
 }
 
+// Drops a partly built automatic cell graph.
+static void OneCell(const CellLimit &limit, std::size_t planeCount) {
+    ClearPortals();
+    B::planes.resize(planeCount);
+    g_cellsOptional = g_multiCell = false;
+    Sys_Printf("  one visibility cell: %s\n", limit.what());
+}
+
+/*
+    PrepareVisibilityCells()
+    Retail maps have many visibility cells, so Titanfall 1 and 2 maps get them whenever
+    their structural brushes allow it. Worldspawn "_viewportals" "0" keeps one cell; "1"
+    requires cells and stops the compile when they can't be built. Without the key, maps
+    that can't have them (no brushes, or a graph over a native limit, as blocky voxel maps
+    need) fall back to one cell. So do recovered maps (decompile_bsp.py): they draw an
+    imported mesh, and their brushes are rough collision that parts of the mesh lie inside,
+    so as walls they hid floors and the sky (mp_lf_stacks in Northstar). Runs before the
+    world is meshed.
+*/
+bool Titanfall2::PrepareVisibilityCells(const entity_t &world) {
+    const bool chosen = world.valueForKey("_viewportals")[0] != 0;
+    const bool split = !world.intForKey("_vis_nosplit");
+    g_multiCell = !chosen || world.intForKey("_viewportals");
+    if (!g_multiCell || (chosen && !split)) return false;
+    if (!chosen && world.valueForKey("_remap_mesh")[0]) {
+        g_multiCell = false;
+        Sys_Printf("  one visibility cell: the brushes are a recovered map's collision, not its visible walls\n");
+        return false;
+    }
+    if (!chosen) {
+        // Only opaque structural brushes divide space.
+        const bool structural = std::any_of(world.brushes.begin(), world.brushes.end(), [](const brush_t &brush) {
+            int contents = 0, flags = 0;
+            for (const side_t &side : brush.sides) {
+                if (side.shaderInfo) contents |= side.shaderInfo->contentFlags;
+                flags |= side.compileFlags;
+            }
+            return !(flags & C_DETAIL) && !(contents & CONTENTS_DETAIL)
+                && ((flags & C_SKY) || (!(flags & C_TRANSLUCENT) && (contents & CONTENTS_SOLID)));
+        });
+        if (!structural) {
+            g_multiCell = false;
+            Sys_Printf("  one visibility cell: the map has no structural brushes\n");
+            return false;
+        }
+    }
+    std::vector<std::vector<std::size_t>> cellObjects;
+    std::vector<MinMax> cellBounds;
+    const std::size_t planeCount = B::planes.size();
+    g_cellsOptional = !chosen;
+    try {
+        BuildVisibilityCells(world, {}, cellObjects, cellBounds);
+    }
+    catch (const CellLimit &limit) {
+        OneCell(limit, planeCount);
+        return false;
+    }
+    g_cellsOptional = false;
+    if (!split) B::planes.resize(planeCount);
+    return split;
+}
+
+static void EmitCells(const entity_t &world);
+
 void Titanfall2::EmitVisibility(const entity_t &world) {
     ClearPortals();
-    PortalGeometry geometry;
-    // Safe default: one actual cell, no fabricated portal quad. Sky apertures
-    // come from authored sky brush faces. Selective brush cells are opt-in.
-    if (!world.intForKey("_viewportals")) {
-        B::cellBSPNodes_stub.push_back({-1, 0});
-        Titanfall::Cell_t cell{0, 0, 1, -1};
-        for (const brush_t &brush : world.brushes) for (const side_t &side : brush.sides) {
-            if (side.bevel || side.winding.size() < 3 || !(side.compileFlags & C_SKY)) continue;
-            auto portal = geometry.Polygon(side.winding, mapplanes[side.planenum].plane);
-            portal.type = 1; portal.cell = 2;
-            B::portals_stub.push_back(portal);
+    if (g_multiCell) {
+        const std::size_t planeCount = B::planes.size();
+        g_cellsOptional = !world.valueForKey("_viewportals")[0];
+        try {
+            EmitCells(world);
+            g_cellsOptional = false;
+            return;
         }
-        if (B::portals_stub.size() > 65535) Error("Sky portal count exceeds 16 bits");
-        cell.portalCount = B::portals_stub.size();
-        if (cell.portalCount) cell.flags |= 4;
-        B::cells_stub.push_back(cell);
-        MarkSkyCameraCells();  // warns: a single cell can't hold a 3D sky
-        Titanfall::EmitVisTree();
-        geometry.Finish();
-        return;
+        catch (const CellLimit &limit) {
+            // The world mesh is already split along the cells, which one cell can hold too.
+            OneCell(limit, planeCount);
+            B::cellAABBNodes.clear(); B::objReferences.clear(); B::objReferenceBounds.clear();
+        }
     }
+    PortalGeometry geometry;
+    // One actual cell, no fabricated portal quad. Sky apertures come from authored
+    // sky brush faces.
+    B::cellBSPNodes_stub.push_back({-1, 0});
+    Titanfall::Cell_t cell{0, 0, 1, -1};
+    for (const brush_t &brush : world.brushes) for (const side_t &side : brush.sides) {
+        if (side.bevel || side.winding.size() < 3 || !(side.compileFlags & C_SKY)) continue;
+        auto portal = geometry.Polygon(side.winding, mapplanes[side.planenum].plane);
+        portal.type = 1; portal.cell = 2;
+        B::portals_stub.push_back(portal);
+    }
+    if (B::portals_stub.size() > 65535) Error("Sky portal count exceeds 16 bits");
+    cell.portalCount = B::portals_stub.size();
+    if (cell.portalCount) cell.flags |= 4;
+    B::cells_stub.push_back(cell);
+    MarkSkyCameraCells();  // warns: a single cell can't hold a 3D sky
+    Titanfall::EmitVisTree();
+    geometry.Finish();
+}
 
+static void EmitCells(const entity_t &world) {
     std::vector<MinMax> boxes;
     for (const auto &ref : Shared::visRefs) boxes.push_back(ref.minmax);
     std::vector<std::vector<std::size_t>> cellObjects;
     std::vector<MinMax> cellBounds;
-    BuildVisibilityCells(world, boxes, cellObjects, cellBounds);
+    Titanfall2::BuildVisibilityCells(world, boxes, cellObjects, cellBounds);
     MarkSkyCameraCells();
     // One access root per cell, followed by each root's geometric child tree.
     // World meshes split along the cells (Shared::splitFaceByCells) belong to

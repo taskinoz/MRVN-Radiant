@@ -57,6 +57,12 @@ Learned from the user's repeated requests (survey in
   `git log -1 -- tools/remap` before an in-game test. Finish and test an edit before
   starting background builds on it.
 
+- **Run what CI runs before pushing.** All Python tests, not a chosen few:
+  `python -m unittest discover -s tools/respawn -p "test_*.py"`. CI also builds with GCC, which
+  rejects code MSVC accepts, such as a name used in a template before it is declared. WSL's
+  `g++ -std=c++17 -fsyntax-only` finds that. After pushing, check `gh run list`; `main` was red
+  for two days in December 2026 without anyone noticing.
+
 ## Read the game's code before fitting to data
 
 The engines share most of their code, so a rule usually exists as code somewhere: in this

@@ -10,7 +10,7 @@ from validate_records import TF1_SCHEMAS, check_tf1_mesh_metadata, check_tf1_rec
 
 def fixture():
     records = {index: [] for index in TF1_SCHEMAS}
-    records.update({2: [(0,) * 9], 80: [], 82: [(0, 0, 0, 0, 0)], 107: [(0, 0, 1, 0)]})
+    records.update({2: [(0,) * 9], 80: [], 82: [(0, 0, 0, 0, 0)], 99: [], 100: [], 107: [(0, 0, 1, 0)]})
     records[36] = [(64., 0., 0)]
     records[83] = [(0, 2, 2)]
     records[101] = [(0,)]

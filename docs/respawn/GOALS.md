@@ -896,6 +896,16 @@ also work.
     RTL C is `RealTimeLightOverflows`, read only in debug views 503 and 504.
 - [ ] **TF2-13 Brightness parity** `[partial]`: retail fill spans about 20×;
   see ALL-10.
+  - 24 December 2026: bounce rays stopped at 2,048 units; they now cross the whole map.
+    With that and reflectance = mean colour + mean specular
+    (`recovered_albedo.py --specular`), SKY A against retail goes from 0.56 to 0.82 on Kodai
+    and 0.63 to 0.75 on Colony, but 0.97 to 1.18 on Township and 1.01 to 1.09 on Stacks. In
+    Northstar the summed luminance of seven views is 1.04, 1.06, 1.13 and 1.07 times retail's
+    (Kodai, Colony, Township, Stacks), from 0.99, 1.04, 1.08 and 1.10: no clear gain in game.
+    Still open: given retail's own light on every surface, one bounce in remap returns 0.65-0.85
+    of retail's SKY A on Kodai, Colony and Stacks; the rest is unexplained. See
+    [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#what-the-missing-bounce-is-not-24-december-2026).
+    Evidence: `.local/respawn/parity/cap33.out`, builds `f3`, `fm`, `hop1`.
   - 23 December 2026: slots, static PBR lights, bounces, probes and cubemaps now follow
     retail; see [the comparison](RESPAWN_LIGHTING.md#slots-bounce-probes-and-cubemaps-against-retail-23-december-2026).
     In Northstar (seven views each), luminance / error against retail: Kodai 0.929-1.037 /

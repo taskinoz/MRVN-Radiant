@@ -1180,6 +1180,56 @@ Evidence: `.local/respawn/parity/` (`cap31.out`, `cap31c.out`, builds `r31`, `r3
 `cubelobe2.py`, `cubefront2.py`, `cubeassign.py`, `kodaiasg.py`, `probecmp.py`, `bakedper.py`,
 `regr.py`, `glow.py`, `resid.py`, `skyzeroup.py`), `.local/respawn/tf1-lit/`.
 
+## What the missing bounce is not (24 December 2026)
+
+SKY A by 32-unit cells, remap's mean over retail's. "Before" uses mean colour as reflectance and
+2,048-unit bounce rays:
+
+| Build | Township | Stacks | Colony | Kodai |
+| --- | --- | --- | --- | --- |
+| Before (`r31`) | 0.97 | 1.01 | 0.63 | 0.56 |
+| Colour + specular, `_propalbedo` as measured (0.13-0.16) | 0.99 | 0.84 | 0.69 | 0.62 |
+| The same, rays across the map | 1.03 | 0.85 | 0.69 | 0.75 |
+| The same, `_propalbedo` 0.3 (default) | 1.18 | 1.09 | 0.75 | 0.82 |
+
+- **Ray length (fixed).** Regressed on retail, gathers reaching 16,384 units fit Kodai better than
+  2,048 (R2 0.60 against 0.55) and the others equally well. remap's rays now cross the map. Kodai's
+  bake takes about 15 s longer.
+- **Reflectance.** Metals have a nearly black `_col` and reflect through `_spc`. Adding both means
+  raises the correlation with retail on all four maps (Kodai 0.71 to 0.77).
+  `recovered_albedo.py --specular` does this. It is optional because it also brightens cubemaps
+  (Kodai's cubemap term 0.91 to 1.26 times retail's).
+- **Not lost rays.** Only 2-7% of the rays from lightmap texels land where the grid holds nothing.
+- **Not energy lost over bounces.** With retail's own SKY A as the light on the world's surfaces, a
+  single gather gives 0.99 (Township), 0.85 (Stacks), 0.72 (Colony) and 0.65 (Kodai).
+- **Not the static lights.** Where one light dominates and hits head-on, retail matches remap within
+  about 10%. On Stacks' spots the ratio is 0.97-1.14 at every distance. On Colony the excess grows
+  where the direct light is weak, so it is room light.
+- **The good match on Township and Stacks is partly luck.** Lights that found no slot add 0.038 and
+  0.060 to their SKY A (0.004 and 0.001 on Colony and Kodai), and retail shows only 0.1-0.7 of that.
+  So remap's bounce is probably low there too.
+- **Props.** Retail's SKY A hardly follows the light remap has props reflect (coefficient 0-0.16).
+  Whether retail's bounce rays pass through props is undecided: that fits Stacks better and Colony
+  worse.
+- **Contrast.** On all four maps remap is too bright in the dimmest cells (2-7 times) and too dark
+  in the brightest (0.55-0.9 times).
+
+Colony behaves as if its surfaces reflected about 0.15-0.2, while its materials average 0.14 with
+specular and look right. The cause is not known.
+
+In Northstar (seven views, last row's build, retail's cubemap per mesh except on Colony):
+
+| | Kodai | Colony | Township | Stacks |
+| --- | --- | --- | --- | --- |
+| Luminance per view | 0.989-1.061 | 0.911-1.102 | 1.044-1.182 | 0.997-1.160 |
+| Before | 0.929-1.037 | 0.886-1.075 | 1.021-1.148 | 1.001-1.198 |
+| Error | 0.024-0.057 | 0.029-0.071 | 0.025-0.058 | 0.030-0.049 |
+| Before | 0.020-0.057 | 0.029-0.064 | 0.019-0.051 | 0.030-0.053 |
+
+Evidence: `.local/respawn/parity/` (`specfit.py`, `worldspec.py`, `cap33.out`; builds `spd`, `fm`,
+`f3`, `hop1`), `.local/respawn/lighting-survey/` (`onehop.py`, `parts.py`, `parts2.py`, `statfit.py`,
+`lambert.py`, `lambert2.py`), `.local/respawn/light-ab/` (`diag-all.patch`, `hop1c.log`).
+
 ## TF1 and Apex checks (23 December 2026)
 
 The changes above, compared with the compiler from before them.

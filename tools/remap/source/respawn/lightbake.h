@@ -488,7 +488,7 @@ struct Options {
     // less than 0.5%, as Source's VRAD iterates (100 by default); 1 keeps a single bounce.
     int bounces = 100;
     double bounceCell = 32.0;      // radiance grid cell size
-    double bounceDistance = 2048;  // gather ray length
+    double bounceDistance = 0;  // gather ray length; 0: across the whole map, as retail's reach (TF2-13)
     double rayOffset = 0.5;        // start rays off the surface along its normal
     unsigned threads = 0;          // 0: hardware concurrency
     // Edge-aware smoothing of the sampled (noisy, low-frequency) terms, in texels.
@@ -1498,7 +1498,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
     }
     if (options.bounceSamples > 0 && options.bounces > 1) {
         const int done = grid.solve(options.bounces, options.bounceSamples, [&](V3 p, V3 n, std::int32_t* hits) {
-            gatherRays(p + n * options.rayOffset, n, occluders, options.bounceSamples, options.bounceDistance,
+            gatherRays(p + n * options.rayOffset, n, occluders, options.bounceSamples, options.bounceDistance > 0 ? options.bounceDistance : far,
                        detail::hash(std::uint32_t(std::int64_t(p.x * 73 + p.y * 179 + p.z * 283))), false,
                        [&](int k, V3 point, V3 normal) { hits[k] = grid.cellAt(point, normal); });
         }, options.threads);
@@ -1516,7 +1516,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                 if (s.chart < 0 || charts[s.chart].constant >= 0) continue;
                 const V3 n{s.nx, s.ny, s.nz};
                 const V3 start = V3{s.px, s.py, s.pz} + n * options.rayOffset;
-                bounce[i] = gatherBounce(start, n, occluders, grid, options.bounceSamples, options.bounceDistance,
+                bounce[i] = gatherBounce(start, n, occluders, grid, options.bounceSamples, options.bounceDistance > 0 ? options.bounceDistance : far,
                                          detail::hash(std::uint32_t(i * 2246822519u + p)));
             }
         });
@@ -1707,7 +1707,7 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
         V3 fill{}, linear[3]{};
         if (bounce && !bounce->empty() && options.bounceSamples > 0) {
             const int rays = options.bounceSamples * 8;
-            gatherRays(p, {0, 0, 1}, occluders, rays, options.bounceDistance, detail::hash(std::uint32_t(i * 3266489917u)), true,
+            gatherRays(p, {0, 0, 1}, occluders, rays, options.bounceDistance > 0 ? options.bounceDistance : far, detail::hash(std::uint32_t(i * 3266489917u)), true,
                        [&](int, V3 point, V3 normal) {
                 V3 radiance;
                 if (!bounce->lookup(point, normal, radiance)) return;

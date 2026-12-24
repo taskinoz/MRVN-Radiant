@@ -288,6 +288,14 @@ edges.
 - [ ] **TF1-05 Visibility on large maps** `[unproven]`: cells and portals are
   generated, but native culling, water portals and opt-in portal geometry have
   no large-map proof.
+  - Progress 25 December 2026, in TFO on the Quake E1M1 port (1,022 cells, 8,860 portals):
+    - 36 views from spawns and the largest cells show the same geometry as a build with one cell.
+      The engine does cull by cell: a camera inside a solid ceiling, in the cell for solid space, sees
+      nothing with cells and the whole map without.
+    - Water: a pool map with 124 cells, 21 of them wet, draws right from above and below (TF1-12).
+    - Still open: a map of retail size with open ground. The Minecraft Glitch port falls back to one
+      cell, as it needs more than 1,022 even with small brushes as detail.
+    - Evidence: `.local/respawn/light-ab/vis44/`, `vis44.py`.
 - [x] **TF1-06 3D skybox and sky camera** `[unproven]`: no TF1 native check of
   a `sky_camera` scene.
   - Progress 29 November 2026 (`.local/respawn/tf1-sky-20261129/`,

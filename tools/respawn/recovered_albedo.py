@@ -10,7 +10,7 @@ luminance), so bounce light and cubemaps come out several times too bright. This
 `PROJECT/assets/textures/<material>.png`, which remap averages for the bake's albedo.
 
 `--specular` adds the mean of the material's `_spc` texture. Metals have a nearly black `_col` and
-keep their reflectance in `_spc`; with it the baked SKY A follows retail's better (TF2-13).
+keep their reflectance in `_spc`. The baked SKY A matches retail better without it (TF2-13).
 
 The images are derived from game files: keep them local, never commit or ship them.
 

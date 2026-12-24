@@ -280,10 +280,10 @@ Implemented in `tools/remap/source/respawn/lightbake.h` (tested by
    chart (see [Bake quality](#bake-quality-18-november-2026)).
 5. SKY B is the bent sky direction × ∛(sky visibility), using 16
    cosine-weighted rays (`_skysamples`) against the world alone (static props do not
-   shadow retail's sky visibility), smoothed within the chart. SKY A is a
-   fill of ambient × 0.04 (`_ambientscale`) × (0.4 + 0.6 × visibility), plus
-   static lights. That is about 0.03 for a typical ambient, matching Coliseum
-   and the converter; see the retail comparison below.
+   shadow retail's sky visibility), smoothed within the chart. SKY A holds static
+   lights and bounced light, in
+   [sRGB](#sky-a-is-srgb-encoded-24-december-2026-later). It has no sky term;
+   `_ambientscale` (default 0) adds a flat one.
 6. Character probes sit where characters stand, plus a coarse grid for open
    air. Retail probe sets are adaptive (neighbours a median 56–58 units apart in
    Glitch and Angel City, 128 in Coliseum; a quarter within about 60 units of the
@@ -426,7 +426,7 @@ Glitch, Angel City, Relic and Coliseum range 0.08–0.55. Bake time went from
 49.8 to 52.2 s. New worldspawn keys: `_ambientscale`, `_bouncesamples`,
 `_skyfilter`, `_bouncefilter`.
 
-**Fill level is a separate, open question.** The 0.04 fill was calibrated on
+**Fill level (superseded 24 December 2026: the default is now 0).** The 0.04 fill was calibrated on
 Coliseum, which is the dim outlier in retail. Decoded SKY A medians: Coliseum
 0.014, Angel City 0.082, Relic 0.054, Glitch 0.176, Colony 0.169. Released
 ports sit at 0.013–0.030, and the Minecraft ports also turn bounce off, so
@@ -434,11 +434,9 @@ shade gets a much dimmer fill than in most retail maps. Raising
 `_ambientscale` or `_bouncescale` per map is supported. The default is
 unchanged until in-game captures confirm the right level.
 
-**TF1 SKY A is linear.** A contributed R1 patch encodes SKY A RGB as sRGB.
-Retail TF1 and TF2 builds of the same maps argue against that: decoded as
-linear, TF1 Angel City's median (0.049) is near TF2's (0.082). Decoded as
-sRGB it would be 0.012. Colony and Relic agree. The multiplier, (alpha+1)/64,
-is the same in both readings. Linear encoding is kept.
+**TF1 SKY A is sRGB, not linear.** r3muxd's contributed R1 patch encodes SKY A RGB as
+sRGB. This section used to reject that by comparing map medians. The patch was right, for
+TF1, TF2 and Apex: see [the proof](#sky-a-is-srgb-encoded-24-december-2026-later).
 
 **TF1 texture reflectivity** is now written. Retail v29 TEXTURE_DATA stores
 each texture's mean linear colour (431 of 433 Angel City records are nonzero),
@@ -551,7 +549,9 @@ are unchanged.
 without an image averaged the white placeholder (0.9 after clamping), which is every
 material in a recovered scene. It now keeps the neutral 0.5, as the Apex baker does.
 
-**Bounce strength (5 December).** The SKY A decode is the same everywhere: RGBM,
+**Bounce strength (5 December).** (The SKY A figures here and in every section up to
+24 December 2026 decode the colour as linear. It is
+[sRGB](#sky-a-is-srgb-encoded-24-december-2026-later), so they are too high for retail.) RGBM,
 rgb/255 × (1/64 + a/64), with each page storing plane A then plane B. The earlier
 Coliseum figure (0.014) and the 26 November table were medians of *nonzero* texels:
 
@@ -648,8 +648,8 @@ What the survey shows:
   brightest SKY A; Coliseum the reverse. Down-facing texels get about as much as
   up-facing ones on MP maps (median ratio 1.05), and texels in sun and in shade get
   similar values. SKY A is baked indirect light plus static lights; the ambient
-  reaches surfaces through SKY B. remap also puts `_ambientscale` (0.04) of the
-  ambient into SKY A, which retail does not appear to do.
+  reaches surfaces through SKY B. remap also put 0.04 of the ambient into SKY A until
+  24 December 2026.
 - **SP maps are more enclosed:** SKY B length median 0.34 against 0.55 on MP, and up
   to 12 lightmap pages.
 - **remap's colour conversion is exact.** Every `_light` and `_ambient` on all 36 maps
@@ -715,7 +715,7 @@ and resources keep their names. Nothing extracted is kept in the repository
 The diffuse ambient, with N the normal-mapped normal, Ng the vertex normal and L = |B|:
 
 ```
-A    = SKYA.rgb * (SKYA.a * 3.984375 + 0.015625)
+A    = SKYA.rgb * (SKYA.a * 3.984375 + 0.015625)      // sampled as sRGB
 B    = SKYB.rgb * 2.007874 - 1
 diffuse ambient = A * dot(N, Ng)
                 + c_skyColor * saturate(0.5 * L * (dot(N, B) + max(L*L, dot(N, B))))
@@ -747,7 +747,7 @@ raw DXBC combos; the combo that binds both lightmaps, the realtime-light plane a
 shadow maps, disassembled the same way):
 
 ```
-A      = SKYA.rgb * (SKYA.a * 3.984375 + 0.015625)
+A      = SKYA.rgb * (SKYA.a * 3.984375 + 0.015625)    // sampled as sRGB
 B      = SKYB.rgb * 2.007874 - 1;  sunVis = 1 - SKYB.a
 sun    = c_sunColor * saturate(dot(N, c_sunDir)) * lerp(sunVis, CSM, cascade weight) * cloud mask
 sky    = c_skyColor * (1 - L*L * (1 - dot(N,Ng)^2)) * saturate(0.5 L (dot(N,B) + max(L*L, dot(N,B))))
@@ -1107,9 +1107,8 @@ slope of mostly 0.7-1.3 (Colony, Kodai; `bakedper.py`), so the direct part is ri
 ### Bounced light
 
 - Bounces are solved on the radiance grid until they converge (worldspawn `_bounces` caps them).
-- Static props reflect as well as block: `_propalbedo`, default 0.3, **fitted**. The props'
-  own textures average about 0.07 on all four maps (`propalb.py`), so 0.3 is not a real
-  reflectance; it stands in for something not yet found. TF2 leaves TEXTURE_DATA reflectivity
+- Static props reflect as well as block: `_propalbedo`, default 0.08, the mean colour of the
+  props' textures (0.079-0.089 on four maps). It was 0.3, fitted to a wrong decode. TF2 leaves TEXTURE_DATA reflectivity
   at zero, so the BSP does not hold retail's values.
 - `_albedoscale` multiplies the world's reflectance (default 1).
 - A texel is buried when at least 5 of 8 rays first hit back faces.
@@ -1165,7 +1164,8 @@ the brush sides the rule needs. With remap's own choice an earlier Township buil
 
 ### Still open
 
-- **SKY A on Colony and Kodai is about 60% of retail's.** The missing light is additive, neutral
+- **SKY A on Colony and Kodai is about 60% of retail's.** (Solved 24 December 2026: retail was
+  [decoded wrongly](#sky-a-is-srgb-encoded-24-december-2026-later).) The missing light is additive, neutral
   in colour, strongest in small lit rooms, and as large by realtime lights as by static ones.
   It is not slot overflow (`regr.py`), glowing fixtures (`glow.py`), prop albedo (`propalb.py`)
   or TEXTURE_DATA reflectivity (`refl.py`). No reflectance setting fits all four maps. Most
@@ -1180,7 +1180,70 @@ Evidence: `.local/respawn/parity/` (`cap31.out`, `cap31c.out`, builds `r31`, `r3
 `cubelobe2.py`, `cubefront2.py`, `cubeassign.py`, `kodaiasg.py`, `probecmp.py`, `bakedper.py`,
 `regr.py`, `glow.py`, `resid.py`, `skyzeroup.py`), `.local/respawn/tf1-lit/`.
 
+## SKY A is sRGB-encoded (24 December 2026, later)
+
+SKY A's RGB is sRGB; only the alpha multiplier is linear. remap wrote linear bytes for TF1, TF2
+and Apex, and every comparison above decoded retail as linear. Two effects: baked colours came out
+too saturated in game, and retail's SKY A looked brighter than it is.
+
+**Proof.**
+
+- *Retail.* Beside a coloured static light, the bytes follow the sRGB encoding of its colour. TF1
+  Colony, Relic, Lagoon, Corporate and Rise: RMS error 0.004-0.033, against 0.16-0.21 for linear.
+  TF2 Colony, Kodai and Stacks (about 30 lights): within a few hundredths.
+- *Apex, in R5Reloaded.* One light, baked in one room and realtime in another. Linear bytes gave the
+  baked room green/red 0.49 and blue/red 0.19, against 0.73 and 0.46 realtime. With sRGB both rooms
+  give 0.73 and 0.47. The baked room is about 10% brighter at the median, for point and PBR lights.
+- *TF1, in Titanfall Online.* The same test with an orange light: green/red 0.043 baked against
+  0.172 realtime before, 0.172 and 0.172 now; brightness 0.96. Six views of E1M1 change by less
+  than 1%.
+
+**Defaults that change with it.** With the right decode, retail needs no extra light:
+
+| SKY A over retail (correlation) | Township | Stacks | Colony | Kodai |
+| --- | --- | --- | --- | --- |
+| Old defaults (`r31`) | 2.65 (0.48) | 2.16 (0.81) | 1.50 (0.85) | 1.25 (0.76) |
+| Colour + specular reflectance (`s-spec`) | 2.26 (0.50) | 1.60 (0.82) | 1.51 (0.86) | 1.40 (0.81) |
+| New defaults (`n34`) | 1.62 (0.51) | 1.33 (0.83) | 1.18 (0.89) | 1.04 (0.83) |
+
+- `_ambientscale` 0 (was 0.04). Retail Apex has no such fill either: half of the sky-lit texels on
+  `mp_rr_canyonlands_staging` are exactly 0.
+- `_propalbedo` 0.08 (was 0.3): the props' mean colour.
+- A TF1/TF2 material without an editor image reflects 0.1 (was 0.5): the mean colour of the world
+  materials on four TF2 maps is 0.076-0.131. Apex keeps 0.2, which was not measured.
+- Reflectance is the mean colour alone; `recovered_albedo.py --specular` makes the match worse.
+
+**Slot assignment is retail's.** On four maps 97-98% of retail's channel choices are first-fit, and
+in 88-91% of the pairs that show an order the light with the higher summed brightness came first
+(`order.py`). Retail lists a light from a strength of about 0.001, remap's cutoff (`cutoff.py`).
+Entries per texel, retail / remap: Stacks 1.52 / 1.46, Township 1.48 / 1.50, Colony 0.76 / 0.79,
+Kodai 0.54 / 0.57 (`groups.py`). At single texels the choices still differ: of the texels where
+remap bakes a light for want of a slot, retail slots that light on 36% (Township) and 42% (Stacks).
+Without those baked lights the two maps' SKY A is 1.05 and 1.03 times retail's.
+
+**In game**, Northstar, seven views each, fixed exposure:
+
+| | Kodai | Colony | Township | Stacks |
+| --- | --- | --- | --- | --- |
+| Summed luminance over retail | 1.02 | 1.01 | 1.04 | 1.01 |
+| Before (`f3`) | 1.04 | 1.06 | 1.13 | 1.07 |
+| Per view | 0.984-1.045 | 0.960-1.047 | 1.011-1.083 | 0.976-1.058 |
+| Error | 0.019-0.049 | 0.016-0.066 | 0.016-0.037 | 0.022-0.040 |
+| Before | 0.024-0.057 | 0.029-0.071 | 0.025-0.058 | 0.030-0.049 |
+
+Kodai and Township use retail's cubemap per mesh. Still different: the cubemap term is 0.73-0.95
+times retail's (its sky stand-in was fitted while bounce was too bright), and light probes have a
+median of 0.68 (Colony) to 1.01 (Township) times retail's.
+
+Evidence: `.local/respawn/parity/` (`cap34.out`, `final34.sh`, builds `n34`, `s-col`, `s-spec`,
+`s-noov`), `.local/respawn/lighting-survey/` (`chroma.py`, `chroma1.py`, `order.py`, `cutoff.py`,
+`groups.py`, `overflow.py`), `.local/respawn/apex-baked-rt/` (`run.py`, `sheet34.png`, `before/`),
+`.local/respawn/light-ab/` (`srgbtf1/sheet.png`, `tfo34.py`, `cmp34.py`, `s3plane.py`).
+
 ## What the missing bounce is not (24 December 2026)
+
+**Superseded.** The numbers here decode SKY A as linear; no bounce was missing (see above). What
+stands is that bounce rays must cross the whole map.
 
 SKY A by 32-unit cells, remap's mean over retail's. "Before" uses mean colour as reflectance and
 2,048-unit bounce rays:
@@ -1255,8 +1318,7 @@ with one direct term, no bounces and no PBR lights. It now draws the bake's radi
 - In R5Reloaded, the floor reflected in a chrome ball is 0.266 against 0.292 drawn directly
   (before: 0.599 against 0.251). No retail scene was compared side by side.
 
-**Fill level.** `_ambientscale` 0.04 stays (ALL-10): retail has no such term, but it covers
-part of the indoor light still missing on Colony and Kodai.
+**Fill level.** `_ambientscale` was kept at 0.04 here; since 24 December 2026 it is 0 (ALL-10).
 
 Evidence: `.local/respawn/light-ab/` (`tfo-*.png`, `tf1probe.py`, `sheetE.png`, `s3cube.py`,
 `apex-ab.png`, `fill.py`).

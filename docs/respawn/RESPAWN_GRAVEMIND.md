@@ -58,6 +58,7 @@ also pass the audit's selected checks. The Python suite passes 60 tests.
 ## Lighting work informed by the articles
 
 The source reports SKY A RGBM decoding as `rgb * (alpha * 3.984375 + 0.015625)`
+(the RGB is sampled as sRGB; confirmed in game 24 December 2026)
 and SKY B direction as `rgb * 2.007874 - 1`, using normalized channels. RTL IDs
 address a filtered hardware light table, not WORLD_LIGHTS positions; ambient
 entries change that mapping. Character probes also have native reserved offsets.

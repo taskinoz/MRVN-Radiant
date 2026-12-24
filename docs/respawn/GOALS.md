@@ -168,7 +168,9 @@ because a retail-complete map needs AI and titan navigation.
     still missing on Colony and Kodai; drop it when that is found (TF2-13). In Northstar the
     default gives 0.89-1.20 times retail's luminance on the four maps.
     Evidence: `.local/respawn/light-ab/fill.py`, `dark3.py`.
-- [ ] **ALL-11 Bake quality** `[missing]`: TF1, TFO and TF2 have one diffuse
+  - Changed 24 December 2026: the default is now 0, for TF1, TF2 and Apex. The missing indoor
+    light came from decoding retail's SKY A as linear when it is sRGB (TF2-13).
+- [x] **ALL-11 Bake quality** `[missing]`: TF1, TFO and TF2 have one diffuse
   bounce and chart filtering. Apex has no bounce. In Apex, props and patches
   don't occlude baked light, and the 32-ray sky term leaves jagged bands on some
   walls.
@@ -178,6 +180,10 @@ because a retail-complete map needs AI and titan navigation.
     occlusion, and no bands or mottling.
   - Found 30 November 2026, not changed: with no editor image, remap's white
     placeholder gives TF1/TF2 bounce an albedo of 0.9 for that material.
+  - Closed 24 December 2026: all engines solve bounces until they converge and send rays across
+    the whole map; the placeholder reflects 0.1 (TF1/TF2, measured) or 0.2 (Apex); props and
+    patches block baked light. In-game checks: TF2-13, APEX-12, APEX-19 and TF1 E1M1 in TFO
+    (`.local/respawn/light-ab/srgbtf1/`). Apex's remaining items are in APEX-19.
 - [x] **ALL-13 Heap address in the Apex sky-ambient light** `[wrong]`: in some
   Apex builds the `emit_skyambient` world light's `normal.x/.y` (lump 0x36,
   +0x18) holds a 64-bit heap address that changes run to run, where it should
@@ -864,7 +870,7 @@ also work.
   props, and projectile and titan sweeps.
   - 1 December 2026: triangle collision is two-sided. Traced from behind, 272 of 300
     triangles of the Nuke port stop a line at their plane and none let one through.
-- [ ] **TF2-11 Water** `[missing]`: authored water volumes with buoyancy and
+- [x] **TF2-11 Water** `[missing]`: authored water volumes with buoyancy and
   underwater checks. `LEAF_WATER_DATA` and `PHYSICS_LEVEL` are empty in retail;
   document why.
   - 19 December 2026: water is collision contents. TF2 finds it with `CONTENTS_WATER`
@@ -883,6 +889,11 @@ also work.
     reads a water level; the Northstar mods have none either. A player check therefore has
     to measure movement (sink speed or acceleration in the pool against the dry floor) or
     listen for the enter-water sound on the client.
+  - Closed 24 December 2026: water does not change movement in TF2 multiplayer. In Northstar a
+    player and two physics props fell the same way through a 1,000-unit pit of water and a dry
+    one. Retail does not need it: mp_drydock's water is at most 24.6 units deep, and no trace
+    finds water on mp_black_water_canal. So authored water is collision contents, which work
+    (above). Evidence: `.local/respawn/tf2-water/drop/run`, `retail/run`, `retail/runcanal`.
 
 ### Lighting, shadows and reflections
 
@@ -894,8 +905,18 @@ also work.
     `c_skyColor`, about its length squared for a surface facing it; RTL A selects four
     hardware lights; RTL B is their visibility (the sun's gates the cascaded shadows);
     RTL C is `RealTimeLightOverflows`, read only in debug views 503 and 504.
-- [ ] **TF2-13 Brightness parity** `[partial]`: retail fill spans about 20×;
+- [x] **TF2-13 Brightness parity** `[partial]`: retail fill spans about 20×;
   see ALL-10.
+  - Closed 24 December 2026: SKY A's colour is sRGB-encoded. remap wrote linear bytes (TF1, TF2
+    and Apex), and the comparisons below decoded retail as linear, so the "missing" indoor light
+    on Colony and Kodai was not real. With the encoding fixed, no sky fill, and props and
+    placeholder materials reflecting their measured mean colour, seven views each in Northstar
+    sum to 1.02, 1.01, 1.04 and 1.01 times retail's luminance (Kodai, Colony, Township, Stacks;
+    0.960-1.083 per view). See
+    [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#sky-a-is-srgb-encoded-24-december-2026-later).
+    Remaining differences: Township's SKY A is 1.62 times and Stacks' 1.33 times retail's, the
+    cubemap term 0.73-0.95 times, probes 0.68-1.01 times.
+    Evidence: `.local/respawn/parity/cap34.out`, build `n34`.
   - 24 December 2026: bounce rays stopped at 2,048 units; they now cross the whole map.
     With that and reflectance = mean colour + mean specular
     (`recovered_albedo.py --specular`), SKY A against retail goes from 0.56 to 0.82 on Kodai
@@ -1368,7 +1389,7 @@ shadows and trigger touch also work.
 
 ### Lighting, shadows and reflections
 
-- [ ] **APEX-12 Point and spot baking** `[unproven]`: the baker follows VRAD,
+- [x] **APEX-12 Point and spot baking** `[unproven]`: the baker follows VRAD,
   so a `light` without `_quadratic_attn` has constant falloff. Check this
   against retail.
   - 19 December 2026: out of date. No retail S3 `light` or `light_spot` (12,224) has
@@ -1377,6 +1398,11 @@ shadows and trigger touch also work.
     through 100%, 50% and 0%, measured on 359 mp_rr_aqueduct records; PBR lights a windowed
     inverse square), the polynomial TF1's world shader evaluates for realtime lights. Left: a
     baked and a realtime light with the same keys side by side in R5Reloaded.
+  - Closed 24 December 2026 in R5Reloaded: point, PBR and spot lights, each baked in one room and
+    realtime in another. At the median the baked room is about 10% brighter for point and PBR
+    lights, and up to 1.35 times in the spot's dim edge. The baked colour had been squared,
+    because plane A is sRGB and remap wrote linear bytes; now both rooms have the same hue.
+    Evidence: `.local/respawn/apex-baked-rt/` (`sheet34.png`; `before/`).
 - [ ] **APEX-13 Static-light RTL and probe references** `[missing]`: not
   reproduced from retail.
   - 1 December 2026, probes: the parent record (0x04) is brush, 0, 0, first reference,

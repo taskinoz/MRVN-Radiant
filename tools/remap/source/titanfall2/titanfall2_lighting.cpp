@@ -1010,9 +1010,8 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         if (options.bounceScale <= 0)
             options.bounceSamples = 0;
     }
-    // Quality and level overrides. "_ambientscale" scales the sky fill in SKY A
-    // (default 0.04, calibrated to Coliseum; open retail maps sit several times
-    // brighter). Ray counts trade compile time for less noise; the filter radii
+    // Quality and level overrides. "_ambientscale" adds a flat share of the sky colour to
+    // SKY A (default 0, as in retail: the engine adds the sky itself). Ray counts trade compile time for less noise; the filter radii
     // (texels, 0 = off) smooth sky visibility and bounce within each chart.
     if (HasKey(world, "_ambientscale")) {
         const double scale = DoubleForKey(world, "_ambientscale", options.ambientScale);
@@ -1045,8 +1044,6 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         options.environmentAmbients.insert(environmentAmbients.begin(), environmentAmbients.end());
     }
     options.skyOccluders = &occluders;
-    // The light props bounce back. Without it they only absorb, and rooms built from
-    // props go dark (TF2-13).
     // "_albedoscale" multiplies the world's reflectance, taken from its images.
     if (HasKey(world, "_albedoscale")) {
         const double scale = std::max(0.0, DoubleForKey(world, "_albedoscale", 1));
@@ -1056,7 +1053,9 @@ void Titanfall2::EmitLighting(const entity_t &world) {
             chart.albedo.z = std::min(0.95, chart.albedo.z * scale);
         }
     }
-    const double propAlbedo = std::clamp(DoubleForKey(world, "_propalbedo", 0.3), 0.0, 0.95);
+    // The light props bounce back; without it they only absorb. Default: the mean colour of the
+    // props' textures on four retail maps (0.079-0.089).
+    const double propAlbedo = std::clamp(DoubleForKey(world, "_propalbedo", 0.08), 0.0, 0.95);
     const auto reflectors = PropReflectors(std::max(16.0, double(Shared::luxelSize)), propAlbedo);
     std::vector<PropTriangle>().swap(g_propTriangles);
     if (propAlbedo > 0 && !reflectors.empty()) {

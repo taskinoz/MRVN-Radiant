@@ -42,6 +42,9 @@ int main() {
             const V3 d = decodeRGBM(encodeRGBM({v, v * 0.5, v * 0.25}));
             require(near(d.x, v, v * 0.02 + 0.0002) && near(d.z, v * 0.25, v * 0.02 + 0.0002), "RGBM round trip");
         }
+        // Bytes are sRGB: half the peak is byte 188, not 128.
+        const auto half = encodeRGBM({0.015625, 0.015625 / 2, 0});
+        require(half[3] == 0 && half[0] == 255 && half[1] == 188, "SKY A colour is sRGB-encoded");
         require(encodeRGBM({0, 0, 0}) == std::array<std::uint8_t, 4>{0, 0, 0, 0}, "Black encodes as zero");
         const V3 up = decodeDirection(encodeDirection({0, 0, 1}));
         require(near(up.x, 0, 0.01) && near(up.z, 1, 0.01), "Direction round trip");
@@ -79,6 +82,7 @@ int main() {
         point.attenuation = fitAttenuation(200, 60);
         point.hardwareIndex = 1;
         Options options;
+        options.ambientScale = 0.04;  // off by default
         options.threads = 2;
         const std::vector<PageSize> pages{{16, 16}};
         const Result r = bake({floorChart()}, pages, {sun, point}, {0.8, 0.8, 0.8}, scene, options);

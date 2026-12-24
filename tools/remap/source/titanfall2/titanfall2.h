@@ -49,10 +49,14 @@ void CompileR2BSPFile();
 namespace Titanfall2 {
     void SetUpGameLump();
     void EmitStaticProp(entity_t &e, int kind);
-    // A static prop triangle (world space) that blocks baked lightmap light.
+    // Reads a static prop's model for the light bake (TF1 and TF2): records where its probe
+    // goes and, when `shadows`, its collision hulls. `bounds` is the placed model's box.
+    void EmitPropLighting(const char *model, const Matrix4 &transform, const MinMax &bounds,
+                          const Vector3 *lightingOrigin, bool shadows);
     // One convex piece of a static prop's collision model, in world space: it shadows
     // lightmap sun and bounce (TF2-13).
     void AddPropOccluderHull(const std::vector<Vector3> &points, const std::vector<std::array<int, 3>> &triangles);
+    std::size_t PropOccluderHullCount();
     void EmitLevelInfo();
     void CheckWorldIndexBudget(std::size_t firstMesh);
     void EmitVisibility(const entity_t &world);
@@ -243,6 +247,8 @@ namespace Titanfall2 {
         inline std::vector<LightprobeBspNode_t>      lightprobeBspNodes;
         inline std::vector<uint32_t>                 lightprobeBspRefIds;
         inline std::vector<uint32_t>                 staticPropLightprobeIndices;  // 0x66, per static prop
+        inline std::vector<Vector3>                  propLightingPoints;  // probe position per static prop (not a lump)
+        inline std::vector<std::array<std::size_t, 2>>  propHulls;    // per static prop: first collision hull and count (not a lump)
         inline std::vector<uint8_t>                  pakfile;
         inline std::vector<std::array<uint32_t, 2>>  lightprobeTree;
         inline std::vector<Respawn::Bake::ProbeReference>  lightprobeReferences;

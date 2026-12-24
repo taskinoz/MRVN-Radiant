@@ -96,6 +96,9 @@ x = normalize(sun.y, -sun.x, 0), y = z x x.
 
 ## Alpha shadows
 
+Shadow meshes hold only triangles the sun reaches, from either side
+([measurements](RESPAWN_LIGHTING.md#shadow-casters-and-probes-against-retail-25-december-2026)).
+
 Alpha shadow meshes have `opaque` 0 and a material sort, and index 20-byte
 vertices (position, texture UV) in 0x7D. Their indices follow the opaque meshes'
 in SHADOW_MESH_INDICES. remap writes one per material sort for surfaces whose

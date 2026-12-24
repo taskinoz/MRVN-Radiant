@@ -16,7 +16,7 @@ import zipfile
 
 from inspect_bsp import inspect
 from validate_records import load_records, validate
-from game_lump import inspect_game_lump, relocate_bsp
+from game_lump import decode_sprp_v12, inspect_game_lump, parse_directory, relocate_bsp
 from portals import locate_cell, connected, ordering_cycles
 import physics_triangles
 from tricoll import triangle_indices, decode_bevel_lists, select_bevels
@@ -524,6 +524,96 @@ def tf1_cubemap_fixture(folder, command, reports):
         if mean[1] > 0.05 * mean[0] or not 0.6 < ratio < 1.7:
             raise RuntimeError(f'TF1 cubemap at {x}: colour {mean}, {ratio:.2f} times the walls\' light')
     reports.append({'game': 'titanfallonline', 'fixture': 'tf1-cubemaps', 'issues': []})
+
+
+def box_phy(checksum, half, height):
+    """A PHY file with one convex box: 2 x half wide, from z 0 to `height`."""
+    corners = [(x, y, z) for z in (0, height) for y in (-half, half) for x in (-half, half)]
+    tris = [(0, 1, 3), (0, 3, 2), (4, 7, 5), (4, 6, 7), (0, 5, 1), (0, 4, 5), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    ledge = struct.pack('<iiihh', 16 + 16 * len(tris), 0, 0, len(tris), 0)
+    ledge += b''.join(struct.pack('<4I', 0, *t) for t in tris)
+    # IVP keeps metres with Y down.
+    ledge += b''.join(struct.pack('<4f', x * 0.0254, -z * 0.0254, y * 0.0254, 0) for x, y, z in corners)
+    root = 48 + len(ledge)
+    surface = struct.pack('<7f2i3i', 0, 0, 0, 0, 0, 0, 0, (root + 28) << 8, root, 0, 0, 0) + ledge
+    surface += struct.pack('<ii5f', 0, 48 - root, 0, 0, 0, 0, 0)
+    solid = b'VPHY' + struct.pack('<hhi4i', 0x100, 0, len(surface), 0, 0, 0, 0) + surface
+    return struct.pack('<4i', 16, 0, 1, checksum) + struct.pack('<i', len(solid)) + solid
+
+
+def prop_light_fixture(folder, command, reports, game):
+    """Four props over a sunny floor: plain, "disableshadows", scaled and turned, and with its own
+    lighting origin. Their collision model shadows the bake and the probes under it, their own
+    probe sits at the model's illumination position, and only casters are in the shadow tree.
+    The shadow meshes hold the world triangles the sun reaches."""
+    tf1 = game == 'titanfallonline'
+    model = 'models/compat/hull.mdl'
+    target = Path(command[4]) / 'assets' / model
+    target.parent.mkdir(parents=True, exist_ok=True)
+    mdl = bytearray(256)
+    struct.pack_into('<4sIi', mdl, 0, b'IDST', 52 if tf1 else 53, 77)
+    struct.pack_into('<3f', mdl, 92 if tf1 else 96, 8, 0, 40)
+    phy = box_phy(77, 32, 64)
+    target.write_bytes(bytes(mdl) if tf1 else bytes(mdl) + phy)
+    if tf1:
+        target.with_suffix('.phy').write_bytes(phy)
+    prop = lambda x, **keys: entity(classname='prop_static', model=model, origin=f'{x} 0 64', _cullradius='64', **keys)
+    props = (prop(-512), prop(-128, disableshadows='1'), prop(256, modelscale='2', angles='0 90 0', skin='3', solid='0'),
+             prop(700, flags='6', _remap_prop_lighting_origin='700 0 300'))
+    found = {}
+    for name, extra in (('prop-light', ''), ('prop-light-all', '"_remap_all_shadow_casters" "1"\n')):
+        path = folder / f'{name}.map'
+        path.write_text('{\n"classname" "worldspawn"\n"_bouncescale" "0"\n' + extra + box((-1024, -512, -32), (1024, 512, 0), 'bump')
+                        + '\n' + box((-900, 300, 200), (-700, 500, 216), 'bump') + '\n}\n'
+                        + entity(classname='info_player_start', origin='0 -300 8')
+                        + entity(classname='light_environment', origin='0 0 300', angles='60 0 0', pitch='-60', _light='255 255 255 400', _ambient='90 90 90 100')
+                        + ''.join(props), encoding='utf-8')
+        with path.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        bsp = path.with_suffix('.bsp')
+        if validate(bsp)['issues']:
+            raise RuntimeError(f'{game} {name}: {validate(bsp)["issues"]}')
+        data, lumps = bsp.read_bytes(), inspect(bsp)['lumps']
+        lump = lambda i: data[lumps[i]['offset']:lumps[i]['offset'] + lumps[i]['length']]
+        vertices = list(struct.iter_unpack('<3f', lump(0x7C)))
+        index = [v[0] for v in struct.iter_unpack('<H', lump(0x7E))]
+        found[name] = [[vertices[i] for i in index[t:t + 3]] for t in range(0, len(index), 3)]
+        if extra:
+            continue
+        sky = struct.unpack_from('<I', lump(0x7B), 8)[0]
+        tree = {v[0] - ((sky + 63) & ~63) for v in struct.iter_unpack('<H', lump(0x64))}
+        if tree != {0, 2, 3}:
+            raise RuntimeError(f'{game} {name}: props {sorted(tree)} are in the shadow tree')
+        own = [v[0] for v in struct.iter_unpack('<I', lump(0x66))]
+        refs = [(v[:3], v[3]) for v in struct.iter_unpack('<3fI' if tf1 else '<3fIi', lump(0x68))]
+        sunlit = [struct.unpack_from('<h', lump(0x65), 48 * i + 30)[0] / 8192 for i in range(lumps[0x65]['length'] // 48)]
+        # Turned by 90 degrees and scaled by 2, the illumination position (8, 0, 40) goes to (0, 16, 80).
+        for i, spot in enumerate(((-504, 0, 104), (-120, 0, 104), (256, 16, 144), (700, 0, 300))):
+            at = [p for p, probe in refs if probe == own[i] and abs(p[1]) < 1000]  # not a far corner
+            if len(at) != 1 or max(abs(a - b) for a, b in zip(at[0], spot)) > 0.01 or sunlit[own[i]] != 1:
+                raise RuntimeError(f'{game} {name}: probe of prop {i} at {at}, sun {sunlit[own[i]]}')
+        # Outside the references' box TF1's engine lights things with the highest probe.
+        low, high = (tuple(f(p[k] for p, _ in refs) for k in range(3)) for f in (min, max))
+        if tf1 and not (all(v < -1000 for v in low) and all(v > 1000 for v in high)):
+            raise RuntimeError(f'{game} {name}: probe references only span {low} to {high}')
+        # The sun travels along +x: a hull 64 to 128 units up shades the floor probes just past it.
+        for x, expected in ((-512, 0), (-128, 1)):
+            near = {sunlit[probe] for p, probe in refs if 0 <= p[0] - x <= 64 and abs(p[1]) < 20 and 20 < p[2] < 30}
+            if near != {expected}:
+                raise RuntimeError(f'{game} {name}: sun {near} on the probes under the prop at {x}')
+        if tf1:
+            start = parse_directory(lump(0x23), lumps[0x23]['offset'])[0]['relative_offset']
+            sprp = decode_sprp_v12(lump(0x23)[start:])['placements']
+            fields = [(p[9], p[10], p[11], p[28]) for p in sprp]
+            if fields != [(6, 4, 0, 1), (6, 0x14, 0, 1), (0, 4, 3, 2), (6, 6, 0, 1)]:
+                raise RuntimeError(f'TF1 static prop solid, flags, skin and scale: {fields}')
+    lit, every = found['prop-light'], found['prop-light-all']
+    bottom = lambda tris, z: sum(all(abs(v[2] - z) < 0.01 for v in t) for t in tris)
+    if (bottom(lit, 0), bottom(lit, -32), bottom(lit, 216), bottom(lit, 200)) != (bottom(every, 0), 0, bottom(every, 216), 0):
+        raise RuntimeError(f'{game}: hidden faces in the shadow meshes')
+    if not (bottom(every, -32) and bottom(every, 200) and bottom(lit, 0) and bottom(lit, 216)):
+        raise RuntimeError(f'{game}: sunlit faces missing from the shadow meshes')
+    reports.append({'game': game, 'fixture': 'prop-light', 'issues': []})
 
 
 def lightmap_split_fixture(folder, command, reports, game):
@@ -1971,6 +2061,7 @@ def main():
             tangent_checks(bsp, game == "titanfallonline")
             if game == "titanfallonline":
                 tf1_cubemap_fixture(folder, command, reports)
+                prop_light_fixture(folder, command, reports, game)
                 initial_records = load_records(bsp, inventory)
                 water_draw_checks(initial_records)
                 if any(texture[-1] & 0x300000 for texture in initial_records[2]):
@@ -2264,6 +2355,7 @@ def main():
             tf1_editorclass_fixture(folder, command, reports, game)
             spot_cone_fixture(folder, command, reports, game)
         if game == "titanfall2":
+            prop_light_fixture(folder, command, reports, game)
             lightmap_split_fixture(folder, command, reports, game)
             spot_cone_fixture(folder, command, reports, game)
             submodel_path = folder / 'submodel-bounds.map'

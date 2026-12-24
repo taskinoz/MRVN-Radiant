@@ -28,6 +28,7 @@
 */
 
 #include "../respawn/stage_timer.h"
+#include "../respawn/shadow_casters.h"
 #include <set>
 #include "../remap.h"
 #include "../bspfile_abstract.h"
@@ -407,16 +408,18 @@ static bool EmitCsmTree(const Vector3 &sun, const std::function<bool(const Vecto
     for (const Shared::visRef_t &ref : Shared::visRefs) {
         if (ref.index < visibilityPropBase) continue;
         // Props flagged 0x10 (Source's STATIC_PROP_NO_SHADOW: foliage, vistas) cast no
-        // cascaded shadow: none of thousands is in the tree on ten retail TF2 maps.
+        // cascaded shadow: none of thousands is in the tree on ten retail TF2 maps, nor any
+        // of 91,054 on 29 TF1 maps.
         const std::size_t prop = ref.index - visibilityPropBase;
-        if (g_game->bspVersion == 37 && prop < Titanfall2::Bsp::gameLumpProps.size() &&
-            (Titanfall2::Bsp::gameLumpProps[prop].flags & 0x10))
+        if (g_game->bspVersion == 29 ? prop < Titanfall::Bsp::gameLumpProps.size() && (Titanfall::Bsp::gameLumpProps[prop].flags & 0x10)
+                                     : prop < Titanfall2::Bsp::gameLumpProps.size() && (Titanfall2::Bsp::gameLumpProps[prop].flags & 0x10))
             continue;
         if (!owns((ref.minmax.mins + ref.minmax.maxs) * 0.5f)) continue;
         // Retail leaves out props the sun cannot reach: on Live Fire Township and Stacks,
         // 76-90% of the props in the tree have sunlit texels within 96 units, against 7-16%
-        // of those left out. The rule is fitted; Respawn's compiler is not shipped.
-        if (g_game->bspVersion == 37 && occluders && !SunReachesBox(ref.minmax, sun, *occluders)) {
+        // of those left out. The rule is fitted; Respawn's compiler is not shipped. It gives
+        // retail's answer for 80-98% of the props on 28 TF1 maps (median 91%).
+        if (occluders && !SunReachesBox(ref.minmax, sun, *occluders)) {
             ++shaded;
             continue;
         }
@@ -458,8 +461,10 @@ static bool IsSkyMesh(std::size_t index) {
     16 and 16 shadow meshes, and every MP menu stage owns one. A sun casts
     cascaded shadows only from its own environment's casters (TF2-32: without
     them a volume's region drew no sun shadows in Northstar, 6 December 2026).
+    Only triangles the sun reaches are casters, as in retail (shadow_casters.h);
+    worldspawn "_remap_all_shadow_casters" "1" keeps the hidden ones.
 */
-static void EmitShadowEnvironments(const Respawn::Bake::Occluders *occluders) {
+static void EmitShadowEnvironments(const Respawn::Bake::Occluders *occluders, bool allCasters) {
     std::map<int, Vector3> suns;  // environment -> sun direction
     for (std::size_t i = 0; i < Titanfall2::Bsp::worldLights.size(); i++)
         if (Titanfall2::Bsp::worldLights[i].type == 3)
@@ -496,17 +501,69 @@ static void EmitShadowEnvironments(const Respawn::Bake::Occluders *occluders) {
     std::map<std::array<float, 3>, uint16_t> lookup;
     Titanfall2::ShadowMesh_t *current = nullptr;
     auto flush = [&]() { current = nullptr; lookup.clear(); };
+    // Water never casts, in retail either (0x8 is Source's SURF_WARP).
+    auto castsOpaque = [&](uint32_t m, int environment) {
+        const Titanfall::Mesh_t &mesh = Titanfall::Bsp::meshes.at(m);
+        return !IsSkyMesh(m) && !(mesh.flags & (S_TRANSLUCENT | 0x8)) &&
+               !(Titanfall::Bsp::meshCompileFlags.at(m) & C_ALPHASHADOW) && meshEnvironment(m) == environment;
+    };
+    auto castsAlpha = [&](uint32_t m, int environment) {
+        return !IsSkyMesh(m) && meshEnvironment(m) == environment && (Titanfall::Bsp::meshCompileFlags.at(m) & C_ALPHASHADOW);
+    };
+    // Which casters' triangles the sun reaches, over the opaque ones of the same environment.
+    std::map<uint32_t, std::vector<char>> sunlit;
+    std::size_t hidden = 0;
+    auto findSunlit = [&](int environment, const Vector3 &sun) {
+        sunlit.clear();
+        if (allCasters) return;
+        std::vector<std::array<V3, 3>> opaque, alpha;
+        std::vector<std::pair<uint32_t, uint32_t>> owners, alphaOwners;
+        for (uint32_t m = world.firstMesh; m < world.firstMesh + world.meshCount; m++) {
+            const bool solid = m < world.firstMesh + opaqueEnd && castsOpaque(m, environment);
+            if (!solid && !castsAlpha(m, environment)) continue;
+            const Titanfall::Mesh_t &mesh = Titanfall::Bsp::meshes.at(m);
+            const int32_t base = Titanfall::Bsp::materialSorts.at(mesh.materialOffset).vertexOffset;
+            sunlit[m].assign(mesh.triCount, 0);
+            for (uint32_t t = 0; t < mesh.triCount; t++) {
+                std::array<V3, 3> triangle;
+                for (int k = 0; k < 3; k++) {
+                    const std::size_t v = base + Titanfall::Bsp::meshIndices.at(mesh.triOffset + t * 3 + k);
+                    uint32_t position;
+                    switch (mesh.flags & 0x600) {
+                        case S_VERTEX_LIT_BUMP: position = Titanfall::Bsp::vertexLitBumpVertices.at(v).vertexIndex; break;
+                        case S_VERTEX_UNLIT:    position = Titanfall::Bsp::vertexUnlitVertices.at(v).vertexIndex; break;
+                        case S_VERTEX_UNLIT_TS: position = Titanfall::Bsp::vertexUnlitTSVertices.at(v).vertexIndex; break;
+                        default:                position = Titanfall::Bsp::vertexLitFlatVertices.at(v).vertexIndex; break;
+                    }
+                    const Vector3 &p = Titanfall::Bsp::vertices.at(position);
+                    triangle[k] = {p.x(), p.y(), p.z()};
+                }
+                (solid ? opaque : alpha).push_back(triangle);
+                (solid ? owners : alphaOwners).emplace_back(m, t);
+            }
+        }
+        const Respawn::Bake::TriangleSet set(opaque);
+        const V3 toSun{-sun.x(), -sun.y(), -sun.z()};
+        const unsigned threads = static_cast<unsigned>(std::max(1, numthreads));
+        auto test = [&](const std::vector<std::array<V3, 3>> &triangles, const std::vector<std::pair<uint32_t, uint32_t>> &from) {
+            Respawn::Bake::detail::parallelFor(triangles.size(), threads, [&](std::size_t i) {
+                if (set.reached(triangles[i], toSun)) sunlit.at(from[i].first)[from[i].second] = 1;
+            });
+        };
+        test(opaque, owners);
+        test(alpha, alphaOwners);
+        for (const auto &[m, lit] : sunlit) hidden += std::count(lit.begin(), lit.end(), 0);
+    };
+    auto isSunlit = [&](uint32_t m, uint32_t t) { return allCasters || sunlit.at(m)[t]; };
     auto emitOpaque = [&](int environment) {
     flush();
     for (uint32_t m = world.firstMesh; m < world.firstMesh + opaqueEnd; m++) {
+        if (!castsOpaque(m, environment))
+            continue;
         const Titanfall::Mesh_t &mesh = Titanfall::Bsp::meshes.at(m);
-        if (IsSkyMesh(m) || (mesh.flags & S_TRANSLUCENT) ||
-            (Titanfall::Bsp::meshCompileFlags.at(m) & C_ALPHASHADOW))
-            continue;
-        if (meshEnvironment(m) != environment)
-            continue;
         const int32_t base = Titanfall::Bsp::materialSorts.at(mesh.materialOffset).vertexOffset;
         for (uint32_t t = 0; t < mesh.triCount; t++) {
+            if (!isSunlit(m, t)) continue;
             if (!current || lookup.size() + 3 > 65535) {
                 flush();
                 Titanfall2::Bsp::shadowMeshes.push_back({static_cast<uint32_t>(Titanfall2::Bsp::shadowMeshVertices.size()), 0, 1, -1});
@@ -540,13 +597,9 @@ static void EmitShadowEnvironments(const Respawn::Bake::Occluders *occluders) {
     // engine can test the sort's texture alpha. Their indices follow the opaque ones.
     auto emitAlpha = [&](int environment) {
     std::map<uint16_t, std::vector<uint32_t>> alphaMeshes;  // material sort -> meshes
-    for (uint32_t m = world.firstMesh; m < world.firstMesh + world.meshCount; m++) {
-        const Titanfall::Mesh_t &mesh = Titanfall::Bsp::meshes.at(m);
-        if (IsSkyMesh(m) || meshEnvironment(m) != environment)
-            continue;
-        if (Titanfall::Bsp::meshCompileFlags.at(m) & C_ALPHASHADOW)
-            alphaMeshes[mesh.materialOffset].push_back(m);
-    }
+    for (uint32_t m = world.firstMesh; m < world.firstMesh + world.meshCount; m++)
+        if (castsAlpha(m, environment))
+            alphaMeshes[Titanfall::Bsp::meshes.at(m).materialOffset].push_back(m);
     for (const auto &[sort, meshes] : alphaMeshes) {
         Titanfall2::ShadowMesh_t *alpha = nullptr;
         std::map<std::array<float, 5>, uint16_t> alphaLookup;
@@ -554,6 +607,7 @@ static void EmitShadowEnvironments(const Respawn::Bake::Occluders *occluders) {
             const Titanfall::Mesh_t &mesh = Titanfall::Bsp::meshes.at(m);
             const int32_t base = Titanfall::Bsp::materialSorts.at(mesh.materialOffset).vertexOffset;
             for (uint32_t t = 0; t < mesh.triCount; t++) {
+                if (!isSunlit(m, t)) continue;
                 if (!alpha || alphaLookup.size() + 3 > 65535) {
                     alphaLookup.clear();
                     Titanfall2::Bsp::shadowMeshes.push_back({static_cast<uint32_t>(Titanfall2::Bsp::shadowMeshAlphaVertices.size()), 0, 0,
@@ -595,6 +649,7 @@ static void EmitShadowEnvironments(const Respawn::Bake::Occluders *occluders) {
             Sys_FPrintf(SYS_WRN, "WARNING: light environment indices should be consecutive from 0 (found %d)\n", environment);
         expected++;
         const int32_t firstMesh = static_cast<int32_t>(Titanfall2::Bsp::shadowMeshes.size());
+        findSunlit(environment, normal);
         emitOpaque(environment);
         emitAlpha(environment);
         const int32_t lastMesh = static_cast<int32_t>(Titanfall2::Bsp::shadowMeshes.size());
@@ -612,6 +667,7 @@ static void EmitShadowEnvironments(const Respawn::Bake::Occluders *occluders) {
                                                        static_cast<int32_t>(Titanfall2::Bsp::csmAABBNodes.size()),
                                                        static_cast<int32_t>(Titanfall2::Bsp::csmObjReferences.size()), lastMesh, normal});
     }
+    if (hidden) Sys_Printf("%9zu triangles left out of the shadow meshes: no sunlight reaches them\n", hidden);
     if (shaded) Sys_Printf("%9zu static props left out of the cascaded shadow tree: no sunlight reaches them\n", shaded);
 }
 
@@ -772,6 +828,8 @@ std::vector<Respawn::Bake::Options::Reflector> PropReflectors(double spacing, do
     return out;
 }
 }
+
+std::size_t Titanfall2::PropOccluderHullCount() { return g_propOccluders.size(); }
 
 void Titanfall2::AddPropOccluderHull(const std::vector<Vector3> &points, const std::vector<std::array<int, 3>> &triangles) {
     if (points.size() < 4 || triangles.size() < 4) return;
@@ -949,9 +1007,10 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     // Static props shadow the sun masks and the bounce in lightmaps, as retail's do, but not
     // the sky visibility (SKY B and the ambient fill). Retail Live Fire Stacks, texels that
     // props darken most in remap: sun mask 0.07 (remap with props 0.02, without 0.65), SKY A
-    // 0.23 (0.05, 0.37), sky factor 0.62 (0.08, 0.68). TF2-13. Probes and cubemaps keep the
-    // world-only set: a prop's own probe often sits inside it (origin + 32) and would bake black.
+    // 0.23 (0.05, 0.37), sky factor 0.62 (0.08, 0.68). TF2-13. Probes see the
+    // sun and local lights past the props too, except a prop's own; cubemaps keep the world only.
     std::vector<Respawn::Bake::Brush> withProps = brushes;
+    const std::size_t firstPropHull = brushes.size();
     withProps.insert(withProps.end(), g_propOccluders.begin(), g_propOccluders.end());
     const std::size_t propPieces = g_propOccluders.size();
     std::vector<Respawn::Bake::Brush>().swap(g_propOccluders);
@@ -1095,11 +1154,14 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         std::vector<V3> walkable;
         { REMAP_STAGE("  walkable probe positions"); walkable = Respawn::Bake::walkableProbePositions(Titanfall::Bsp::lightmapCharts, occluders); }
         probePoints.insert(probePoints.end(), walkable.begin(), walkable.end());
+        // Inside a prop's collision model a probe would see no light at all.
+        probePoints.erase(std::remove_if(probePoints.begin(), probePoints.end(),
+                                         [&](const V3 &p) { return lightmapOccluders.inside(p); }), probePoints.end());
         Sys_Printf("%9zu walkable-surface light probes\n", walkable.size());
         REMAP_STAGE("  probe bake");
         Titanfall2::Bsp::lightprobes = Respawn::Bake::bakeProbes(probePoints, Titanfall2::Bsp::gameplayLights,
                                                                   Titanfall2::Bsp::ambient, occluders, options,
-                                                                  &result.bounce);
+                                                                  &result.bounce, &lightmapOccluders);
     } catch (const std::exception &error) {
         Error("Light probe bake failed: %s", error.what());
     }
@@ -1132,7 +1194,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         const auto found = environmentAmbients.find(volume.environment);
         const V3 stageAmbient = found != environmentAmbients.end() ? found->second : V3{};
         try {
-            const auto baked = Respawn::Bake::bakeProbes(stage, stageLights, stageAmbient, occluders, options);
+            const auto baked = Respawn::Bake::bakeProbes(stage, stageLights, stageAmbient, occluders, options, nullptr, &lightmapOccluders);
             Titanfall2::Bsp::lightprobes.insert(Titanfall2::Bsp::lightprobes.end(), baked.begin(), baked.end());
             probePoints.insert(probePoints.end(), stage.begin(), stage.end());
             stageProbes += stage.size();
@@ -1145,20 +1207,17 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     // the environment's own probes. The parent record's range covers only the
     // latter, but the KD tree indexes every probe by absolute index. 0x66 maps
     // each prop to its probe.
-    std::vector<V3> propPoints;
-    for (const Titanfall2::GameLumpProp_t &prop : Titanfall2::Bsp::gameLumpProps) {
-        const bool lightingOrigin = (prop.flags & 0x02) != 0;
-        const Vector3 &o = lightingOrigin ? prop.unk : prop.origin;
-        propPoints.push_back({o.x(), o.y(), o.z() + (lightingOrigin ? 0.0 : 32.0)});
-    }
-    // Titanfall 1 keeps its static props in its own game lump records.
-    if (g_game->bspVersion == 29)
-        for (const Titanfall::GameLumpProp_t &prop : Titanfall::Bsp::gameLumpProps)
-            propPoints.push_back({prop.origin.x(), prop.origin.y(), prop.origin.z() + 32.0});
+    std::vector<V3> propPoints;  // see EmitPropLighting
+    for (const Vector3 &p : Titanfall2::Bsp::propLightingPoints)
+        propPoints.push_back({p.x(), p.y(), p.z()});
+    std::vector<std::vector<int>> ownHulls(propPoints.size());
+    for (std::size_t i = 0; i < propPoints.size(); ++i)
+        for (std::size_t h = 0; h < Titanfall2::Bsp::propHulls.at(i)[1]; ++h)
+            ownHulls[i].push_back(static_cast<int>(firstPropHull + Titanfall2::Bsp::propHulls[i][0] + h));
     try {
         REMAP_STAGE("  prop probe bake");
         auto propProbes = Respawn::Bake::bakeProbes(propPoints, Titanfall2::Bsp::gameplayLights, Titanfall2::Bsp::ambient,
-                                                    occluders, options, &result.bounce);
+                                                    occluders, options, &result.bounce, &lightmapOccluders, &ownHulls);
         Titanfall2::Bsp::lightprobes.insert(Titanfall2::Bsp::lightprobes.begin(), propProbes.begin(), propProbes.end());
     } catch (const std::exception &error) {
         Error("Static prop light probe bake failed: %s", error.what());
@@ -1170,7 +1229,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     probePoints.insert(probePoints.begin(), propPoints.begin(), propPoints.end());
 
     Respawn::Bake::ProbeTree tree;
-    { REMAP_STAGE("  probe tree"); tree = Respawn::Bake::buildProbeTree(probePoints); }
+    { REMAP_STAGE("  probe tree"); tree = Respawn::Bake::buildProbeTree(probePoints, g_game->bspVersion == 29 ? 1024 : 0); }
     Titanfall2::Bsp::lightprobeTree = std::move(tree.nodes);
     Titanfall2::Bsp::lightprobeReferences = std::move(tree.references);
     EmitLightprobeBsp();
@@ -1179,7 +1238,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
                                                       0, static_cast<uint32_t>(Titanfall2::Bsp::lightprobeReferences.size()),
                                                       0, static_cast<uint32_t>(Titanfall2::Bsp::lightprobeTree.size())});
 
-    { REMAP_STAGE("  shadow environments"); EmitShadowEnvironments(&occluders); }
+    { REMAP_STAGE("  shadow environments"); EmitShadowEnvironments(&occluders, world.intForKey("_remap_all_shadow_casters") != 0); }
     {
         REMAP_STAGE("  cubemaps");
         if (g_game->bspVersion == 29)

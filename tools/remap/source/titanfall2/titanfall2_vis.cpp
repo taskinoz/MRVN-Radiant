@@ -41,7 +41,7 @@ void Titanfall2::SetUpGameLump() {
 
 namespace {
 // The collision model (PHY) that MDL v53 embeds, found by its header: size 16, id 0, a solid
-// count and the MDL's own checksum. Returns the convex pieces in model space, as
+// count and the MDL's own checksum; or, with `separate`, a .phy file (Titanfall 1). Returns the convex pieces in model space, as
 // tools/respawn/tf1_models.py phy_pieces reads them: leaf ledges of each solid's ledge tree,
 // IVP metres converted to units with (x, z, -y). Empty when the model has no collision model.
 struct PhyPiece {
@@ -49,7 +49,7 @@ struct PhyPiece {
     std::vector<std::array<int, 3>> triangles;
 };
 
-std::vector<PhyPiece> ReadPhyPieces(const MemBuffer &file) {
+std::vector<PhyPiece> ReadPhyPieces(const MemBuffer &file, bool separate) {
     std::vector<PhyPiece> pieces;
     const unsigned char *data = static_cast<const unsigned char *>(static_cast<void *>(file.data()));
     const std::size_t size = file.size();
@@ -59,14 +59,18 @@ std::vector<PhyPiece> ReadPhyPieces(const MemBuffer &file) {
         return true;
     };
     int32_t checksum = 0;
-    if (size < 16 || std::memcmp(data, "IDST", 4) != 0 || !i32(8, checksum)) return pieces;
     std::size_t header = 0;
-    for (std::size_t at = 16; at + 16 <= size; at += 4) {
+    if (separate) {
+        int32_t length = 0;
+        if (!i32(0, length) || length != 16 || size < 16) return pieces;
+    }
+    else if (size < 16 || std::memcmp(data, "IDST", 4) != 0 || !i32(8, checksum)) return pieces;
+    for (std::size_t at = 16; !separate && at + 16 <= size; at += 4) {
         int32_t a, b, solids, sum;
         i32(at, a); i32(at + 4, b); i32(at + 8, solids); i32(at + 12, sum);
         if (a == 16 && b == 0 && solids > 0 && solids < 1024 && sum == checksum) { header = at; break; }
     }
-    if (!header) return pieces;
+    if (!header && !separate) return pieces;
     int32_t solids = 0;
     i32(header + 8, solids);
     constexpr double ivpToUnits = 1.0 / 0.0254;
@@ -118,6 +122,76 @@ std::vector<PhyPiece> ReadPhyPieces(const MemBuffer &file) {
     }
     return pieces;
 }
+
+// studiohdr_t's illumination position, where Source samples a model's light. MDL v53 has one
+// more word before it than earlier versions.
+bool ReadIlluminationPosition(const MemBuffer &file, Vector3 &out) {
+    const unsigned char *data = static_cast<const unsigned char *>(static_cast<void *>(file.data()));
+    int32_t version = 0;
+    if (file.size() < 256 || std::memcmp(data, "IDST", 4) != 0) return false;
+    std::memcpy(&version, data + 4, 4);
+    if (version < 44 || version > 53) return false;
+    float xyz[3];
+    std::memcpy(xyz, data + (version == 53 ? 96 : 92), 12);
+    if (!std::isfinite(xyz[0]) || !std::isfinite(xyz[1]) || !std::isfinite(xyz[2])) return false;
+    out = Vector3(xyz[0], xyz[1], xyz[2]);
+    return true;
+}
+
+struct PropModel {
+    bool hasIllumination = false;
+    Vector3 illumination{0, 0, 0};
+    std::vector<PhyPiece> pieces;
+};
+
+const PropModel &LoadPropModel(const char *model) {
+    static std::map<std::string, PropModel> cache;
+    const auto [entry, isNew] = cache.try_emplace(model);
+    PropModel &out = entry->second;
+    if (!isNew) return out;
+    if (MemBuffer file = vfsLoadFile(model)) {
+        out.hasIllumination = ReadIlluminationPosition(file, out.illumination);
+        out.pieces = ReadPhyPieces(file, false);
+    }
+    std::string phy = model;
+    if (out.pieces.empty() && phy.size() > 4 && striEqual(phy.c_str() + phy.size() - 4, ".mdl")) {
+        phy.replace(phy.size() - 4, 4, ".phy");
+        if (MemBuffer file = vfsLoadFile(phy.c_str())) out.pieces = ReadPhyPieces(file, true);
+    }
+    return out;
+}
+}
+
+/*
+    EmitPropLighting()
+    Retail bakes a prop's probe at its lighting origin when flag 2 gives one (every such prop on
+    29 Titanfall 1 maps), else at the model's illumination position put through the placement
+    (props whose probe is not shared with others: angel_city, corporate, colony and wargames in
+    TF1, stacks, township and colony02 in TF2). studiomdl's default for that is the model's middle.
+
+    The prop's collision model shadows baked sun and bounce (TF2-13), as Source's VRAD does by
+    default, unless the prop is flagged 0x10 (no shadow) or the entity sets "disableshadows".
+    Retail's sun masks agree with collision models and not with render meshes: Colony's
+    atmosphere shell has no collision model and blocks no sun in retail, a fir's collision is
+    its trunk, and a crate's is its box. Titanfall 1 does the same: on four maps 89-90% of the
+    texels that only a prop's hull hides from the sun are dark.
+*/
+void Titanfall2::EmitPropLighting(const char *model, const Matrix4 &transform, const MinMax &bounds,
+                                  const Vector3 *lightingOrigin, bool shadows) {
+    const PropModel &loaded = LoadPropModel(model);
+    Titanfall2::Bsp::propLightingPoints.push_back(
+        lightingOrigin ? *lightingOrigin
+        : loaded.hasIllumination ? matrix4_transformed_point(transform, loaded.illumination)
+        : (bounds.mins + bounds.maxs) * 0.5f);
+    const std::size_t firstHull = Titanfall2::PropOccluderHullCount();
+    for (const PhyPiece &piece : loaded.pieces) {
+        if (!shadows) break;
+        std::vector<Vector3> world;
+        world.reserve(piece.points.size());
+        for (const Vector3 &point : piece.points) world.push_back(matrix4_transformed_point(transform, point));
+        Titanfall2::AddPropOccluderHull(world, piece.triangles);
+    }
+    Titanfall2::Bsp::propHulls.push_back({firstHull, Titanfall2::PropOccluderHullCount() - firstHull});
 }
 
 /*
@@ -196,11 +270,16 @@ void Titanfall2::EmitStaticProp(entity_t &e, int kind) {
     prop.scale = scale;
     prop.modelName = pathIdx;
     prop.solid = 6;
-    prop.flags = 84;
+    // Retail's most common value for props with collision. 0x54, the default until 25 December
+    // 2026, is for skybox vistas: its 0x10 kept every prop from casting a sun shadow.
+    prop.flags = 4;
     if (e.valueForKey("solid")[0])
         prop.solid = e.intForKey("solid");
     if (e.valueForKey("flags")[0])
         prop.flags = e.intForKey("flags");
+    // Source's STATIC_PROP_NO_SHADOW, which keeps a prop out of the cascaded shadow tree.
+    if (e.intForKey("disableshadows"))
+        prop.flags |= 0x10;
     const int skin = e.intForKey("skin");
     if (skin < 0 || skin > 65535)
         Error("Static prop skin exceeds its unsigned 16-bit sprp field");
@@ -257,22 +336,6 @@ void Titanfall2::EmitStaticProp(entity_t &e, int kind) {
     // Visibility must enclose the rotated, scaled placement, not its untransformed mesh.
     Matrix4 transform(g_matrix4_identity);
     matrix4_transform_by_euler_xyz_degrees(transform, origin, angles_pyr2rpy(angles), Vector3(scale));
-    // The prop's collision model shadows baked sun and bounce (TF2-13), as Source's VRAD does by
-    // default, unless the prop is flagged 0x10 (no shadow: retail never puts such props in its
-    // cascaded shadow tree) or the entity sets "disableshadows" (the Source key, as for Apex).
-    // Retail's sun masks agree with collision models and not with render meshes: Colony's
-    // atmosphere shell has no collision model and blocks no sun in retail, a fir's collision is
-    // its trunk, and a crate's is its box.
-    if (!(prop.flags & 0x10) && !e.intForKey("disableshadows")) {
-        if (MemBuffer file = vfsLoadFile(model)) {
-            for (const PhyPiece &piece : ReadPhyPieces(file)) {
-                std::vector<Vector3> world;
-                world.reserve(piece.points.size());
-                for (const Vector3 &point : piece.points) world.push_back(matrix4_transformed_point(transform, point));
-                Titanfall2::AddPropOccluderHull(world, piece.triangles);
-            }
-        }
-    }
     for ( const auto mesh : meshes )
     {
         mesh->forEachFace( [&minmax, &transform]( const Vector3 ( &xyz )[3], const Vector2 ( &st )[3] ){
@@ -281,6 +344,8 @@ void Titanfall2::EmitStaticProp(entity_t &e, int kind) {
             minmax.extend(matrix4_transformed_point(transform, xyz[2]));
 		} );
     }
+
+    Titanfall2::EmitPropLighting(model, transform, minmax, prop.flags & 2 ? &prop.unk : nullptr, !(prop.flags & 0x10));
 
     Shared::visRef_t &ref = Shared::visRefs.emplace_back();
 

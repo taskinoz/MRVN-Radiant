@@ -365,7 +365,8 @@ void ApexLegends::EmitWorldLights() {
         light.radius = d0;
 
         if (spot) {
-            const float inner = FloatKey(e, "_inner_cone", 30.0f);
+            float inner = FloatKey(e, "_inner_cone", 30.0f);
+            if (inner == 0.0f) inner = 10.0f;  // as VRAD; retail Kings Canyon has 393 such spots and none at 0
             const float outer = FloatKey(e, "_cone", 45.0f);
             light.stopdot = std::cos(degrees_to_radians(inner));
             light.stopdot2 = std::cos(degrees_to_radians(std::max(inner, outer)));

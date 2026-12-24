@@ -156,6 +156,7 @@ struct Light {
     Attenuation sourceCoefficients;
     bool pbrFalloff = false; // "_pbr_falloff" "1": windowed inverse square, intensity x100000
     double cosInner = 1, cosOuter = 0;  // spot cone
+    double exponent = 1;  // of the spot cone's fade
     bool realtime = true;   // rendered at runtime; otherwise baked into SKY A
     bool shadowMask = true; // realtime lights only: gets RTL slots with baked shadow masks
     int hardwareIndex = -1; // index among non-ambient world lights
@@ -188,7 +189,10 @@ inline double spotFactor(const Light& light, V3 toSurface) {
     const double c = dot(light.direction, toSurface);
     if (c <= light.cosOuter) return 0.0;
     if (c >= light.cosInner || light.cosInner <= light.cosOuter) return 1.0;
-    return (c - light.cosOuter) / (light.cosInner - light.cosOuter);
+    // The shaders use t + sel * (t * t - t) with t clamped to 0-1: squared at exponent 2. VRAD takes
+    // the power, and treats 0 as 1.
+    const double t = (c - light.cosOuter) / (light.cosInner - light.cosOuter);
+    return light.exponent == 0 || light.exponent == 1 ? t : std::pow(t, light.exponent);
 }
 
 /* ---------------------------------------------------------------------------

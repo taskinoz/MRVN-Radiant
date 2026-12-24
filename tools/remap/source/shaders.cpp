@@ -630,6 +630,33 @@ static int Tf1VmtFlags(const shaderInfo_t *shader) {
     return flags;
 }
 
+/* The material under a Titanfall 1 water surface: its VMT's $bottommaterial, as Source's vbsp reads
+   it. Every water material of the 11 retail TF1 water maps gives the same one, which also stands in
+   when the VMT is not mounted. Null for other materials and for water without a bottom material. */
+shaderInfo_t *Tf1WaterUnderside(const shaderInfo_t &shader) {
+    if (g_game->bspVersion != 29 || (shader.surfaceFlags & 0x3000) != 0x3000 || (shader.surfaceFlags & S_TF1_UNDERWATER_DRAW))
+        return nullptr;
+    std::string bottom = "world/water/water_floating_village_beneath";
+    try {
+        const auto load = [](const std::string &filename, std::string &text) {
+            const MemBuffer file = vfsLoadFile(filename.c_str());
+            if (!file) return false;
+            text.assign(file.data(), file.size());
+            return true;
+        };
+        Respawn::VmtProperty value;
+        if (Respawn::resolveVmtProperty("materials/" + Respawn::textureName(shader.shader.c_str()) + ".vmt", "$bottommaterial", load, value)) {
+            if (!value.present || value.value.empty()) return nullptr;
+            bottom = value.value;
+        }
+    } catch (const std::runtime_error &) {}
+    std::replace(bottom.begin(), bottom.end(), '\\', '/');
+    shaderInfo_t *under = ShaderInfoForShader(("textures/" + bottom).c_str());
+    if (under && !(under->surfaceFlags & S_TF1_UNDERWATER_DRAW))
+        ApplyShaderType("WaterBeneath", &under->surfaceFlags, &under->contentFlags, &under->compileFlags);
+    return under;
+}
+
 static void ResolveTf1TextureSize(shaderInfo_t *shader) {
     std::string material;
     try { material = Respawn::textureName(shader->shader.c_str()); } catch (const std::runtime_error &) { return; }

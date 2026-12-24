@@ -864,7 +864,21 @@ retail TF1 maps follow this (`wmesh42.py`), among them 1,190 props with 8 alone.
 every prop, so TFO did not draw a sunken prop from under water; it does now. A wet cell that reaches
 above its surface, as on a map with a single cell, counts as both. Retail has none.
 
+### Water undersides
+
+In all 11 retail TF1 maps with water, the water surface is drawn by two meshes with the same number of
+triangles (`under43.py`): the water material, and `world/water/water_floating_village_beneath`, which
+those of the water VMTs we could read name as `$bottommaterial`. Source's vbsp makes the second face
+the same way. The second has mesh flags 0x203408 (0x303408 on Rise and Switchback).
+
+remap adds that face under each upward `$shadertype Water` surface of the world. The material is the
+VMT's `$bottommaterial`, or the retail one when the VMT isn't mounted; a VMT without the key gets no
+underside. A map that has its own `$shadertype WaterBeneath` faces keeps only those. Without the
+underside, both games drew black above a submerged camera, and no water fog.
+
 ### Underwater draw follow-up (15 November 2026)
+
+Superseded on the underside and R1Delta by [Water undersides](#water-undersides).
 
 Wet-cell world meshes now gain underwater participation (0x200000), while
 TEXTURE_DATA excludes mesh draw bits. Water/WaterBeneath profiles preserve the

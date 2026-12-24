@@ -95,11 +95,11 @@ ctest --test-dir build/respawn-tests -C Release
 
 TF1 water regression: the compiler suite includes separated/sloped water cells,
 wet-cell world draw participation and Water/WaterBeneath shader profiles. Define
-`$shadertype Water` on the volume material and `$shadertype WaterBeneath` on an
-explicit reverse-facing, render-only underside. Use `_viewportals 1` for split
-wet/dry cells. These profiles apply to v29; they do not generate underside
-geometry or package retail material dependencies. Native evidence and remaining
-R1Delta failures are in [Phase 2](../../docs/respawn/RESPAWN_TF1_PHASE2.md).
+`$shadertype Water` on the volume material. remap adds the underside from the VMT's
+`$bottommaterial`; to make your own, put `$shadertype WaterBeneath` on a
+reverse-facing, render-only surface. Use `_viewportals 1` for split
+wet/dry cells. These profiles apply to v29; they do not package retail material
+dependencies. Native evidence is in [Phase 2](../../docs/respawn/RESPAWN_TF1_PHASE2.md).
 
 Reproduce the original rectangular water room without editing a BSP:
 

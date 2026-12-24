@@ -1573,6 +1573,7 @@ const shaderInfo_t *CustomShader(const shaderInfo_t *si, const char *find, char 
 void EmitVertexRemapShader(char *from, char *to);
 void LoadShaderInfo();
 shaderInfo_t *ShaderInfoForShader(const char *shader);
+shaderInfo_t *Tf1WaterUnderside(const shaderInfo_t &shader);
 shaderInfo_t *ShaderInfoForShaderNull(const char *shader);
 
 

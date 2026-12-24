@@ -112,6 +112,9 @@ std::string SurfaceProp(const shaderInfo_t *shader) {
         if (resolved.present && !resolved.value.empty()) prop = resolved.value;
     } else if (loadedAny) {
         Sys_FPrintf(SYS_WRN, "VPhysics: unable to resolve VMT %s; using default surface property\n", path.c_str());
+    } else if ((shader->contentFlags & (CONTENTS_PLAYERCLIP | CONTENTS_MONSTERCLIP | CONTENTS_TITANCLIP)) &&
+               !(shader->contentFlags & (CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_GRATE))) {
+        prop = "default_silent";  // what the games' own clip textures say
     }
     return vmtSurfaceProps[name] = prop;
 }
@@ -392,6 +395,13 @@ bool NeedsVtric(int contents) {
     return (contents & clip) && !(contents & solid);
 }
 
+// Retail builds the world's static solids in one pass for each of these masks, in this order,
+// and writes the mask as the solid's contents. A brush goes into every solid whose mask it
+// meets: a clip for players and Titans into two, one that only blocks sight or light into none.
+constexpr int kStaticSolidMasks[] = {
+    CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_MOVEABLE | CONTENTS_MONSTER,  // 0x2004003
+    CONTENTS_GRATE, CONTENTS_PLAYERCLIP, CONTENTS_TITANCLIP, CONTENTS_MONSTERCLIP};
+
 void SplitStaticSolids(int contents, const std::vector<Ledge> &ledges) {
     for (std::size_t first = 0; first < ledges.size();) {
         std::size_t bytes = 0, last = first;
@@ -429,12 +439,17 @@ struct Water {
     EmitPhysicsModel()
     Writes the VPhysics model of the entity's brushes and patches.
     Call after its collision (EmitBrush fills brush contents). The world becomes
-    static solids grouped by contents plus fluid solids for water; brush entities
+    static solids by contents mask plus fluid solids for water; brush entities
     get one movable solid.
 */
 void Titanfall::EmitPhysicsModel(const entity_t &e, int modelIndex) {
     const bool world = modelIndex == 0;
-    std::map<int, std::vector<Ledge>> byContents;
+    std::map<int, std::vector<Ledge>> byContents;  // world: by mask; brush entity: all under 0
+    const auto addLedge = [&](int contents, Ledge ledge) {
+        if (!world) { byContents[0].push_back(std::move(ledge)); return; }
+        for (const int mask : kStaticSolidMasks)
+            if (contents & mask) byContents[mask].push_back(ledge);
+    };
     std::map<std::tuple<float, int, std::string>, Water> waters;
     std::size_t skipped = 0;
     for (const brush_t &brush : e.brushes) {
@@ -479,7 +494,7 @@ void Titanfall::EmitPhysicsModel(const entity_t &e, int modelIndex) {
             water.surface = surface;
             continue;
         }
-        byContents[world ? contents : 0].push_back(std::move(ledge));
+        addLedge(contents, std::move(ledge));
     }
     // World patches collide in VPhysics through their TRICOLL headers: the engine
     // turns every header into a virtual mesh (with an empty PHYSICS_TRIANGLES it
@@ -497,14 +512,15 @@ void Titanfall::EmitPhysicsModel(const entity_t &e, int modelIndex) {
         if (!shader.contentFlags || (shader.compileFlags & C_SKY)) continue;
         std::vector<Ledge> ledges;
         if (BuildPatchPrisms(patch->mesh, MaterialIndex(&shader), ledges)) {
-            for (Ledge &ledge : ledges) byContents[world ? shader.contentFlags : 0].push_back(std::move(ledge));
+            for (Ledge &ledge : ledges) addLedge(shader.contentFlags, std::move(ledge));
             patchPrisms += ledges.size();
         }
     }
     if (skipped) Sys_FPrintf(SYS_VRB, "   VPhysics: skipped %zu brushes without closed windings\n", skipped);
 
     if (world) {
-        for (const auto &[contents, ledges] : byContents) SplitStaticSolids(contents, ledges);
+        for (const int mask : kStaticSolidMasks)
+            if (const auto pass = byContents.find(mask); pass != byContents.end()) SplitStaticSolids(mask, pass->second);
         for (auto &[key, water] : waters) {
             const float surfaceZ = water.bounds.maxs.z();
             std::string prop = SurfaceProp(water.surface);

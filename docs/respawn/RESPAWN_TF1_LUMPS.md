@@ -329,6 +329,13 @@ z -4000). The layout is Source's IVP compact surface, read from retail Angel Cit
   follows its parent. Retail centres and radii are the box centre and half
   diagonal of the subtree's points, and each box size is `250 * half extent /
   radius`, rounded up (all retail leaves match to within 1%).
+- **World solids:** retail writes them in passes, one contents mask each, in this order: 0x2004003
+  (solid, window, moveable, monster), 0x8 (grate), 0x10000 (player clip), 0x200000 (Titan clip),
+  0x20000 (NPC clip). The mask is the solid's `contents`. A brush is in every pass it meets, or in none
+  (sight and bullet blockers). A pass is split at about 0.85-1.1 MB, by brush index. This order and
+  these masks hold on all 29 maps (`phy40b.py`). The client data shows the brushes: on four maps no
+  solid holds one outside its mask, and at most 3% of the mask's brushes are missing from the first,
+  0-12% from the grates; some of those belong to brush entities (`phy40c.py`).
 - **Keydata:** the world has one `staticsolid { "index" "contents" }` per solid,
   then `virtualterrain {}`, `virtualtrimeshes {}`, any `vtric { "index"
   "contents" }` entries and a `materialtable`. See
@@ -337,7 +344,7 @@ z -4000). The layout is Source's IVP compact surface, read from retail Angel Cit
   `solid { "index" "mass" "surfaceprop" "volume" }`.
 
 remap turns solid brushes into convex ledges, groups the world's ledges into
-static solids by contents, and gives each brush entity one movable solid. It
+static solids by retail's masks, and gives each brush entity one movable solid. It
 also writes fluid solids for world water and slime brushes, and a leaf water
 record for each group of brushes with the same surface height, contents and
 surface material. The compiler regression checks distinct contents, materials

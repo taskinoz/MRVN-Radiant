@@ -1754,6 +1754,55 @@ def physics_virtual_mesh_fixture(folder, command, reports, game):
     reports.append({'game': game, 'fixture': 'physics-virtual-mesh', 'issues': []})
 
 
+def physics_mask_fixture(folder, command, reports, game):
+    """World solids are built per contents mask, as in retail: a brush is in each one it meets, or in none."""
+    kinds = ['bump', 'mask_grate', 'mask_two', 'playerclip', 'mask_sight', 'bulletclip']
+    want = {0x2004003: ['bump', 'mask_grate'], 0x8: ['mask_grate'], 0x10000: ['mask_two', 'playerclip'], 0x200000: ['mask_two']}
+    path = folder / 'physics-masks.map'
+    path.write_text('{\n"classname" "worldspawn"\n' + '\n'.join(
+        [box((128 * i, 0, 0), (128 * i + 64, 64, 64), kind) for i, kind in enumerate(kinds)] +
+        [box((128 * i, 512, 0), (128 * i + 64, 576, 32 + 32 * i), 'water') for i in range(2)]) + '\n}\n' +
+        entity(classname='info_player_start', origin='0 -128 0') +
+        '{\n"classname" "func_brush"\n' + box((0, 1024, 0), (64, 1088, 64), 'bump') + '\n}\n', encoding='utf-8')
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    bsp = path.with_suffix('.bsp')
+    issues = validate(bsp)['issues']
+    inventory = inspect(bsp)
+    brushes = load_records(bsp, inventory)[92]
+    entry = inventory['lumps'][29]
+    with bsp.open('rb') as stream:
+        stream.seek(entry['offset'])
+        data = stream.read(entry['length'])
+    models, offset = [], 0
+    while (header := struct.unpack_from('<4i', data, offset))[0] >= 0:
+        models.append(header)
+        offset += 16 + header[1] + header[2]
+    keydata = data[16 + models[0][1]:16 + models[0][1] + models[0][2]].decode('ascii')
+    solids, offset = [], 16
+    for _ in range(models[0][3]):
+        size = struct.unpack_from('<i', data, offset)[0]
+        solid = data[offset + 4:offset + 4 + size]
+        offset += 4 + size
+        nodes, found = [28 + struct.unpack_from('<i', solid, 60)[0]], set()
+        while nodes:
+            node = nodes.pop()
+            right, ledge = struct.unpack_from('<2i', solid, node)
+            if right:
+                nodes += [node + 28, node + right]
+            else:
+                brush = brushes[struct.unpack_from('<i', solid, node + ledge + 4)[0]]
+                found.add(kinds[int(brush[0] // 128)] if brush[1] < 256 else 'water')
+        solids.append(sorted(found))
+    static = re.findall(r'staticsolid \{\n"index" "(\d+)"\n"contents" "(\d+)"', keydata)
+    got = [(int(c), solids[int(i)]) for i, c in static]
+    fluids = re.findall(r'fluid \{\n"index" "(\d+)".*?"contents" "(\d+)"\n"surfaceplane" "0.000000 0.000000 1.000000 ([\d.]+) "', keydata, re.S)
+    if (issues or got != list(want.items()) or fluids != [('4', '32', '32.000000'), ('5', '32', '64.000000')]
+            or solids[4:] != [['water']] * 2 or [m[0] for m in models] != [0, 1] or '"default_silent"' not in keydata):
+        raise RuntimeError(f'{game} physics masks: {issues} {got} {fluids} {solids} {models} {keydata!r}')
+    reports.append({'game': game, 'fixture': 'physics-masks', 'issues': []})
+
+
 def physics_material_limit_fixture(folder, command, reports, game):
     # A full 1..127 table still accepts a reused property. A new 128th property
     # must fail instead of silently taking the first property's sound/friction.
@@ -2181,6 +2230,8 @@ def main():
         stream.write('\ntextures/compat/sky_alpha\n{\n $shadertype LitBumpGeneric\n $compileflag sky\n $compileflag alphashadow\n}\n')
         stream.write('\ntextures/compat/playerclip\n{\n $shadertype LitBumpGeneric\n $contentflag playerclip\n}\n')
         stream.write('\ntextures/compat/bulletclip\n{\n $shadertype LitBumpGeneric\n $contentflag bulletclip\n $contentflag blocklosclip\n}\n')
+        for name, flags in (('grate', ('grate',)), ('two', ('playerclip', 'titanclip')), ('sight', ('nonsolid', 'opaque'))):
+            stream.write(f'\ntextures/compat/mask_{name}\n{{\n $shadertype LitBumpGeneric\n' + ''.join(f' $contentflag {f}\n' for f in flags) + '}\n')
         for name, flag in (('bump', ''), ('plain', 'alphashadow'), ('trans', 'trans'), ('colour', ''), ('no_vmt_decal', 'decal'), ('no_vmt', '')):
             stream.write(f'\ntextures/compat/flag_{name}\n{{\n $shadertype LitBumpGeneric\n' + (f' $compileflag {flag}\n' if flag else '') + '}\n')
         for i in range(128):
@@ -2330,6 +2381,7 @@ def main():
                 reports.append({'game': game, 'fixture': 'vmt-physics-materials', 'issues': []})
                 physics_material_limit_fixture(folder,command,reports,game)
                 physics_virtual_mesh_fixture(folder,command,reports,game)
+                physics_mask_fixture(folder, command, reports, game)
                 intermission_fixtures(folder,command,reports,game)
                 fluid_path = folder / 'fluids.map'
                 fluid_path.write_text('{\n"classname" "worldspawn"\n' +

@@ -14,7 +14,7 @@ Bytes below prefer the default external sidecar when present. Empty payloads can
 | 3 | VERTICES | yes | yes | compared (TF1-02) | 2712 B / v0 | 7194156 B / v0 | 5467416 B / v0 | 1571364 B / v0 | 108 B / v0 |
 | 14 | MODELS | yes | yes | compared (TF1-02) | 64 B / v0 | 2336 B / v0 | 2144 B / v0 | 1312 B / v0 | 32 B / v0 |
 | 24 | ENTITY_PARTITIONS | yes | raw | open (TF1-25) | 10 B / v0 | 28 B / v0 | 28 B / v0 | 28 B / v0 | 28 B / v0 |
-| 29 | PHYSICS_COLLIDE | yes | raw | open (TF1-08) | 5786 B / v0 | 8439741 B / v0 | 6246498 B / v0 | 4787806 B / v0 | 2315 B / v0 |
+| 29 | PHYSICS_COLLIDE | yes | raw | compared (TF1-08) | 5786 B / v0 | 8439741 B / v0 | 6246498 B / v0 | 4787806 B / v0 | 2315 B / v0 |
 | 30 | VERTEX_NORMALS | yes | yes | compared (TF1-02) | 360 B / v0 | 8807040 B / v0 | 15324060 B / v0 | 2529912 B / v0 | 108 B / v0 |
 | 35 | GAME_LUMP | yes | raw | compared (TF1-22) | 336 B / v0 | 1637720 B / v0 | 864464 B / v0 | 1508868 B / v0 | 40 B / v0 |
 | 36 | LEAF_WATER_DATA | yes | yes | open (TF1-11) | 12 B / v1 | 12 B / v1 | empty | empty | empty |

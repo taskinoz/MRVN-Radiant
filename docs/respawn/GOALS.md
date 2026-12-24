@@ -328,9 +328,20 @@ edges.
   the props fixture are stable. Still needed: curved, stacked and thrown
   variants with at least six launches each, plus a retail control in the same
   harness.
-- [ ] **TF1-08 `PHYSICS_COLLIDE` contents** `[unproven]`: model/solid lengths,
+- [x] **TF1-08 `PHYSICS_COLLIDE` contents** `[unproven]`: model/solid lengths,
   material tables and fluid keydata with nonempty brush, water and submodel
   fixtures.
+  - Closed 25 December 2026, against all 29 retail TF1 maps
+    ([rules](RESPAWN_TF1_LUMPS.md#vphysics-physics_collide)).
+    - **Fixed:** retail builds the world's solids once per contents mask; remap built one per
+      contents value. In TFO, physics objects fell through window-only glass (the contents that
+      retail glass has) and now rest on it. The other nine drops (solid, grate, clips, sight
+      blocker, water, brush entity) end in the same place as before.
+    - Clip textures without a VMT now get `default_silent`, as retail's.
+    - Matches retail already: order of models and keydata sections, one solid per brush entity,
+      fluid keydata, and the material of each triangle (its side's `$surfaceprop`).
+    - The `physics-masks` fixture covers solids, two water volumes and a brush entity. Evidence:
+      `.local/respawn/light-ab/` (`phys40/`, `shelf40/`, `phy40*.py`).
 - [ ] **TF1-09 Patch collision breadth** `[unproven]`: backfaces, transformed
   patch entities, all orientations, moving props, projectile masks and titan
   hulls. Four dome hull cases are unresolved.

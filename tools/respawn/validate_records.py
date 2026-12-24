@@ -18,6 +18,7 @@ from game_lump import decode_sprp_v12, inspect_game_lump, parse_directory
 from entity_text import parse_entities, parse_partition
 from tricoll import check_tricoll_records
 from portals import check_portal_records
+import physics_triangles
 
 # Exact versions only. Apex collision and vertex layouts need separate schemas.
 SCHEMAS = {
@@ -55,7 +56,7 @@ TF1_SCHEMAS = {
 
 # v29 lumps checked from their raw bytes rather than fixed-size records.
 TF1_RAW_CHECKS = {0: 'entity text', 24: 'partition declaration', 29: 'physics framing',
-                  35: 'sprp v12', 40: 'stored zip', 43: 'texture strings',
+                  35: 'sprp v12', 40: 'stored zip', 43: 'texture strings', 70: 'packed hulls',
                   98: 'texel size', 105: 'texel size and light slots'}
 
 
@@ -208,7 +209,7 @@ def check_records(records):
             if not 0 <= plane < len(records[1]):
                 error(92, i, "cutting plane reference outside PLANES")
     for i, prop in enumerate(properties):
-        if (prop[0] & 0x1ff) >= len(records[2]):
+        if (prop[0] & 0x3fff) >= len(records[2]):
             error(94, i, "texture reference outside TEXTURE_DATA")
 
     meshes, bounds, sorts, indices = (records[i] for i in (80, 81, 82, 79))
@@ -651,6 +652,91 @@ def check_tf1_pakfile(data):
     return issues
 
 
+def outside_collision_box(bound, points, tolerance=0.5):
+    """True if a CM bounds record (whole units, -32768 * cosine and sine of its yaw) misses a point."""
+    c, s = -bound[3] / 32768, -bound[7] / 32768
+    for px, py, pz in points:
+        x, y, z = px - bound[0], py - bound[1], pz - bound[2]
+        if (abs(c * x + s * y) > bound[4] + tolerance or abs(c * y - s * x) > bound[5] + tolerance or
+                abs(z) > bound[6] + tolerance):
+            return True
+    return False
+
+
+def check_rotated_bounds(records):
+    """Check that v29/v37 mesh and patch collision boxes hold their vertices, and that each straddle
+    group is one list of cells."""
+    issues = []
+    def error(lump, index, message):
+        issues.append({'severity': 'error', 'lump': lump, 'record': index, 'message': message})
+    pools = {0: 72, 0x200: 73, 0x400: 71, 0x600: 74}
+    for index, (mesh, bound) in enumerate(zip(records[80], records[81])):
+        pool, base = records[pools[mesh[-1] & 0x600]], records[82][mesh[-2]][4]
+        x0, y0, z0, radius, ex, ey, ez, yaw = bound
+        for vertex in {i[0] for i in records[79][mesh[0]:mesh[0] + 3 * mesh[1]]}:
+            x, y, z = records[3][pool[base + vertex][0]]
+            x, y, z = x - x0, y - y0, z - z0
+            if (abs(x - yaw * y) > ex + 0.25 or abs(y + yaw * x) > ey + 0.25 or abs(z) > ez + 0.25 or
+                    math.sqrt(x * x + y * y + z * z) > radius + 0.25):
+                error(81, index, 'mesh vertex outside its rotated bounds')
+                break
+    singles = [(88, i, s[2], b) for i, (s, b) in enumerate(zip(records[87], records[88])) if s[1] == 1]
+    singles += [(90, i, p[0], b) for i, (p, b) in enumerate(zip(records[89], records[90]))]
+    seen = set()
+    for lump, index, word, bound in singles:
+        if word >> 24 == 0x40 and (word, bound) not in seen:
+            seen.add((word, bound))
+            header = records[69][(word >> 8) & 0xffff]
+            if outside_collision_box(bound, records[3][header[6]:header[6] + header[3]]):
+                error(lump, index, 'triangle collision vertex outside its rotated bounds')
+    if records[85]:
+        grid = records[85][0]
+        cells = {}
+        for cell, (start, count) in enumerate(records[86][:grid[3] * grid[4]]):
+            for record in set(records[87][start:start + count]):
+                if record[0]:
+                    cells.setdefault(record[0], {}).setdefault(record, []).append(cell)
+        for group, members in cells.items():
+            lists = list(members.values())
+            if group >= grid[5]:
+                error(87, None, f'straddle group {group} outside the grid header\'s count')
+            elif any(other != lists[0] for other in lists[1:]):
+                error(87, None, f'straddle group {group} joins geo sets in different cells')
+    return issues
+
+
+def check_physics_triangles(data, records, version=29):
+    """Check v29/v37 packed hulls: one size per TRICOLL header, each a closed hull inside its header.
+
+    Retail maps hold a few hulls with a collapsed face, so those are warnings.
+    """
+    headers = records[69]
+    collapsed = ('degenerate face', 'faces do not close into a consistently wound hull', 'Euler characteristic is not 2')
+    def error(index, message):
+        return {'severity': 'warning' if message.endswith(collapsed) else 'error',
+                'lump': 70, 'record': index, 'message': message}
+    try:
+        blobs = physics_triangles.split_lump(data)
+    except physics_triangles.FormatError as exc:
+        return [error(None, str(exc))]
+    if not data and version == 37:
+        return []  # Retail TF2 maps ship without it.
+    if len(blobs) != len(headers):
+        return [error(None, f'{len(blobs)} hull sizes for {len(headers)} TRICOLL headers')]
+    return [error(index, message) for index, blob in enumerate(blobs) if blob is not None
+            for message in physics_triangles.check_blob(blob, headers[index][3])]
+
+
+def check_tf1_occlusion_mesh(vertices, indices):
+    """The engine draws lumps 117 and 118 as one indexed triangle list."""
+    issues = []
+    if len(indices) % 3:
+        issues.append({'severity': 'error', 'lump': 118, 'record': None, 'message': 'index count is not a multiple of 3'})
+    if indices and max(i[0] for i in indices) >= len(vertices):
+        issues.append({'severity': 'error', 'lump': 118, 'record': None, 'message': 'index outside OCCLUSION_MESH_VERTICES'})
+    return issues
+
+
 def check_tf1_rtl(data, lights):
     """Check v29 realtime-light texels: four hardware light bytes, 255 unused.
 
@@ -846,8 +932,13 @@ def validate(path):
             "issues": check_records(records)}
     report["issues"].extend(check_reference_runs(records))
     report["issues"].extend(check_tricoll_records(records, inventory["version_raw"]))
+    if inventory['version_raw'] in (29, 37):
+        if not report['issues']:
+            report['issues'].extend(check_rotated_bounds(records))
+        report['issues'].extend(check_physics_triangles(load_raw_payload(path, inventory, 70), records, inventory["version_raw"]))
     if inventory['version_raw'] == 29:
         report['issues'].extend(check_tf1_records(records, inventory))
+        report['issues'].extend(check_tf1_occlusion_mesh(records[117], records[118]))
         entity_issues, report['entity_counts'] = check_tf1_entities(path, inventory)
         report['issues'].extend(entity_issues)
         report['issues'].extend(check_tf1_texture_strings(

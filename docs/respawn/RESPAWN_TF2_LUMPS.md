@@ -146,6 +146,11 @@ traces and three rendered camera views with a stock material on 4 November 2026.
 This verifies the tested graph, not full culling parity.
 See [portal research](RESPAWN_TRICOLL_PORTALS.md).
 
+- **Bounds, straddle groups, side bits and material flags** follow the TF1 rules; see
+  [RESPAWN_TF1_LUMPS.md](RESPAWN_TF1_LUMPS.md#record-fields-against-retail-25-december-2026).
+  With 90 turned slabs and 12 patches, 600 of 600 traces and sweeps in Northstar are the same as
+  with the axis-aligned boxes remap wrote before.
+
 ## Open questions
 
 - **Bevel indices (0x61):** per triangle, a range of 11-bit ids starting at its

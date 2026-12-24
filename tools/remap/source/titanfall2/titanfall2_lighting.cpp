@@ -491,7 +491,7 @@ static void EmitShadowEnvironments(const Respawn::Bake::Occluders *occluders, bo
                 return volume.environment;
         return fallback;
     };
-    auto meshEnvironment = [&](uint32_t m) { return environmentOf(Titanfall::Bsp::meshBounds.at(m).origin); };
+    auto meshEnvironment = [&](uint32_t m) { const MinMax &box = Titanfall::Bsp::meshBoxes.at(m); return environmentOf((box.mins + box.maxs) * 0.5f); };
 
     // Shadow meshes from the world model's opaque meshes (before decals,
     // translucent and sky), position-only with mesh-local 16-bit indices.

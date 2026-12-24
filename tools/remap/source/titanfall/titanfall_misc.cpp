@@ -256,9 +256,7 @@ void Titanfall::EndModel() {
     model.meshCount = (uint32_t)Titanfall::Bsp::meshes.size() - model.firstMesh;
 
     for (std::size_t i = model.firstMesh; i < model.firstMesh + model.meshCount; ++i) {
-        const Titanfall::MeshBounds_t &meshBounds = Titanfall::Bsp::meshBounds.at(i);
-        model.minmax.extend(meshBounds.origin - meshBounds.extents);
-        model.minmax.extend(meshBounds.origin + meshBounds.extents);
+        model.minmax.extend(Titanfall::Bsp::meshBoxes.at(i));
     }
     // A brush entity with no drawn surface (a nodraw trigger) still needs real
     // bounds: the engine rejects the inverted empty box ("backwards mins/maxs").

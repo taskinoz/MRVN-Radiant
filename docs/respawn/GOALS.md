@@ -243,10 +243,26 @@ edges.
   - **Limits:** hulls are simplified to 170 faces; the compiler warns above 2
     units (worst seen 5.5 on Coliseum, 11.5 on the wave fixture). Load time with
     the lump on retail Angel City: 8.0 to 12.0 s, against 11.9 to 16.4 s.
-- [ ] **TF1-02 Field semantics for unvalidated records** `[unproven]`: 9 of 70
+- [x] **TF1-02 Field semantics for unvalidated records** `[unproven]`: 9 of 70
   written lump types have no schema in `validate_records.py`, and semantic
   parity is unverified for every row of
   [RESPAWN_TF1_LUMP_CHECKLIST.md](RESPAWN_TF1_LUMP_CHECKLIST.md).
+  - Closed 25 December 2026. Every one of the 70 lumps now has a check, and the checklist names
+    the goal that compared its meaning with retail, or the open goal that still has to. Rules and
+    evidence: [RESPAWN_TF1_LUMPS.md](RESPAWN_TF1_LUMPS.md#record-fields-against-retail-25-december-2026).
+    - **Fixed:** mesh, brush and patch bounds now turn with the geometry (they were axis-aligned);
+      collision sets that lie in several cells are numbered, so the engine tests them once per
+      trace, not once per cell; meshes carry light styles and lightmap rectangles; brush sides carry
+      the "thin" bit; brush sides past the 512th texture keep their own (they fell back to texture
+      0; the field has 14 bits, not 9); materials carry the `$bumpmap`, `$translucent` and
+      vertex-colour bits. 0x800 had been taken for an alpha-test bit.
+    - **In game** nothing looks or collides differently: 1,800 of 1,800 traces and sweeps are the
+      same with the old and new compiler (TFO twice, Northstar once), and so are the views.
+    - **Known differences:** retail gives triggers meshes (flags 0x40400), remap none; about one in
+      ten retail bevels has the thin bit, rule unknown; the box angle and the thin rule are fitted.
+    - Fixtures: `rotated-bounds`, `many-textures`, `material-flags` (TF1 and TF2). Evidence:
+      `.local/respawn/light-ab/` (`rot39/`, `rotns39/`, `many39/`, `flag39/`, `sem39b.py`,
+      `cat39.py`, `vmt39.py`, `geo39.py`, `slack39.py`, `lux39*.py`).
 - [x] **TF1-03 Unused vertex formats** `[unproven]`: `VERTEX_UNLIT_TS` and
   `VERTEX_BLINN_PHONG` have writer paths but no fixture.
   - Closed 25 December 2026, on 29 TF1 and 36 TF2 retail maps.
@@ -257,8 +273,15 @@ edges.
       slightly different distortion, so this matches the format rather than fixing a visible fault.
     - **Blinn-Phong** vertices are empty in all 65 maps and remap never writes them.
     - The `tf1-refract` regression fixture covers it. Evidence: `.local/respawn/light-ab/refr38/`.
-- [ ] **TF1-04 Corpus coverage** `[unproven]`: one generated fixture for every
+- [x] **TF1-04 Corpus coverage** `[unproven]`: one generated fixture for every
   lump the retail corpus populates, each validated and loaded.
+  - Closed 25 December 2026. One map fills all 70 lumps that the 29 retail maps use, passes
+    `validate_records.py`, loads in TFO, and its slope, patch, water, container, glass and grate
+    stop traces where they should. The `tf1-lump-coverage` fixture keeps it so.
+    - `PHYSICS_TRIANGLES` and the occluder lumps had no check or fixture; both have now. An
+      occluder hides what is behind it in a closed room, and does nothing from a cell that sees
+      the sky ([notes](RESPAWN_TF1_LUMPS.md#occluders-25-december-2026)).
+    - Evidence: `.local/respawn/light-ab/all39/` (`sheet.png`), `occ38in/`.
 
 ### Geometry and visibility
 

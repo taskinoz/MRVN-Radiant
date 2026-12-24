@@ -540,6 +540,7 @@ struct shaderInfo_t {
     int                        lmCustomHeight;        /* ydnar */
     float                      lmBrightness;          /* ydnar */
     float                      lmFilterRadius;        /* ydnar: lightmap filtering/blurring radius for this shader (default: 0) */
+    int                        vmtFlags;              /* v29 surface flags its VMT gives; -1 without one */
     int                        shaderWidth;           /* ydnar */
     int                        shaderHeight;          /* ydnar */
     Vector2                    stFlat;

@@ -646,7 +646,8 @@ void Titanfall2::EmitCubemaps(const Respawn::Bake::Occluders *occluders, const R
     for (std::size_t m = 0; m < Titanfall::Bsp::meshes.size(); ++m) {
         Titanfall::Mesh_t &mesh = Titanfall::Bsp::meshes[m];
         if ((mesh.flags & 0x600) == S_VERTEX_UNLIT || (mesh.flags & S_SKY)) { mesh.cubemap = -1; continue; }
-        const Vector3 &c = Titanfall::Bsp::meshBounds.at(m).origin;
+        const MinMax &box = Titanfall::Bsp::meshBoxes.at(m);
+        const Vector3 c = (box.mins + box.maxs) * 0.5f;
         if (const int volume = volumeCubemap(c); volume >= 0) { mesh.cubemap = int8_t(volume); continue; }
         if (mesh.cubemap >= 0) continue;  // by brush side (SideCubemapLookup)
         double best = 1e300;

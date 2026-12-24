@@ -28,7 +28,43 @@
 #include "../bspfile_abstract.h"
 #include "titanfall.h"
 #include "../respawn/encoding.h"
+#include "../respawn/oriented_bounds.h"
 #include "../respawn/vector_index.h"
+
+/*
+    SurfaceFlags()
+    The flags a material gives its texture data, meshes and triangle collision headers;
+    retail stores the same bits in all three. The two mesh-only draw bits are left in.
+*/
+int Titanfall::SurfaceFlags(const shaderInfo_t &shader) {
+    int flags = shader.surfaceFlags;
+    if (flags & (S_SKY | S_SKY_2D)) return flags;
+    if (g_game->bspVersion == 29) {
+        // Retail TF1 draws lit-flat vertices only on cheap water tops and unlit-TS
+        // only with Refract materials; R1Delta draws both black on ordinary ones. So v29
+        // writes other lit-flat surfaces as lit-bump and unlit-TS as unlit.
+        const int format = flags & S_VERTEX_UNLIT_TS;
+        const bool water = (flags & 0x3008) == 0x3008;
+        int replaced = -1;
+        if (format == S_VERTEX_UNLIT_TS && !(flags & S_TRANSLUCENT)) replaced = S_VERTEX_UNLIT;
+        else if (format == S_VERTEX_LIT_FLAT && !water) replaced = S_VERTEX_LIT_BUMP;
+        if (replaced >= 0) {
+            static std::set<std::string> warned;
+            if (!(shader.compileFlags & C_NODRAW) && warned.insert(shader.shader.c_str()).second)
+                Sys_Warning("%s: TF1 does not draw %s vertices here; writing %s\n", shader.shader.c_str(),
+                            format == S_VERTEX_UNLIT_TS ? "unlit-TS" : "lit-flat",
+                            replaced == S_VERTEX_UNLIT ? "unlit" : "lit-bump");
+            flags = (flags & ~S_VERTEX_UNLIT_TS) | replaced;
+        }
+        if (water) return flags;
+        if (shader.vmtFlags >= 0) return flags | shader.vmtFlags;
+        if (shader.compileFlags & C_ALPHASHADOW) flags |= S_BUMPMAP;
+    } else if (!(shader.compileFlags & C_NODRAW) && (flags & S_VERTEX_UNLIT_TS) == S_VERTEX_LIT_BUMP) {
+        flags |= S_BUMPMAP;  // on every lit-bump mesh of 36 retail TF2 maps
+    }
+    if (shader.compileFlags & (C_TRANSLUCENT | C_DECAL)) flags |= S_TRANSLUCENT;
+    return flags;
+}
 
 /*
     EmitTextureData()
@@ -68,13 +104,11 @@ uint32_t Titanfall::EmitTextureData(shaderInfo_t shader) {
     td.sizeY = shader.shaderImage->height;
     td.visibleX = td.sizeX;
     td.visibleY = td.sizeY;
-    td.flags = shader.surfaceFlags;
+    td.flags = Titanfall::SurfaceFlags(shader);
     // v29 keeps above/underwater draw participation on MESHES, not the material
     // flags in TEXTURE_DATA. All 1,485 surveyed retail TF1 materials omit them.
     if (g_game->bspVersion == 29) {
         td.flags &= ~(S_MESH_UNKNOWN | S_TF1_UNDERWATER_DRAW);
-        if (shader.compileFlags & C_ALPHASHADOW)
-            td.flags |= S_TF1_ALPHA_TEST;
         td.sizeX = td.visibleX = shader.shaderWidth;
         td.sizeY = td.visibleY = shader.shaderHeight;
     }
@@ -448,32 +482,11 @@ void Titanfall::EmitMeshes(const entity_t &e) {
     for (const Shared::Mesh_t &mesh : Shared::meshes) {
         if (mesh.vertices.empty() || mesh.vertices.size() > 65536 || mesh.triangles.size() / 3 > 65535)
             Error("Mesh vertex or triangle count exceeds its 16-bit field");
-        // Retail TF1 draws lit-flat vertices only on cheap water tops and unlit-TS
-        // only with Refract materials; R1Delta draws both black on ordinary ones. So v29
-        // writes other lit-flat surfaces as lit-bump and unlit-TS as unlit.
-        int surfaceFlags = mesh.shaderInfo->surfaceFlags;
-        if (g_game->bspVersion == 29) {
-            const int format = surfaceFlags & S_VERTEX_UNLIT_TS;
-            const bool water = (surfaceFlags & 0x3008) == 0x3008;
-            int replaced = -1;
-            if (format == S_VERTEX_UNLIT_TS && !(surfaceFlags & S_TRANSLUCENT)) replaced = S_VERTEX_UNLIT;
-            else if (format == S_VERTEX_LIT_FLAT && !water && !(surfaceFlags & (S_SKY | S_SKY_2D))) replaced = S_VERTEX_LIT_BUMP;
-            if (replaced >= 0) {
-                static std::set<std::string> warned;
-                if (warned.insert(mesh.shaderInfo->shader.c_str()).second)
-                    Sys_Warning("%s: TF1 does not draw %s vertices here; writing %s\n", mesh.shaderInfo->shader.c_str(),
-                                format == S_VERTEX_UNLIT_TS ? "unlit-TS" : "lit-flat",
-                                replaced == S_VERTEX_UNLIT ? "unlit" : "lit-bump");
-                surfaceFlags = (surfaceFlags & ~S_VERTEX_UNLIT_TS) | replaced;
-            }
-        }
+        const int surfaceFlags = Titanfall::SurfaceFlags(*mesh.shaderInfo);
         Titanfall::Mesh_t &m = Titanfall::Bsp::meshes.emplace_back();
         Titanfall::Bsp::meshCompileFlags.push_back(mesh.shaderInfo->compileFlags);
-        m.const0 = 4294967040;  // :)
         m.flags = surfaceFlags;
         if (g_game->bspVersion != 29) m.cubemap = int8_t(mesh.cubemap);  // see Titanfall2::EmitCubemaps
-        if (g_game->bspVersion == 29 && (mesh.shaderInfo->compileFlags & C_ALPHASHADOW))
-            m.flags |= S_TF1_ALPHA_TEST;
         // Engine surface/decal queries iterate through this index inclusively.
         m.vertexCount = mesh.vertices.size() - 1;
         m.triOffset = Titanfall::Bsp::meshIndices.size();
@@ -524,6 +537,20 @@ void Titanfall::EmitMeshes(const entity_t &e) {
         // Both surface queries and triangle indices add the material-sort base.
         m.vertexOffset = vertexOffset - materialSortOffset;
         MinMax  aabb;
+        for (int k = 0; k < 4; ++k) m.styles[k] = 255;
+        if (baked) {
+            // The texels that bilinear sampling touches, as in retail (36,366 meshes on six maps).
+            m.styles[0] = 0;
+            for (int axis = 0; axis < 2; ++axis) {
+                float lo = mesh.vertices.front().lightmapUV[axis], hi = lo;
+                for (const Shared::Vertex_t &v : mesh.vertices) { lo = std::min(lo, v.lightmapUV[axis]); hi = std::max(hi, v.lightmapUV[axis]); }
+                const int first = std::max(0, static_cast<int>(std::floor(lo - 0.5f)));
+                m.luxelOrigin[axis] = static_cast<int16_t>(first);
+                m.luxelExtents[axis] = static_cast<uint8_t>(std::clamp(static_cast<int>(std::ceil(hi - 0.5f)) - first, 0, 255));
+            }
+        } else {
+            for (int axis = 0; axis < 2; ++axis) { m.luxelOrigin[axis] = -1; m.luxelExtents[axis] = 255; }
+        }
 
         // Save vertices and vertexnormals
         const std::vector<std::array<uint32_t, 2>>  tangents = (vertexFormat == 2 || vertexFormat == 3)
@@ -563,10 +590,16 @@ void Titanfall::EmitMeshes(const entity_t &e) {
 
         // Save MeshBounds
         Titanfall::MeshBounds_t &mb = Titanfall::Bsp::meshBounds.emplace_back();
-        mb.origin = (aabb.maxs + aabb.mins) / 2;
-        mb.extents = (aabb.maxs - aabb.mins) / 2;
-        mb.radius = vector3_length(mb.extents);
-        mb.tanYaw = 0.0f;
+        std::vector<Respawn::BoundsPoint> points;
+        for (const Shared::Vertex_t &v : mesh.vertices) points.push_back({v.xyz[0], v.xyz[1], v.xyz[2]});
+        const Respawn::MeshBox box = Respawn::meshBox(points);
+        // Single precision may round down; the engine culls by these.
+        const auto up = [](double value) { return static_cast<float>(value * (1 + 1e-6) + 1e-4); };
+        mb.origin = Vector3(box.origin[0], box.origin[1], box.origin[2]);
+        mb.extents = Vector3(up(box.extents[0]), up(box.extents[1]), up(box.extents[2]));
+        mb.radius = up(box.radius);
+        mb.tanYaw = static_cast<float>(box.tanYaw);
+        Titanfall::Bsp::meshBoxes.push_back(aabb);
 
         if (baked) {
             Respawn::Bake::Chart &chart = Titanfall::Bsp::lightmapCharts.emplace_back();

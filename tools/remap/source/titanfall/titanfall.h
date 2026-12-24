@@ -52,6 +52,7 @@ namespace Titanfall {
     void         EmitTriggerBrushPlaneKeyValues(entity_t &e);
     void         EmitPlane(const Plane3 &plane);
     void         EmitEntityPartitions();
+    int          SurfaceFlags(const shaderInfo_t &shader);
     uint32_t     EmitTextureData(shaderInfo_t shader);
     void         ClearVertexIndices();
     uint32_t     EmitVertex(Vector3 &vertex);
@@ -70,7 +71,6 @@ namespace Titanfall {
     void         EmitCollisionGrid(entity_t &e);
     void         EmitModelGridCell(entity_t &e);
     void         EmitBrush(brush_t &e);
-    void         EmitGeoSet(MinMax minmax, int index, int flags);
     int          EmitUniqueContents(int flags);
     void         EmitLevelInfoWorldspawn();
     void         EmitLevelInfo();
@@ -246,10 +246,11 @@ namespace Titanfall {
         uint16_t  vertexCount;   // last local vertex index (inclusive)
         uint8_t   vertexType;
         int8_t    cubemap;       // CUBEMAPS index, -1 for unlit meshes
-        uint32_t  const0;
-        uint16_t  unk1;
-        uint16_t  unk2;
-        uint16_t  unk3;
+        // Source's dface_t fields: light styles (255 = none), and the lightmap texels the mesh
+        // samples: first texel and size minus one. All ones on a mesh without a lightmap.
+        uint8_t   styles[4];
+        int16_t   luxelOrigin[2];
+        uint8_t   luxelExtents[2];
         uint16_t  materialOffset;
         uint32_t  flags;
     };
@@ -307,11 +308,9 @@ namespace Titanfall {
     // 0x58 & 0x5A
     struct CMBound_t {
         BasicVector3<int16_t>  origin;
-        uint8_t                unknown0;
-        uint8_t                unknown1;
+        int16_t                cosine;  // -32768 * cosine of the box's yaw, see oriented_bounds.h
         BasicVector3<int16_t>  extents;
-        uint8_t                unknown2;
-        uint8_t                unknown3;
+        int16_t                sine;
     };
 
     // 0x5C
@@ -445,6 +444,7 @@ namespace Titanfall {
         inline std::vector<Mesh_t>                meshes;
         inline std::vector<int>                   meshCompileFlags;
         inline std::vector<MeshBounds_t>          meshBounds;
+        inline std::vector<MinMax>                meshBoxes;  // not a lump: each mesh's axis-aligned box
         inline std::vector<MaterialSort_t>        materialSorts;
         inline std::vector<CMGrid_t>              cmGrid;
         inline std::vector<CMGridCell_t>          cmGridCells;

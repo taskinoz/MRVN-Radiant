@@ -608,6 +608,28 @@ static shaderInfo_t *AllocShaderInfo() {
 
 
 
+/* Titanfall 1 surface flags that follow from the material's own VMT (29 retail maps, see
+   docs/respawn/RESPAWN_TF1_LUMPS.md, "Material flags"); -1 when the VMT is not mounted. */
+static int Tf1VmtFlags(const shaderInfo_t *shader) {
+    std::string material;
+    try { material = Respawn::textureName(shader->shader.c_str()); } catch (const std::runtime_error &) { return -1; }
+    const auto load = [](const std::string &filename, std::string &text) {
+        const MemBuffer file = vfsLoadFile(filename.c_str());
+        if (!file) return false;
+        text.assign(file.data(), file.size());
+        return true;
+    };
+    int flags = 0;
+    for (const auto &[name, flag] : {std::pair("$bumpmap", S_BUMPMAP), std::pair("$translucent", S_TRANSLUCENT),
+                                     std::pair("$vertexcolor", S_VERTEX_COLOUR), std::pair("$vertexalpha", S_VERTEX_COLOUR)}) {
+        Respawn::VmtProperty value;
+        if (!Respawn::resolveVmtProperty("materials/" + material + ".vmt", name, load, value)) return -1;
+        if (value.present && !value.value.empty() && (flag == S_BUMPMAP || std::atof(value.value.c_str()) != 0))
+            flags |= flag;
+    }
+    return flags;
+}
+
 static void ResolveTf1TextureSize(shaderInfo_t *shader) {
     std::string material;
     try { material = Respawn::textureName(shader->shader.c_str()); } catch (const std::runtime_error &) { return; }
@@ -665,6 +687,8 @@ static void FinishShader(shaderInfo_t *si) {
             if (g_game->bspVersion == 29 && strEqual(si->shaderImage->name.c_str(), DEFAULT_IMAGE))
                 ResolveTf1TextureSize(si);
         }
+
+        si->vmtFlags = g_game->bspVersion == 29 ? Tf1VmtFlags(si) : -1;
 
         /* legacy terrain has explicit image-sized texture projection */
         if (si->legacyTerrain && !si->tcGen) {

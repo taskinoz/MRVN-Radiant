@@ -17,12 +17,12 @@ WRITER = Path(__file__).resolve().parents[1] / 'remap/source/titanfall/titanfall
 
 # The docs/respawn/GOALS.md item that compares a lump's meaning with retail. Hand-kept: change
 # it with the goal. Lumps not listed only have the structural checks.
-COMPARED = {35: 'TF1-22', 40: 'TF1-19', 42: 'TF1-19', 54: 'TF1-14', 70: 'TF1-01', 74: 'TF1-03', 75: 'TF1-03',
+COMPARED = {29: 'TF1-08', 35: 'TF1-22', 40: 'TF1-19', 42: 'TF1-19', 54: 'TF1-14', 70: 'TF1-01', 74: 'TF1-03', 75: 'TF1-03',
             82: 'TF1-19', 83: 'TF1-16', 96: 'TF1-10', 97: 'TF1-10', 98: 'TF1-16', 105: 'TF1-13',
             117: 'TF1-04', 118: 'TF1-04',
             **dict.fromkeys((1, 2, 3, 14, 30, 43, 44, 71, 72, 73, 79, 80, 81, *range(85, 96), 123), 'TF1-02'),
             **dict.fromkeys((99, 100, 124, 125, 126, 127), 'TF1-17'), **dict.fromkeys(range(101, 105), 'TF1-18')}
-OPEN = {0: 'TF1-25', 24: 'TF1-25', 29: 'TF1-08', 36: 'TF1-11', **dict.fromkeys((66, 68, 69), 'TF1-09'),
+OPEN = {0: 'TF1-25', 24: 'TF1-25', 36: 'TF1-11', **dict.fromkeys((66, 68, 69), 'TF1-09'),
         **dict.fromkeys((*range(106, 117), 119, 120, 121), 'TF1-05')}
 
 

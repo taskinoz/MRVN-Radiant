@@ -378,8 +378,8 @@ change from a single launch.
 
 **Missing:** cause of bad sessions; full curved/stacked/thrown coverage in both
 runtimes with at least six launches per variant (the R1 branch has four runs and
-one still-rolling throw); validation of `PHYSICS_COLLIDE` model/solid lengths, material tables and
-fluid keydata with nonempty brush/water/submodel fixtures. The 24 November
+one still-rolling throw). `PHYSICS_COLLIDE` contents were checked on 25 December (GOALS.md
+TF1-08). The 24 November
 one-hash replay adds one staged prop drop but no repeated physics launches, so
 it does not advance this gate.
 

@@ -1172,7 +1172,7 @@ the brush sides the rule needs. With remap's own choice an earlier Township buil
   views do not show it; Colony's view 6, an indoor room, does (0.053 against 0.090).
 - **Sky.** remap has no sky at 26% of Kodai's texels that face up, 47% of Township's; most of
   those have some in retail (`skyzeroup.py`). Whether they are visible is not known.
-- The spot exponent selector in the shader is not baked.
+- The spot exponent was not baked (done 24 December 2026).
 - Whether retail TF1 also bakes lights beyond four slots is unknown.
 
 Evidence: `.local/respawn/parity/` (`cap31.out`, `cap31c.out`, builds `r31`, `r31-cubecopy`;
@@ -1292,6 +1292,34 @@ In Northstar (seven views, last row's build, retail's cubemap per mesh except on
 Evidence: `.local/respawn/parity/` (`specfit.py`, `worldspec.py`, `cap33.out`; builds `spd`, `fm`,
 `f3`, `hop1`), `.local/respawn/lighting-survey/` (`onehop.py`, `parts.py`, `parts2.py`, `statfit.py`,
 `lambert.py`, `lambert2.py`), `.local/respawn/light-ab/` (`diag-all.patch`, `hop1c.log`).
+
+## TF1 lights against retail (24 December 2026)
+
+The TF1 maps still hold their light entities. remap compiled those of all 29 maps
+(`tf1rec.py`), and its world-light records were compared with retail's field by field, floats to
+0.1%.
+
+- **All 19,670 records match** in origin, colour, direction, cone, exponent, radius, attenuation,
+  type and flags. The engine lights and shades realtime lights and the sun from these records
+  alone. One extra record remains: mp_lobby's `_ambient` is black, and retail writes no ambient
+  light for it.
+- **Cones follow VRAD's public `ParseLightSpot`.** An `_inner_cone` of 0 means 10 degrees, `_cone`
+  is raised to `_inner_cone` if smaller, and nothing limits it. remap limited cones to 89 degrees
+  and wrote 0 as 0, which was wrong in 414 inner and 182 outer cones. All 17,956 TF1 and TF2 spots
+  that could be paired with an entity follow the rule. Kings Canyon (Season 3) has 393 spots with
+  exactly 10 degrees and none with 0, so the Apex writer does the same.
+- **Exponent.** The shaders fade a cone as `t + sel * (t^2 - t)`: linear at `_exponent` 1, squared
+  at 2. The bake now takes `t^exponent`, as VRAD does. Retail uses anything but 1 on five spots.
+- **Baked lights.** Where one static light gives over 90% of the static light, retail's SKY A over
+  remap's falloff x N.L x cone has a median of 1.00-1.06 for every distance, angle, cone position
+  and strength (seven maps, about 150,000 texels; those below half the predicted light count as
+  shadowed and are left out). This also confirms the sRGB decode's absolute level.
+- **In Titanfall Online**, a point light and spots with a 66/90 cone, exponent 2 and inner cone 0,
+  each baked in one room and realtime in another, agree within about 1% in their lit areas and
+  within 12% in the dimmest part.
+
+Evidence: `.local/respawn/lighting-survey/` (`tf1rec.py`, `cones.py`, `tf1static.py`),
+`.local/respawn/tf1-shaders/blobs/raw_44812.asm`, `.local/respawn/light-ab/cones35/sheet.png`.
 
 ## TF1 and Apex checks (23 December 2026)
 

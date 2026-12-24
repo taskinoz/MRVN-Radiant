@@ -436,6 +436,35 @@ def portal_budget_fixture(folder, command, reports, game):
 
 
 
+def spot_cone_fixture(folder, command, reports, game):
+    # The cone rules of VRAD's ParseLightSpot, which every retail spot follows: an inner cone of
+    # 0 means 10 degrees, the outer cone is at least the inner, and wide cones are kept.
+    cones = {-300: (('0', '50'), (10, 50)), -100: (('66', '90'), (66, 90)),
+             100: (('40', '30'), (40, 40)), 300: (('20', '100'), (20, 100))}
+    path = folder / 'spot-cones.map'
+    path.write_text('{\n"classname" "worldspawn"\n' + box((-512, -512, -16), (512, 512, 0), 'bump') + '\n}\n' +
+        entity(classname='light_environment', origin='0 0 400', angles='80 90 0', pitch='-80',
+               _light='255 255 255 400', _ambient='0 0 0 0') +
+        entity(classname='info_player_start', origin='0 -400 8') +
+        ''.join(entity(classname='light_spot', origin=f'{x} 0 200', angles='90 0 0', pitch='-90',
+                       _light='255 255 255 400', _distance='400', _inner_cone=keys[0], _cone=keys[1])
+                for x, (keys, _) in cones.items()), encoding='utf-8')
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    data = path.with_suffix('.bsp').read_bytes()
+    lump = inspect(path.with_suffix('.bsp'))['lumps'][0x36]
+    size = 100 if game == 'titanfallonline' else 112
+    found = {}
+    for k in range(lump['offset'], lump['offset'] + lump['length'], size):
+        if struct.unpack_from('<i', data, k + 0x34)[0] == 2:
+            found[round(struct.unpack_from('<f', data, k)[0])] = [
+                round(math.degrees(math.acos(c)), 1) for c in struct.unpack_from('<2f', data, k + 0x3C)]
+    expected = {x: list(map(float, degrees)) for x, (_, degrees) in cones.items()}
+    if found != expected:
+        raise RuntimeError(f'{game} spot cones {found}, expected {expected}')
+    reports.append({'game': game, 'fixture': 'spot-cones', 'issues': []})
+
+
 def lightmap_split_fixture(folder, command, reports, game):
     # A lit floor about 1,500 texels long at 16 units per texel: larger than a
     # 1,024-texel page, it must be cut into page tiles, not shrunk as a whole.
@@ -1875,6 +1904,7 @@ def main():
             apex_probe_placement_fixture(folder, command, reports, game)
             apex_shadow_environments_fixture(folder, command, reports, game)
             apex_bake_fixture(folder, command, reports, game)
+            spot_cone_fixture(folder, command, reports, game)
         if game != "apexlegends":
             tangent_checks(bsp, game == "titanfallonline")
             if game == "titanfallonline":
@@ -2169,8 +2199,10 @@ def main():
             tf1_shadow_fixture(folder, command, reports, game)
             tf1_realtime_light_fixture(folder, command, reports, game)
             tf1_editorclass_fixture(folder, command, reports, game)
+            spot_cone_fixture(folder, command, reports, game)
         if game == "titanfall2":
             lightmap_split_fixture(folder, command, reports, game)
+            spot_cone_fixture(folder, command, reports, game)
             submodel_path = folder / 'submodel-bounds.map'
             submodel_path.write_text('{\n"classname" "worldspawn"\n' +
                 box((0,0,0),(64,64,64),'bump') + '\n}\n' +

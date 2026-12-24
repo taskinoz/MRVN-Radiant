@@ -708,15 +708,21 @@ void Titanfall2::CollectLight(const entity_t &e) {
         }
 
         if (spot) {
-            const double outer = std::clamp(DoubleForKey(e, "_cone", 45), 1.0, 89.0);
-            const double inner = std::clamp(DoubleForKey(e, "_inner_cone", outer * 0.5), 0.0, outer);
+            // As VRAD's ParseLightSpot: an inner cone of 0 means 10 degrees and the outer cone is
+            // at least the inner, with no upper limit. All 17,956 retail TF1 and TF2 spots with
+            // one light at their origin follow it; many have a 90-degree cone.
+            double outer = DoubleForKey(e, "_cone", 45);
+            double inner = DoubleForKey(e, "_inner_cone", outer * 0.5);
+            if (inner == 0) inner = 10;
+            outer = std::max(outer, inner);
             light.direction = SpotDirection(e);
             light.cosOuter = std::cos(outer * Pi / 180);
             light.cosInner = std::cos(inner * Pi / 180);
             pending.record.normal = Vector3(light.direction.x, light.direction.y, light.direction.z);
             pending.record.stopdot = light.cosInner;
             pending.record.stopdot2 = light.cosOuter;
-            pending.record.exponent = DoubleForKey(e, "_exponent", 1);
+            light.exponent = DoubleForKey(e, "_exponent", 1);
+            pending.record.exponent = light.exponent;
         } else {
             pending.record.normal = Vector3(1, 0, 0);
         }

@@ -42,6 +42,18 @@ int main() {
             const V3 d = decodeRGBM(encodeRGBM({v, v * 0.5, v * 0.25}));
             require(near(d.x, v, v * 0.02 + 0.0002) && near(d.z, v * 0.25, v * 0.02 + 0.0002), "RGBM round trip");
         }
+        // Spot fade between the cones: linear at exponents 0 and 1, squared at 2.
+        Light cone;
+        cone.type = LightType::Spot;
+        cone.direction = {0, 0, -1};
+        cone.cosInner = 1;
+        cone.cosOuter = 0;
+        const V3 slant{std::sqrt(0.75), 0, -0.5};
+        require(near(spotFactor(cone, slant), 0.5, 1e-9), "Spot fade is linear in the cosine");
+        cone.exponent = 0;
+        require(near(spotFactor(cone, slant), 0.5, 1e-9), "Exponent 0 is linear");
+        cone.exponent = 2;
+        require(near(spotFactor(cone, slant), 0.25, 1e-9), "Exponent 2 is squared");
         // Bytes are sRGB: half the peak is byte 188, not 128.
         const auto half = encodeRGBM({0.015625, 0.015625 / 2, 0});
         require(half[3] == 0 && half[0] == 255 && half[1] == 188, "SKY A colour is sRGB-encoded");

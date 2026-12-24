@@ -340,8 +340,20 @@ edges.
   - Closed 19 December 2026 from the same shader: the plane is `uint4`, four 8-bit
     hardware-light indices (255 ends the list; index + 32 in `s_globalLights`). There are no
     other channels; local lights shadow through realtime shadow maps.
-- [ ] **TF1-14 Light brightness equivalence** `[unproven]`: point, spot, sun and
+- [x] **TF1-14 Light brightness equivalence** `[unproven]`: point, spot, sun and
   `_pbr_falloff` lights against retail captures.
+  - Closed 24 December 2026, by comparing data instead of captures; see
+    [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#tf1-lights-against-retail-24-december-2026).
+    - **Realtime lights and suns:** remap writes the same world-light record as retail for all
+      19,670 records of the 29 maps (colour, falloff, cone, direction, type, flags). 596 cone
+      values were wrong before: remap limited cones to 89 degrees and kept an inner cone of 0.
+    - **Baked lights:** on seven maps retail's SKY A is 1.00-1.06 times remap's formula at the
+      median, at every distance, angle, cone position and strength.
+    - **In Titanfall Online:** four lights (point, 66/90 cone, exponent 2, inner cone 0), baked and
+      realtime, agree within about 1% in their lit areas.
+    - No retail TF1 light has `_pbr_falloff`.
+    - Evidence: `.local/respawn/lighting-survey/` (`tf1rec.py`, `cones.py`, `tf1static.py`),
+      `.local/respawn/light-ab/cones35/sheet.png`.
 - [x] **TF1-15 Light style runtime probe** `[missing]`: never run on TF1 (TF2
   showed no effect). Feeds ALL-09.
   - Done 27 November 2026: style 2 on all three spot records; 12 frames over

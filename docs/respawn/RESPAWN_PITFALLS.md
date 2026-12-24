@@ -141,6 +141,9 @@ Still to watch:
   VTFs use low-res format -1 (size 0) or DXT1 (13, with a size), depth >= 1 from 7.2,
   and a nonzero bumpmap scale. `build_tf1_package.py` now checks shipped VTFs for this
   (`texture_issues` in the manifest; `--strict` fails).
+  - The texture can come from another addon in `r1/addonlist.txt`: an old addon's bad VTF stopped
+    every test map that named the same material (25 December 2026). A material that is missing
+    altogether is harmless. Give test maps stock materials, or remove the old addon.
 - **R1Delta 5.0.10 and TFO load retail materials from every map.** R1Delta logs
   `VPK ready: 30 archives, 71764 files` at startup; TFO reads `Data/*.pkg`. A custom
   map using `world/concrete/colony_concrete_panel_blue` (in `mp_colony`'s VPK, not

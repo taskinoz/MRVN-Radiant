@@ -324,10 +324,17 @@ edges.
 
 ### Collision and physics
 
-- [ ] **TF1-07 Physics launch breadth** `[unproven]`: six R1Delta launches of
+- [x] **TF1-07 Physics launch breadth** `[unproven]`: six R1Delta launches of
   the props fixture are stable. Still needed: curved, stacked and thrown
   variants with at least six launches each, plus a retail control in the same
   harness.
+  - Closed 25 December 2026: six R1Delta launches of 13 crates, and six of retail Angel City
+    ([results](RESPAWN_TF1_LUMPS.md#physics-launches-25-december-2026)).
+    - Curved floor and throws end within 0.3 units and two degrees every time. All 24 stacked
+      crates end on the floor or on each other. Two of three flat drops repeat exactly.
+    - The third, over the map's origin, ended somewhere else in every launch and once fell through
+      the floor. Something at the origin pushes it; not explained. Don't test drops at (0, 0).
+    - Evidence: `.local/respawn/light-ab/` (`drop43/`, `retail43/`, `r1drop43.py`).
 - [x] **TF1-08 `PHYSICS_COLLIDE` contents** `[unproven]`: model/solid lengths,
   material tables and fluid keydata with nonempty brush, water and submodel
   fixtures.
@@ -869,10 +876,21 @@ check; only the TFO-specific gaps are listed here.
   dialogue and sound fixes, so there is no claim for unmodified Core 135.
 - [ ] **TFO-02 Physics launch variance** `[research]`: a bad TFO launch sinks
   every crate. Find the cause, then run six launches per variant.
-- [ ] **TFO-03 Water and crate drops** `[unproven]`: these currently work only
+  - 25 December 2026: it is TFO's runtime, not our maps
+    ([results](RESPAWN_TF1_LUMPS.md#physics-launches-25-december-2026)).
+    - **Retail has it too:** 2 of 3 launches of retail Angel City were bad, and 5 of 9 of our fixture.
+      R1Delta had none in 12 launches of the same two maps. TFO's good Angel City launch agrees with
+      R1Delta on 11 of 12 crates.
+    - **Ruled out:** floor height, the stored collision data (same fields as retail), floating-point
+      modes, and the globals of `vphysics.dll`.
+    - **Lead:** TFO's `vphysics.dll` allocates through tcmalloc; the older TFO build that R1Delta
+      ships does not. Not tested, as it means swapping a DLL in the game.
+    - Until then: judge physics in R1Delta, or in TFO only in launches where a control crate on a
+      flat floor rests at +0.5.
+- [x] **TFO-03 Water and crate drops** `[unproven]`: these currently work only
   in some launches.
-  - 25 December 2026: eight crates in four pools gave the same result in two launches (TF1-11).
-    The failing launches have not been seen again; more launches are needed.
+  - Closed 25 December 2026: the failing launches are TFO-02, and are not about water. In good
+    launches crates float in four pools, the same twice (TF1-11).
 - [x] **TFO-04 Projected shadows** `[unproven]`: same gate as TF1-17. TFO has
   the stronger shadow evidence but no controlled image comparison.
   - Closed 25 December 2026 with TF1-17, whose captures are from TFO.

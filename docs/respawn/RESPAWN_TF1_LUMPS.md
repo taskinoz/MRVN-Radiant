@@ -809,8 +809,8 @@ empty lump or with `physics_triangles.py` hulls (1 and 0 of 12); see GOALS.md TF
   VPhysics drops pass in TFO. The new six-surface sweep fixture covers 156
   front-facing world ray/hull cases. Exact convex merging fixes the reproduced
   compatible-brush shared-edge misses, and all 156 merged-brush results agree
-  across TF1/TF2. Four dome triangle hull comparisons remain unresolved;
-  backfaces, transformed patch entities and other orientations still need coverage.
+  across TF1/TF2. Other orientations, backfaces, brush entities and Titan hulls were
+  [checked on 25 December](RESPAWN_TRICOLL_PORTALS.md#tf1-patches-in-every-orientation-25-december-2026).
   See [the sweep study](RESPAWN_TRICOLL_PORTALS.md#swept-patch-comparison-4-5-november-2026).
 - **VPhysics validation:** isolated flat-patch drops passed, but curved surfaces,
   other physics shapes and speeds, broader buoyancy cases, underwater cells and
@@ -818,8 +818,22 @@ empty lump or with `physics_triangles.py` hulls (1 and 0 of 12); see GOALS.md TF
   above verifies emitted-fluid buoyancy for one scene.
 - **TRICOLL_BEVEL_INDICES:** written with the functional rule, as TF2. It is a
   superset of Angel City's retail lists; exact retail selection remains open.
-- **LEAF_WATER_DATA:** records are generated for water, but the cell assignment
-  heuristic remains unverified, particularly for single-cell maps.
+
+### Water draw bits
+
+Fitted to retail; no game code for it was found. The engine draws the scene above and under the
+water separately. A mesh and a static prop have one bit for each:
+
+| | Above | Under |
+| --- | --- | --- |
+| `MESHES` flags | 0x100000 | 0x200000 |
+| `sprp` flags | 4 | 8 |
+
+An object gets the first when a dry cell refers to it and the second when a wet cell does (one with a
+`LEAF_WATER_DATA` record). All 179,862 referenced world meshes and all 447,825 static props of the
+retail TF1 maps follow this (`wmesh42.py`), among them 1,190 props with 8 alone. remap wrote 4 on
+every prop, so TFO did not draw a sunken prop from under water; it does now. A wet cell that reaches
+above its surface, as on a map with a single cell, counts as both. Retail has none.
 
 ### Underwater draw follow-up (15 November 2026)
 

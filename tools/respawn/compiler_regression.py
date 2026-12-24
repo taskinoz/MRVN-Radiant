@@ -553,13 +553,15 @@ def prop_light_fixture(folder, command, reports, game):
     mdl = bytearray(256)
     struct.pack_into('<4sIi', mdl, 0, b'IDST', 52 if tf1 else 53, 77)
     struct.pack_into('<3f', mdl, 92 if tf1 else 96, 8, 0, 40)
+    struct.pack_into('<6f', mdl, 104 if tf1 else 108, -32, -16, 0, 32, 48, 64)
     phy = box_phy(77, 32, 64)
     target.write_bytes(bytes(mdl) if tf1 else bytes(mdl) + phy)
     if tf1:
         target.with_suffix('.phy').write_bytes(phy)
     prop = lambda x, **keys: entity(classname='prop_static', model=model, origin=f'{x} 0 64', _cullradius='64', **keys)
     props = (prop(-512), prop(-128, disableshadows='1'), prop(256, modelscale='2', angles='0 90 0', skin='3', solid='0'),
-             prop(700, flags='6', _remap_prop_lighting_origin='700 0 300'))
+             prop(700, flags='6', _remap_prop_lighting_origin='700 0 300'),
+             entity(classname='prop_static', model=model, origin='900 -300 64', angles='0 90 0', modelscale='2', disableshadows='1'))
     found = {}
     for name, extra in (('prop-light', ''), ('prop-light-all', '"_remap_all_shadow_casters" "1"\n')):
         path = folder / f'{name}.map'
@@ -584,6 +586,11 @@ def prop_light_fixture(folder, command, reports, game):
         tree = {v[0] - ((sky + 63) & ~63) for v in struct.iter_unpack('<H', lump(0x64))}
         if tree != {0, 2, 3}:
             raise RuntimeError(f'{game} {name}: props {sorted(tree)} are in the shadow tree')
+        # The last prop has neither an editor copy nor "_cullradius": the box in its .mdl bounds it.
+        objects = [v[0] for v in struct.iter_unpack('<H', lump(0x78))]
+        box5 = struct.unpack_from('<3ff3f', lump(0x79), 32 * objects.index(((sky + 63) & ~63) + 4))
+        if max(abs(a - b) for a, b in zip(box5[:3] + box5[4:], (804, -364, 64, 932, -236, 192))) > 0.1:
+            raise RuntimeError(f'{game} {name}: bounds of the prop without an editor copy {box5}')
         own = [v[0] for v in struct.iter_unpack('<I', lump(0x66))]
         refs = [(v[:3], v[3]) for v in struct.iter_unpack('<3fI' if tf1 else '<3fIi', lump(0x68))]
         sunlit = [struct.unpack_from('<h', lump(0x65), 48 * i + 30)[0] / 8192 for i in range(lumps[0x65]['length'] // 48)]
@@ -605,7 +612,7 @@ def prop_light_fixture(folder, command, reports, game):
             start = parse_directory(lump(0x23), lumps[0x23]['offset'])[0]['relative_offset']
             sprp = decode_sprp_v12(lump(0x23)[start:])['placements']
             fields = [(p[9], p[10], p[11], p[28]) for p in sprp]
-            if fields != [(6, 4, 0, 1), (6, 0x14, 0, 1), (0, 4, 3, 2), (6, 6, 0, 1)]:
+            if fields != [(6, 4, 0, 1), (6, 0x14, 0, 1), (0, 4, 3, 2), (6, 6, 0, 1), (6, 0x14, 0, 2)]:
                 raise RuntimeError(f'TF1 static prop solid, flags, skin and scale: {fields}')
     lit, every = found['prop-light'], found['prop-light-all']
     bottom = lambda tris, z: sum(all(abs(v[2] - z) < 0.01 for v in t) for t in tris)
@@ -614,6 +621,43 @@ def prop_light_fixture(folder, command, reports, game):
     if not (bottom(every, -32) and bottom(every, 200) and bottom(lit, 0) and bottom(lit, 216)):
         raise RuntimeError(f'{game}: sunlit faces missing from the shadow meshes')
     reports.append({'game': game, 'fixture': 'prop-light', 'issues': []})
+
+
+def refract_fixture(folder, command, reports):
+    """Retail TF1 draws Refract materials (airbase, corporate) with unlit-TS vertices; other
+    surfaces of that type become unlit, as R1Delta draws them black."""
+    path = folder / 'refract.map'
+    path.write_text('{\n"classname" "worldspawn"\n' + box((-256, -256, -16), (256, 256, 0), 'bump') + '\n'
+                    + box((-64, 0, 0), (64, 4, 128), 'refract') + '\n' + box((-64, 64, 0), (64, 68, 128), 'ts') + '\n}\n'
+                    + entity(classname='info_player_start', origin='0 -100 8'), encoding='utf-8')
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    bsp = path.with_suffix('.bsp')
+    issues = validate(bsp)['issues']
+    records = load_records(bsp, inspect(bsp))
+    # Flags and vertex type of both kinds of unlit mesh, as mp_airbase has them.
+    kinds = {(mesh[-1] & 0x100610, mesh[4], records[82][mesh[-2]][1]) for mesh in records[80] if mesh[-1] & 0x400}
+    if issues or kinds != {(0x100610, 3, -1), (0x100400, 0, -1)} or not records[74]:
+        raise RuntimeError(f'TF1 refract surfaces: {issues} {kinds}, {len(records[74])} unlit-TS vertices')
+    reports.append({'game': 'titanfallonline', 'fixture': 'tf1-refract', 'issues': []})
+
+
+def many_props_fixture(folder, command, reports, game):
+    """16,900 props in one cell, like retail Angel City's 18,364: no tree node may pass 255 children.
+    Large props at one edge, like its vistas, keep the merge going."""
+    path = folder / 'many-props.map'
+    path.write_text('{\n"classname" "worldspawn"\n"_viewportals" "0"\n' + box((-4096, -4096, -32), (4096, 4096, 0), 'bump') + '\n}\n'
+                    + entity(classname='info_player_start', origin='0 0 8')
+                    + ''.join(entity(classname='prop_static', model='models/compat/many.mdl', _cullradius='3000' if x > 127 else '16',
+                                     disableshadows='1', origin=f'{60 * x - 3870} {60 * y - 3870} 32')
+                              for x in range(130) for y in range(130)), encoding='utf-8')
+    with path.with_suffix('.log').open('wb') as log:
+        if subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT).returncode:
+            raise RuntimeError(f'{game}: 16,900 static props do not compile')
+    issues = validate(path.with_suffix('.bsp'))['issues']
+    if issues:
+        raise RuntimeError(f'{game} many-props: {issues}')
+    reports.append({'game': game, 'fixture': 'many-props', 'issues': []})
 
 
 def lightmap_split_fixture(folder, command, reports, game):
@@ -1966,6 +2010,7 @@ def main():
         ''.join(f'\ntextures/compat/{name}\n{{\n $contentflag nonsolid\n $contentflag {fluid}\n}}\n'
                 for name, fluid in (('water', 'water'), ('water_alt', 'water'), ('slime', 'slime'))), encoding="utf-8")
     with (shaders / "compat.shader").open('a', encoding='utf-8') as stream:
+        stream.write('\ntextures/compat/refract\n{\n $shadertype Refract\n}\n')
         for kind in ('hint', 'skip', 'areaportal'):
             stream.write(f'\ntextures/compat/{kind}\n{{\n $shadertype LitBumpGeneric\n'
                          f' $contentflag nonsolid\n $compileflag nodraw\n $compileflag {kind}\n}}\n')
@@ -2062,6 +2107,8 @@ def main():
             if game == "titanfallonline":
                 tf1_cubemap_fixture(folder, command, reports)
                 prop_light_fixture(folder, command, reports, game)
+                many_props_fixture(folder, command, reports, game)
+                refract_fixture(folder, command, reports)
                 initial_records = load_records(bsp, inventory)
                 water_draw_checks(initial_records)
                 if any(texture[-1] & 0x300000 for texture in initial_records[2]):

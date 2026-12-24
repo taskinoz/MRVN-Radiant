@@ -51,7 +51,8 @@ Compiler fixes found by this round:
 - **Brush models without drawn faces** (nodraw triggers) get real bounds. They
   had inverted ones and R1Delta stopped with "backwards mins/maxs".
 - **Vertex formats:** v29 writes non-water lit-flat as lit-bump and unlit-TS
-  as unlit, with a warning. A surface only draws when its vertex format suits
+  as unlit, with a warning. Unlit-TS stays with `$shadertype Refract`, for
+  materials of the engine's Refract shader, the only use in retail. A surface only draws when its vertex format suits
   its material's shader: a lightmapped VMT on unlit vertices is still black.
 - **Empty-world physics stub:** its ledges no longer name retail CM brushes.
 
@@ -227,7 +228,8 @@ current report is `.local/respawn/phase2-geometry-final/lump-audit.json`.
   engine builds its virtual-mesh hulls at load; the unresolved bytes and known
   runtime fallback are described in [TF1 notes](RESPAWN_TF1_LUMPS.md).
 - VERTEX_UNLIT_TS and VERTEX_BLINN_PHONG have writer paths but no payload in
-  these four maps. Add dedicated fixtures before calling them validated.
+  these four maps. Of all 29, Airbase and Corporate use the first, for Refract
+  materials (TF1-03); the second is always empty.
 - The baseline has no lights, water or static props. Empty lumps provide no
   evidence for those features. The checklist deliberately leaves **semantic
   parity unverified** for every row; a successful parse alone cannot close it.

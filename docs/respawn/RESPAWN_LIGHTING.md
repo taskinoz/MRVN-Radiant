@@ -1398,7 +1398,7 @@ placement; see [RESPAWN_TF1_LUMPS.md](RESPAWN_TF1_LUMPS.md).
 one, but outside those bounds it returns that highest probe, which sees the open sky. remap's lowest
 probes are 24 units above the lowest floor, and small characters are looked up below that. So on a
 map's lowest floor they were lit as if outdoors; by the code, the same holds beyond the outermost
-probes sideways. On the 60 retail TF1 and TF2 maps checked no spawn or AI node is outside the box,
+probes sideways. On the 63 retail TF1 and TF2 maps checked no spawn or AI node is outside the box,
 because probes far from play, thousands of units below, stretch it. remap now adds two references
 1,024 units beyond opposite corners, pointing at existing probes. TF2's loader stores no bounds, so
 TF2 maps do not get them.

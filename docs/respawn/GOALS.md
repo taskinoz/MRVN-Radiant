@@ -247,8 +247,16 @@ edges.
   written lump types have no schema in `validate_records.py`, and semantic
   parity is unverified for every row of
   [RESPAWN_TF1_LUMP_CHECKLIST.md](RESPAWN_TF1_LUMP_CHECKLIST.md).
-- [ ] **TF1-03 Unused vertex formats** `[unproven]`: `VERTEX_UNLIT_TS` and
+- [x] **TF1-03 Unused vertex formats** `[unproven]`: `VERTEX_UNLIT_TS` and
   `VERTEX_BLINN_PHONG` have writer paths but no fixture.
+  - Closed 25 December 2026, on 29 TF1 and 36 TF2 retail maps.
+    - **Unlit-TS is for `Refract` materials.** Two TF1 maps use it: a glass table on Airbase (46
+      vertices) and falling water on Corporate (8). `$shadertype Refract` now writes it with retail's
+      flags; other unlit-TS surfaces still become unlit, as they draw black.
+    - **In TFO** retail's glass refracts the wall behind it. It did with unlit vertices too, with
+      slightly different distortion, so this matches the format rather than fixing a visible fault.
+    - **Blinn-Phong** vertices are empty in all 65 maps and remap never writes them.
+    - The `tf1-refract` regression fixture covers it. Evidence: `.local/respawn/light-ab/refr38/`.
 - [ ] **TF1-04 Corpus coverage** `[unproven]`: one generated fixture for every
   lump the retail corpus populates, each validated and loaded.
 
@@ -457,7 +465,7 @@ edges.
     `--material-files` now also installs a package's `models/`; before,
     the custom model was missing and TFO drew the error model.
   - Still open: custom shaders; a load from the zip on a clean profile.
-- [ ] **TF1-22 Static props on a real package** `[partial]`: the `sprp v12`
+- [x] **TF1-22 Static props on a real package** `[partial]`: the `sprp v12`
   fix has not been checked on a nontrivial packaged map.
   - **Static props were never drawn (fixed 7 December 2026).** remap gave
     them cell object references from `meshCount`; all 17 retail TF1 maps
@@ -468,7 +476,21 @@ edges.
     too; maps compiled before the fix fail it and need a recompile.
   - 25 December 2026: the prop keys TF1 ignored (scale, flags, skin, solid, fades) are written, and
     solid, flags, skin and scale decode as set (`prop-light` fixture).
-  - Still open: a large packaged map with many props.
+  - Closed 25 December 2026: every static prop of retail Wargames (8,940) and Angel City (18,364) was
+    put through `prop_static` into a sealed shell and packaged with `--strict`.
+    - All placements match retail's records: position, angles, scale, solid, flags, skin, fades and
+      collision words, and the opaque/translucent split. Leaf numbers and padding differ.
+    - In TFO, 250 traces through props start clear in both maps: 129 stop on the same surface, 121 stop
+      earlier in retail (its walls and floors are not in ours) and none stop earlier in ours. Angel
+      City's trees, crates and buildings stand in the same places from five spawn points. Wargames'
+      retail views were caught in the match intro and show nothing.
+    - **Found and fixed:** one TF1 cell with more than about 16,000 objects could stop the compile
+      with "Visibility tree exceeds native count/index fields" (`many-props` fixture).
+    - **No editor copy needed:** a prop with only its game `.mdl` in the assets is now bounded by the
+      box in that file, which contains retail's own bounds on all seven maps compared (83,061
+      props, 100.0%).
+    - Evidence: `.local/respawn/light-ab/props38/` (`mp_angel_city/sheet.png`), `props38.py`,
+      `.local/respawn/lighting-survey/propbounds.py`.
 
 ### Entities, modes and gameplay
 

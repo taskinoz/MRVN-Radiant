@@ -196,7 +196,8 @@ TF1 maps with light entities run the Titanfall 2 bake (see
 **Static prop fields** (`sprp` v12) in retail: solid 6 or 0; flags 4, `0x14` (no shadow) or 6 (own
 lighting origin); skin 0; a uniform scale; fade distances equal to each other, or -1. Since 25
 December 2026 `prop_static` sets them from `solid`, `flags`, `disableshadows`, `skin`, `modelscale`,
-`fademindist`, `fademaxdist` and `fadescale`.
+`fademindist`, `fademaxdist` and `fadescale`. A model without an editor copy is bounded by
+`_cullradius`, or by the hull box in its `.mdl` (offset 104 in v52, 108 in v53).
 
 TF1 has no LIGHTPROBE_PARENT_INFOS, SHADOW_ENVIRONMENTS or RTL page lumps. Static
 prop object ids follow straight after the world meshes, not TF2's 64-aligned base.

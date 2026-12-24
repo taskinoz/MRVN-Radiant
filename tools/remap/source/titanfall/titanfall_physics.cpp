@@ -471,6 +471,10 @@ void Titanfall::EmitPhysicsModel(const entity_t &e, int modelIndex) {
                     surface = side.shaderInfo;
             const float surfaceZ = brush.minmax.maxs.z();
             if (!std::isfinite(surfaceZ)) Error("Nonfinite water surface height");
+            // A water record and its fluid hold one height, and every retail surface is level.
+            if (std::none_of(brush.sides.begin(), brush.sides.end(), [](const side_t &side) {
+                    return !side.bevel && !side.winding.empty() && side.plane.normal().z() > 0.999f; }))
+                Sys_Warning("Water brush without a level top at z %.0f: objects float at that height\n", surfaceZ);
             Water &water = waters[{surfaceZ, contents, surface ? surface->shader.c_str() : ""}];
             water.ledges.push_back(std::move(ledge));
             water.contents = contents;
@@ -636,28 +640,47 @@ void Titanfall::AssignWaterCells() {
                     "cells (_viewportals), which split at the water surface, as in retail\n",
                     assigned ? "marked wet as a whole" : "not marked wet");
 
-    // Visibility references are conservative: a mesh can cross several cells.
-    // Preserve its normal draw bit and also allow the underwater pass wherever
-    // a wet cell can see it. Sky has its own render pass; prop IDs follow world
-    // meshes in this namespace and must not be interpreted as brush-model IDs.
+    // The engine draws the scene above and under the water separately, and meshes and static
+    // props have a bit for each. Retail sets them from the cells that refer to the object: all
+    // 179,862 referenced world meshes and 447,825 props of the TF1 maps follow this. A wet cell
+    // that reaches above its surface counts as both; retail has none, as cells are split there.
+    // The sky has its own pass.
     if (assigned && !Titanfall::Bsp::models.empty()) {
         const auto &world = Titanfall::Bsp::models.front();
         const auto &references = Titanfall::Bsp::objReferences;
-        std::size_t marked = 0;
+        constexpr uint8_t kAbove = 1, kUnder = 2;
+        std::vector<uint8_t> use;
         for (std::size_t i = 0; i < cells.size() && i < nodes.size(); ++i) {
-            if (cells[i].leafWaterData < 0) continue;
+            uint8_t bits = kAbove;
+            if (cells[i].leafWaterData >= 0) {
+                const float top = i < bounds.size() ? bounds[i].maxs.z() : nodes[i].maxs.z();
+                bits = top > Titanfall::Bsp::leafWaterData[cells[i].leafWaterData].surfaceZ + 1.0f ? kAbove | kUnder : kUnder;
+            }
             const auto &root = nodes[i];
             const std::size_t end = std::min(references.size(), std::size_t(root.objRef) + root.totalRefCount);
             for (std::size_t j = root.objRef; j < end; ++j) {
                 const std::size_t index = references[j];
-                if (index < world.firstMesh || index >= std::size_t(world.firstMesh) + world.meshCount) continue;
-                auto &mesh = Titanfall::Bsp::meshes[index];
-                if (!(mesh.flags & S_SKY) && !(mesh.flags & S_TF1_UNDERWATER_DRAW)) {
-                    mesh.flags |= S_TF1_UNDERWATER_DRAW;
-                    ++marked;
-                }
+                if (index >= use.size()) use.resize(index + 1);
+                use[index] |= bits;
             }
         }
+        std::size_t marked = 0, markedProps = 0;
+        for (std::size_t index = world.firstMesh; index < use.size() && index < std::size_t(world.firstMesh) + world.meshCount; ++index) {
+            auto &mesh = Titanfall::Bsp::meshes[index];
+            if (!use[index] || (mesh.flags & S_SKY)) continue;
+            mesh.flags &= ~(S_MESH_UNKNOWN | S_TF1_UNDERWATER_DRAW);
+            if (use[index] & kAbove) mesh.flags |= S_MESH_UNKNOWN;
+            if (use[index] & kUnder) { mesh.flags |= S_TF1_UNDERWATER_DRAW; ++marked; }
+        }
+        // As in EmitStaticProp: props follow the world meshes, from the next multiple of 64.
+        const std::size_t propBase = (Titanfall::Bsp::levelInfo.at(0).firstSkyMeshIndex + 63u) & ~63u;
+        for (std::size_t index = propBase; index < use.size() && index - propBase < Titanfall::Bsp::gameLumpProps.size(); ++index) {
+            if (!use[index]) continue;
+            auto &prop = Titanfall::Bsp::gameLumpProps[index - propBase];
+            prop.flags = int8_t((prop.flags & ~12) | (use[index] & kAbove ? 4 : 0) | (use[index] & kUnder ? 8 : 0));
+            if (use[index] & kUnder) ++markedProps;
+        }
+        Sys_Printf("%9zu static props enabled for underwater drawing\n", markedProps);
         Sys_Printf("%9zu world meshes enabled for underwater drawing\n", marked);
     }
 }

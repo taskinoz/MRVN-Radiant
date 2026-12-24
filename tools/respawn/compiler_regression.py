@@ -820,6 +820,39 @@ def many_props_fixture(folder, command, reports, game):
     reports.append({'game': game, 'fixture': 'many-props', 'issues': []})
 
 
+def water_props_fixture(folder, command, reports, game):
+    """A prop only in water is drawn there (flag 8), a dry one above it (4), one across the surface both."""
+    walls = [((-528, -528, -16), (528, 528, 0)), ((-528, -528, 512), (528, 528, 528)),
+             ((-528, -528, 0), (-512, 528, 512)), ((512, -528, 0), (528, 528, 512)),
+             ((-512, -528, 0), (512, -512, 512)), ((-512, 512, 0), (512, 528, 512))]
+    path = folder / 'water-props.map'
+    level = box((-512, -512, 0), (512, 512, 200), 'water')
+    # The second pool's top slopes: it still floats objects at its highest point, with a warning.
+    sloped = level.replace('{\n', '{\n( 512 0 100 ) ( -512 512 190 ) ( 512 512 100 ) compat/water 0 0 0 1 1 0 0 0\n', 1)
+    for name, water in (('level', level), ('sloped', sloped)):
+        path.write_text('{\n"classname" "worldspawn"\n' + '\n'.join([box(*wall, 'bump') for wall in walls] + [water]) + '\n}\n'
+                        + entity(classname='info_player_start', origin='0 0 300')
+                        + ''.join(entity(classname='prop_static', model='models/compat/many.mdl', _cullradius='16',
+                                         disableshadows='1', origin=f'0 0 {z}') for z in (64, 200, 400)), encoding='utf-8')
+        with path.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        warned = b'Water brush without a level top' in path.with_suffix('.log').read_bytes()
+        if warned != (name == 'sloped'):
+            raise RuntimeError(f'{game} water-props: level-top warning {warned} for the {name} pool')
+        if name == 'sloped':
+            continue
+        bsp = path.with_suffix('.bsp')
+        records = load_records(bsp, inspect(bsp))
+        water_draw_checks(records)
+        lump = inspect(bsp)['lumps'][35]
+        data = bsp.read_bytes()[lump['offset']:lump['offset'] + lump['length']]
+        start = parse_directory(data, lump['offset'])[0]['relative_offset']
+        flags = [p[10] & 12 for p in decode_sprp_v12(data[start:])['placements']]
+        if flags != [8, 12, 4]:
+            raise RuntimeError(f'{game} water-props: draw flags {flags}, not [8, 12, 4]')
+    reports.append({'game': game, 'fixture': 'water-props', 'issues': []})
+
+
 def lightmap_split_fixture(folder, command, reports, game):
     # A lit floor about 1,500 texels long at 16 units per texel: larger than a
     # 1,024-texel page, it must be cut into page tiles, not shrunk as a whole.
@@ -1653,6 +1686,17 @@ def water_draw_checks(records):
                 required.add(index)
                 if not records[80][index][-1] & 0x200000:
                     raise RuntimeError(f'wet cell {cell} references above-only world mesh {index}')
+    # Retail: bit 0x100000 for a mesh seen from dry cells, 0x200000 from wet ones.
+    if any(row[3] >= 0 for row in records[107]):
+        use = {}
+        for cell, row in enumerate(records[107]):
+            root = records[119][cell]
+            for (index,) in records[120][root[10]:root[10]+root[5]]:
+                use[index] = use.get(index, 0) | (0x200000 if row[3] >= 0 else 0x100000)
+        for index in range(first, first + count):
+            flags = records[80][index][-1]
+            if index in use and not flags & 4 and flags & 0x300000 != use[index]:
+                raise RuntimeError(f'world mesh {index} has water bits {flags & 0x300000:#x}, not {use[index]:#x}')
     if not records[36] and any(mesh[-1] & 0x200000 for mesh in records[80][first:first+count]):
         raise RuntimeError('dry fixture unexpectedly gained underwater draw flags')
     return required
@@ -2325,6 +2369,7 @@ def main():
                 tf1_cubemap_fixture(folder, command, reports)
                 prop_light_fixture(folder, command, reports, game)
                 many_props_fixture(folder, command, reports, game)
+                water_props_fixture(folder, command, reports, game)
                 refract_fixture(folder, command, reports)
                 occluder_fixture(folder, command, reports)
                 initial_records = load_records(bsp, inventory)
@@ -2475,8 +2520,9 @@ def main():
                 observed = {names[table[t[3]]:].split(b'\0',1)[0].decode(): t[-1] for t in typed_records[2]}
                 if observed.get('compat\\typed_water') != 0x3008 or observed.get('compat\\typed_beneath') != 0x3408:
                     raise RuntimeError(f'v29 water material flags differ from the native layout: {observed}')
-                if not any(m[-1] & 0x200000 and m[-1] & 0x600 == 0x400 for m in typed_records[80]):
-                    raise RuntimeError('WaterBeneath did not emit an underwater unlit mesh')
+                water_draw_checks(typed_records)
+                if not any(m[-1] & 0x600 == 0x400 for m in typed_records[80]):
+                    raise RuntimeError('WaterBeneath did not emit an unlit mesh')
                 # Native TF1's enum is not the compiler's internal pool index.
                 for mesh in typed_records[80]:
                     expected_type = {0: 1, 0x200: 2, 0x400: 0, 0x600: 3}[mesh[-1] & 0x600]

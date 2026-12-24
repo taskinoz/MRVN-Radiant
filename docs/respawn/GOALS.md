@@ -342,9 +342,20 @@ edges.
       fluid keydata, and the material of each triangle (its side's `$surfaceprop`).
     - The `physics-masks` fixture covers solids, two water volumes and a brush entity. Evidence:
       `.local/respawn/light-ab/` (`phys40/`, `shelf40/`, `phy40*.py`).
-- [ ] **TF1-09 Patch collision breadth** `[unproven]`: backfaces, transformed
+- [x] **TF1-09 Patch collision breadth** `[unproven]`: backfaces, transformed
   patch entities, all orientations, moving props, projectile masks and titan
   hulls. Four dome hull cases are unresolved.
+  - Closed 25 December 2026 in TFO, on 24 patches (dome, tube, flat, saddle) facing every way, as
+    world, brush entity and turned brush entity
+    ([numbers](RESPAWN_TRICOLL_PORTALS.md#tf1-patches-in-every-orientation-25-december-2026)).
+    - Rays, with the player, solid and shot masks: 991 of 1,000 stop within 0.15 units of the drawn
+      triangles, the rest within about 0.25. They pass through from behind.
+    - Hulls are capsules and hit both sides. No sweep of 1,020 went into a patch.
+    - The four dome cases are the engine's capsule against triangle edges, where it stops early.
+      The tested gap is up to 10.5 units for a player and 28.4 for a Titan.
+    - Limit: a hull meets a patch in a brush entity as a slab up to 32 units thick, so it stops that
+      far off the back.
+    - Evidence: `.local/respawn/light-ab/` (`patch41/`, `patch41w/`, `caps41*.py`, `gap41.py`).
 - [x] **TF1-10 `TRICOLL_BEVEL_INDICES` selection** `[wrong]`: the current rule is
   a functional superset, not retail's selection. Decode the retail rule or
   record the decision to keep the functional one.
@@ -353,7 +364,7 @@ edges.
     them, and Respawn's compiler shipped with no game. The corpus studies
     (`.local/respawn/bevel-*`) found no selection rule. The superset is what the engine needs
     to collide and is checked in game; collision breadth stays under TF1-09 and TF2-10.
-- [ ] **TF1-11 Water** `[unproven]`: `LEAF_WATER_DATA` cell assignment against
+- [x] **TF1-11 Water** `[unproven]`: `LEAF_WATER_DATA` cell assignment against
   real visibility cells (single-cell maps especially), sloped and multiple
   volumes, submerged props and buoyancy breadth.
   - 19 December 2026, cell assignment against retail
@@ -364,6 +375,17 @@ edges.
     - Each record's minimum z is the lowest bottom of its cells. Swampland has two records
       with the same surface and material and different depths (-64, -192).
     - remap writes the records the same way (surface = water top, minimum = water bottom).
+  - Closed 25 December 2026 in TFO.
+    - **Fixed:** a prop that is only under water was not drawn from under water. Retail props and
+      meshes have one bit for drawing above the water and one for under it, set from the cells that
+      refer to them ([rule](RESPAWN_TF1_LUMPS.md#water-draw-bits)). remap now writes both, and the
+      sunken container shows (`water42b/sheet.png` before, `sheet43.png` after).
+    - Crates float in all four test pools (shallow, deep, cut by a wedge, two brushes side by
+      side), the same in two launches. A sunken container stops traces.
+    - Water has one height per record, and every retail surface is level. remap warns about a water
+      brush without a level top, and about water in a single visibility cell.
+    - The `water-props` fixture covers the bits and the warning. Evidence:
+      `.local/respawn/light-ab/` (`water42/`, `water42b/`, `wmesh42.py`).
       With `_viewportals` its cells split at the surface too: a shallow-water variant of the
       regression's `water-cells` fixture (`.local/respawn/tf1-water-cells/`, water 0-96 in a
       taller room) has four wet cells from z 0 to 96. Its cell bounds carry the BSP leaves'
@@ -849,6 +871,8 @@ check; only the TFO-specific gaps are listed here.
   every crate. Find the cause, then run six launches per variant.
 - [ ] **TFO-03 Water and crate drops** `[unproven]`: these currently work only
   in some launches.
+  - 25 December 2026: eight crates in four pools gave the same result in two launches (TF1-11).
+    The failing launches have not been seen again; more launches are needed.
 - [x] **TFO-04 Projected shadows** `[unproven]`: same gate as TF1-17. TFO has
   the stronger shadow evidence but no controlled image comparison.
   - Closed 25 December 2026 with TF1-17, whose captures are from TFO.

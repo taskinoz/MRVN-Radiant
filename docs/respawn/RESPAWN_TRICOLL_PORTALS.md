@@ -312,6 +312,28 @@ not create; the pure axial TF2 case is now implemented and tested below.
 Triangle bevel selection, broader native box/entity sweeps and supplemental
 plane generation for more general shapes remain open.
 
+### TF1 patches in every orientation (25 December 2026)
+
+Titanfall Online, 24 patches (dome, tube, flat, saddle) facing six ways: as world, as a still
+`func_brush` and as one turned by 20 degrees, with the player, solid and shot masks. The reference
+is exact geometry on the drawn triangles.
+
+- **Rays** are one-sided. On a mixed map 496 of 500, and on a world-only map 495 of 500, end within
+  0.15 units of the triangle; the rest within about 0.25.
+- **Hulls** are vertical capsules (radius = half the width, half length = half the height minus the
+  radius), as in TF2, and hit both sides. World-only sweeps against the exact capsule:
+
+  | Hull | Same | Start inside | Largest early stop |
+  | --- | ---: | ---: | ---: |
+  | small | 167 of 170 | 0 | |
+  | player | 145 of 170 | 3 | 10.5 units |
+  | Titan | 107 of 170 | 9 | 28.4 units |
+
+  The others stop early, at triangle edges. None of 1,020 sweeps on the two maps stopped late, so
+  nothing gets into a patch. The four open dome cases from November are of this kind.
+- **Patches in brush entities:** rays hit the drawn triangles, hulls the entity's VPhysics prisms,
+  which are 32 units deep. From behind, a hull stops up to about 32 units off the surface.
+
 ### Triangle-selector diagnostics (5 November 2026)
 
 Local support-plane candidates resolve the four original dome differences.

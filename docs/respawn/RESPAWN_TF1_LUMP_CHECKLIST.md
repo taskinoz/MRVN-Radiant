@@ -17,15 +17,15 @@ Bytes below prefer the default external sidecar when present. Empty payloads can
 | 29 | PHYSICS_COLLIDE | yes | raw | compared (TF1-08) | 5786 B / v0 | 8439741 B / v0 | 6246498 B / v0 | 4787806 B / v0 | 2315 B / v0 |
 | 30 | VERTEX_NORMALS | yes | yes | compared (TF1-02) | 360 B / v0 | 8807040 B / v0 | 15324060 B / v0 | 2529912 B / v0 | 108 B / v0 |
 | 35 | GAME_LUMP | yes | raw | compared (TF1-22) | 336 B / v0 | 1637720 B / v0 | 864464 B / v0 | 1508868 B / v0 | 40 B / v0 |
-| 36 | LEAF_WATER_DATA | yes | yes | open (TF1-11) | 12 B / v1 | 12 B / v1 | empty | empty | empty |
+| 36 | LEAF_WATER_DATA | yes | yes | compared (TF1-11) | 12 B / v1 | 12 B / v1 | empty | empty | empty |
 | 40 | PAKFILE | yes | raw | compared (TF1-19) | 493058 B / v0 | 759180 B / v0 | 610199 B / v0 | 819533 B / v0 | 74430 B / v0 |
 | 42 | CUBEMAPS | yes | yes | compared (TF1-19) | 32 B / v0 | 16 B / v0 | 16 B / v0 | 16 B / v0 | empty |
 | 43 | TEXTURE_DATA_STRING_DATA | yes | raw | compared (TF1-02) | 135 B / v0 | 15315 B / v0 | 6483 B / v0 | 10921 B / v0 | 41 B / v0 |
 | 44 | TEXTURE_DATA_STRING_TABLE | yes | yes | compared (TF1-02) | 20 B / v0 | 1732 B / v0 | 752 B / v0 | 1236 B / v0 | 8 B / v0 |
 | 54 | WORLD_LIGHTS | yes | yes | compared (TF1-14) | 300 B / v1 | 67800 B / v1 | 34300 B / v1 | 45400 B / v1 | 200 B / v1 |
-| 66 | TRICOLL_TRIS | yes | yes | open (TF1-09) | 32 B / v2 | 2364576 B / v2 | 2374192 B / v2 | 391748 B / v2 | empty |
-| 68 | TRICOLL_NODES | yes | yes | open (TF1-09) | 64 B / v1 | 6318272 B / v1 | 6329792 B / v1 | 1043904 B / v1 | empty |
-| 69 | TRICOLL_HEADERS | yes | yes | open (TF1-09) | 44 B / v1 | 255464 B / v1 | 99088 B / v1 | 28908 B / v1 | empty |
+| 66 | TRICOLL_TRIS | yes | yes | compared (TF1-09) | 32 B / v2 | 2364576 B / v2 | 2374192 B / v2 | 391748 B / v2 | empty |
+| 68 | TRICOLL_NODES | yes | yes | compared (TF1-09) | 64 B / v1 | 6318272 B / v1 | 6329792 B / v1 | 1043904 B / v1 | empty |
+| 69 | TRICOLL_HEADERS | yes | yes | compared (TF1-09) | 44 B / v1 | 255464 B / v1 | 99088 B / v1 | 28908 B / v1 | empty |
 | 70 | PHYSICS_TRIANGLES | yes | raw | compared (TF1-01) | 83 B / v0 | 1414872 B / v0 | 962386 B / v0 | 208943 B / v0 | 2 B / v0 |
 | 71 | VERTEX_UNLIT | yes | yes | compared (TF1-02) | 4480 B / v0 | 54200 B / v0 | 136400 B / v0 | 51740 B / v0 | empty |
 | 72 | VERTEX_LIT_FLAT | yes | yes | compared (TF1-02) | 288 B / v1 | 396 B / v1 | empty | empty | empty |

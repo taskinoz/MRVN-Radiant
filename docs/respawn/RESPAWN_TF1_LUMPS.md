@@ -426,6 +426,9 @@ rejects negative zeros in any VPhysics solid. Controls that ruled out other
 causes: world contents set to retail's 33570819 (no change), the TF1 content
 mods enabled (no change), and the floor moved down 4 or 32 units (clean rests).
 
+**Update, 25 December 2026:** retail maps have these bad launches in TFO too, and R1Delta has none;
+see [Physics launches](#physics-launches-25-december-2026). The notes below are older.
+
 **Still open: bad sessions, not the origin.** The earlier "near the origin"
 failure is a property of the TFO session, not of the drop position. Repeating
 one fixture's sequential crate drops (at (0,0), (-5,-45), (300,300) and (0,0)
@@ -458,6 +461,32 @@ made patch drops fail, so it was reverted. Single launches cannot tell a fix
 from a good launch: test any change over at least six launches. Evidence:
 `.local/respawn/phase2-crate-*-20261120/`, including `phase2-crate-origin-20261120/`
 (fixtures `a` current, `b` moved floor, `c` split floor, `retail`).
+
+### Physics launches (25 December 2026)
+
+Crates (`models/containers/crate.mdl`) dropped 64 units above a floor, in separate launches:
+
+| Map | Runtime | Launches | Bad |
+| --- | --- | ---: | ---: |
+| retail Angel City, 12 crates over pilot spawns | R1Delta 5.0.10 | 6 | 0 |
+| the same | TFO | 3 | 2 |
+| `drop43`: flat, curved, stacked, thrown | R1Delta 5.0.10 | 6 | 0 |
+| `drop43z`: the same drops on floors at z=0 and z=64 | TFO | 9 | 5 |
+
+- **A bad launch** is bad on both floors at once, and its single crates end in the same place, to 1/32
+  unit, as in any other bad launch. Paths are the same until the first contact, where the crate sinks
+  2 to 5 units into the floor. In the November control Angel City's crates were dropped in a pile, which
+  hid this.
+- **Even a good TFO launch can lose a crate.** In 2 of 5 good launches (one of `drop43`, four of
+  `drop43z`) one crate fell through the 16-unit floor: the lowest of a stack, and one dropped from
+  128 units. R1Delta lost only the crate over the origin (TF1-07).
+- **Our solids match retail's:** node boxes and spheres, triangle order, pierce indices, edges and
+  ledge headers agree with what remap writes for the same points (`ivp43.py`, on `mp_box` and
+  `mp_lobby`). Retail shares one point list between all ledges of a solid; remap gives each its own.
+- **Not the cause:** no dword of `vphysics.dll`'s `.data` has one value in the three bad launches and
+  another in the two good ones, and every thread had the default floating-point mode (`probe43.py`).
+- **DLLs:** TFO's `Bin/vphysics.dll` (sha256 `2faad372...`, September 2017) imports
+  `libtcmalloc_minimal.dll`. The copy in R1Delta's `bin_tfo` (sha256 `229eb841...`, April 2017) does not.
 
 ## Portals
 

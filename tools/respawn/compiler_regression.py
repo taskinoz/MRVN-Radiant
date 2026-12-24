@@ -21,6 +21,12 @@ from tricoll import triangle_indices, decode_bevel_lists, select_bevels
 from decompile_bsp import parse_entities
 
 
+def linear(byte):
+    """An sRGB byte as linear light (the lightmap's SKY A colour)."""
+    v = byte / 255
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
 def brush(x, slope, materials):
     lo, hi, bottom, top = x, x + 64, 0, 128
     faces = [
@@ -987,7 +993,7 @@ def lit_fixture_checks(bsp):
 
     def sky_a(x, y):
         r, g, b, a = sky[texel(x, y) * 4: texel(x, y) * 4 + 4]
-        return r / 255 * (a / 255 * 3.984375 + 0.015625)
+        return linear(r) * (a / 255 * 3.984375 + 0.015625)
 
     # Hardware indices: sun 0, menu sun 1, spot 2, menu spot 3, realtime point 4, static point 5.
     # Retail keeps the sun's slot only where the sun reaches the texel or a neighbour: none deep
@@ -1003,8 +1009,12 @@ def lit_fixture_checks(bsp):
         raise RuntimeError("static light was given an RTL slot")
     if not sky_a(-256, 0) > sky_a(-256, -448) + 0.05:
         raise RuntimeError(f"static light not baked into SKY A: {sky_a(-256, 0)} vs {sky_a(-256, -448)}")
-    if not sky_a(400, 0) > sky_a(-448, 400) > 0:
-        raise RuntimeError("roof does not reduce sky ambient")
+    def sky_b(x, y):
+        i = (texels + texel(x, y)) * 4
+        return math.dist([v / 127 - 1 for v in sky[i:i + 3]], (0, 0, 0))
+
+    if not sky_b(400, 0) > sky_b(-448, 400) + 0.05:
+        raise RuntimeError(f"roof does not reduce the sky: {sky_b(400, 0)} vs {sky_b(-448, 400)}")
 
 
 def tf2_light_class_checks(bsp):
@@ -1490,7 +1500,7 @@ def apex_bake_fixture(folder, command, reports, game):
         _, width, height = struct.unpack_from('<IHH', data, lumps[0x53]['offset'])
         texels, start = width * height, lumps[0x62]['offset']
         sky = data[start:start + texels * 8]
-        colour = [sum(sky[i * 4:i * 4 + 3]) * (sky[i * 4 + 3] / 255 * 3.984375 + 0.015625) / 765 for i in range(texels)]
+        colour = [sum(map(linear, sky[i * 4:i * 4 + 3])) * (sky[i * 4 + 3] / 255 * 3.984375 + 0.015625) / 3 for i in range(texels)]
         planes[name] = (colour, sky[texels * 4 + 3::4])
     if planes['plain'][1] != planes['bounce'][1]:
         raise RuntimeError('Apex bounce changed sun visibility')

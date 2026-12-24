@@ -1983,9 +1983,9 @@ static void EncodeHDRTexelPair(const Vector3 &directColor, const Vector3 &indire
 /*
     Retail S3 mp_rr_aqueduct lightmaps (lump 0x62), per page, measured
     21 November 2026, match Titanfall 2's planes (respawn/lightbake.h):
-      plane A  RGBM: rgb/255 * (a/255 * 3.984375 + 0.015625); every alpha
+      plane A  RGBM: srgb(rgb) * (a/255 * 3.984375 + 0.015625); every alpha
                value is used and the peak channel sits near 255. It holds
-               baked static light and an ambient fill; it does not change
+               baked static light; it does not change
                with sun exposure, so the sun is not baked into it.
       plane B  bent sky direction scaled by cbrt(sky visibility),
                rgb/255 * 2.007874 - 1. Alpha is 0 where no sky is seen and
@@ -2289,6 +2289,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
     // converge). Unscaled: baked and realtime light share plane A's unit.
     float kBounceScale = 1.0f;
     int kBounceRays = 64, kBounceFilter = 2, kBounces = 100;
+    constexpr double kBounceDistance = 131072;  // across any map, as in the Titanfall baker
     entities[0].read_keyvalue(kBounceScale, "_bouncescale");
     entities[0].read_keyvalue(kBounceRays, "_bouncesamples");
     entities[0].read_keyvalue(kBounceFilter, "_bouncefilter");
@@ -2297,7 +2298,6 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
     kBounceRays = std::clamp(kBounceRays, 1, 1024);
     kBounceFilter = std::clamp(kBounceFilter, 0, 8);
     const bool bounce = kBounceScale > 0.0f;
-    constexpr double kAmbientScale = 0.04;  // TF2 baker default, calibrated on retail SKY A
     constexpr float kFar = 65536.0f;
 
     std::atomic<std::size_t> texels{0}, buried{0};
@@ -2425,9 +2425,8 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                     }
                 }
 
-                // Baked colour: ambient fill plus static local lights.
+                // Baked colour: static local lights.
                 Vector3 colour(0, 0, 0);
-                if (ambient) colour = ambient->intensity * float(kAmbientScale * (0.4 + 0.6 * fraction));
                 for (const WorldLight_t *light : statics) {
                     const Vector3 toLight = light->origin - start;
                     const float dist = vector3_length(toLight);
@@ -2445,7 +2444,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                 colours[s][i] = colour;
                 {
                     Vector3 total = colour;
-                    if (ambient) total = total + ambient->intensity * float(fraction - kAmbientScale * (0.4 + 0.6 * fraction));
+                    if (ambient) total = total + ambient->intensity * float(fraction);
                     if (sun && sunVisible > 0.0f) total = total + sun->intensity * (sunVisible * std::max(0.0f, float(vector3_dot(n, sun->normal * -1.0f))));
                     for (const WorldLight_t *light : realtimes) {
                         const Vector3 toLight = light->origin - start;
@@ -2501,7 +2500,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
         Respawn::Bake::RadianceGrid &grid = *g_radiance;
         const int done = grid.solve(kBounces, kBounceRays, [&](Respawn::Bake::V3 p, Respawn::Bake::V3 n, std::int32_t *hits) {
             const uint32_t seed = Respawn::Bake::detail::hash(uint32_t(std::int64_t(p.x * 73 + p.y * 179 + p.z * 283)));
-            Respawn::Bake::gatherRays(p, n, *g_occluders, kBounceRays, 4096, seed, false,
+            Respawn::Bake::gatherRays(p, n, *g_occluders, kBounceRays, kBounceDistance, seed, false,
                                       [&](int k, Respawn::Bake::V3 point, Respawn::Bake::V3 normal) { hits[k] = grid.cellAt(point, normal); });
         }, 0);
         Sys_Printf("  %d bounces over %zu radiance cells\n", done, grid.size());
@@ -2515,7 +2514,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                     if (!usable[s][i]) continue;
                     const uint32_t seed = uint32_t(std::fmod(kPattern[(y & 3) * 4 + (x & 3)] * 0.754877666, 1.0) * 65536.0);
                     const auto light = Respawn::Bake::gatherBounce(ToV3(starts[s][i]), ToV3(TexelNormal(surf, x, y)), *g_occluders, grid,
-                                                                   kBounceRays, 4096, seed);
+                                                                   kBounceRays, kBounceDistance, seed);
                     gathered[i] = Vector3(float(light.x), float(light.y), float(light.z));
                 }
             }

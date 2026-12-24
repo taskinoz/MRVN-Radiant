@@ -3,7 +3,7 @@
  * measured from retail Coliseum/Glitch samples; see docs/respawn/RESPAWN_LIGHTING.md.
  *
  * Per page the engine reads:
- *   SKY  A  RGBM: rgb/255 * (a/255 * 3.984375 + 0.015625); a small ambient fill
+ *   SKY  A  RGBM: srgb(rgb) * (a/255 * 3.984375 + 0.015625); no sky term
  *   SKY  B  bent sky direction scaled by cbrt(sky visibility): rgb/127 - 1, alpha 255
  *           (TF1: alpha is baked sun occlusion, 0 sunlit, 255 blocked or facing away).
  *           The shader applies the ambient world light through this vector.
@@ -66,6 +66,15 @@ inline V3 vmax(V3 a, V3 b) { return {std::max(a.x, b.x), std::max(a.y, b.y), std
 --------------------------------------------------------------------------- */
 inline double rgbmMultiplier(std::uint8_t alpha) { return alpha / 255.0 * 3.984375 + 0.015625; }
 
+inline double srgbFromLinear(double v) { return v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055; }
+inline double linearFromSrgb(double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); }
+
+/*
+    SKY A: sRGB-encoded RGB times a linear multiplier in alpha. The game samples the plane as
+    sRGB. Near coloured static lights the bytes of retail TF1 and TF2 follow the sRGB encoding of
+    the light's colour (RMS error 0.004-0.033 on five TF1 maps, 0.16-0.21 for linear), and in
+    R5Reloaded linear bytes showed a baked light's colour squared.
+*/
 inline std::array<std::uint8_t, 4> encodeRGBM(V3 colour) {
     const double r = std::max(0.0, colour.x), g = std::max(0.0, colour.y), b = std::max(0.0, colour.z);
     const double peak = std::max({r, g, b});
@@ -73,16 +82,16 @@ inline std::array<std::uint8_t, 4> encodeRGBM(V3 colour) {
     // Smallest multiplier that holds the peak keeps the most RGB precision.
     const double wanted = std::ceil((peak - 0.015625) / 3.984375 * 255.0);
     const auto alpha = static_cast<std::uint8_t>(std::clamp(wanted, 0.0, 255.0));
-    const double scale = 255.0 / rgbmMultiplier(alpha);
+    const double scale = 1.0 / rgbmMultiplier(alpha);
     auto channel = [&](double v) {
-        return static_cast<std::uint8_t>(std::clamp(std::round(v * scale), 0.0, 255.0));
+        return static_cast<std::uint8_t>(std::round(255.0 * srgbFromLinear(std::clamp(v * scale, 0.0, 1.0))));
     };
     return {channel(r), channel(g), channel(b), alpha};
 }
 
 inline V3 decodeRGBM(const std::array<std::uint8_t, 4>& p) {
-    const double m = rgbmMultiplier(p[3]) / 255.0;
-    return {p[0] * m, p[1] * m, p[2] * m};
+    const double m = rgbmMultiplier(p[3]);
+    return {linearFromSrgb(p[0] / 255.0) * m, linearFromSrgb(p[1] / 255.0) * m, linearFromSrgb(p[2] / 255.0) * m};
 }
 
 /*
@@ -468,10 +477,9 @@ struct Options {
     int ambientSamples = 16;       // cosine-weighted sky visibility rays per texel
     bool ambientOcclusion = true;  // false: treat the sky as fully visible
     bool ambientFixedPattern = false;  // same rays per texel: bands, not noise, in deep shade
-    // SKY A fill = ambient * scale * (0.4 + 0.6 * sky visibility). The scale gives
-    // ~0.03 for a typical 0.8 ambient, matching retail magnitudes and the
-    // client-checked Phase Runner fill (0.025-0.032).
-    double ambientScale = 0.04;
+    // SKY A fill = ambient * scale * (0.4 + 0.6 * sky visibility). Off: the engine adds the
+    // sky from SKY B, and retail's SKY A holds none of it.
+    double ambientScale = 0;
     // Character probes hold this much of the light surfaces send to a point (not the sky's, which
     // the engine adds from the sky vector). Fitted: 0.25 on Stacks, 0.21 on Township.
     double probeBounce = 0.25;
@@ -1722,7 +1730,7 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
             for (V3& l : linear) l = l * (3 * scale);
         } else {
             // Without bounce, a little of the sky colour keeps shaded characters from going black.
-            fill = ambient * (options.ambientScale * (0.4 + 0.6 * fraction));
+            fill = ambient * (0.04 * (0.4 + 0.6 * fraction));
         }
 
         Probe& probe = probes[i];

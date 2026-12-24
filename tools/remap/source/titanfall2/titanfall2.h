@@ -75,7 +75,8 @@ namespace Titanfall2 {
     void CollectLight(const entity_t &e);
     void EmitLighting(const entity_t &world);
     void CollectCubemap(const entity_t &e);
-    std::function<int(const Vector3 &, const Vector3 &)> SideCubemapLookup();
+    std::function<int(const shaderInfo_t &, const Vector3 &, const Vector3 &)> SideCubemapLookup();
+    bool UsesCubemapTF1(const shaderInfo_t &shader);  // its VMT has a value for $envmap or $envmap2
     void EmitCubemaps(const Respawn::Bake::Occluders *occluders, const Respawn::Bake::RadianceGrid *grid);
     void EmitCubemapsTF1(const Respawn::Bake::Occluders *occluders, const Respawn::Bake::RadianceGrid *grid);
     std::vector<uint8_t> CubemapPakfile(const std::string &level, const std::vector<Respawn::Bake::V3> &origins,

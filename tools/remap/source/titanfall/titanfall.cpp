@@ -307,6 +307,10 @@ void CompileR1BSPFile() {
         Titanfall::Bsp::planes.resize(planeCount);
     }
 
+    // Cubemaps are drawn from the bake, so unlit maps have none.
+    if (Shared::lightmapsEnabled)
+        Shared::sideCubemap = Titanfall2::SideCubemapLookup();
+
     for (entity_t &entity : entities) {
         const char *pszClassname = entity.classname();
 

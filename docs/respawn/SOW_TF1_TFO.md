@@ -529,12 +529,12 @@ alpha silhouettes and sky exclusion; record shader/material hashes.
 
 TF1 uses the shared probe placement and bake path; third-person captures in TFO
 show walkable probes fix a black-character case. Retail cubemaps exist in Angel
-City and Colony, but mesh selection and TF1 cubemap content are not validated.
+City and Colony. Cubemap choice, format, mips and brightness were settled on 24
+December 2026 (TF1-19), with a v29 `tf1-cubemaps` regression fixture.
 
-**Missing:** probe response across multiple hulls and environments, cubemap
-choice and CMA/CRC semantics for v29, and visual equivalence of reflections. No
-TF1 v29 probe/cubemap fixture was added in the 24 November pass; the one-hash
-probe fixture remains a TF2 v37 environment-volume test.
+**Missing:** probe response across multiple hulls and environments. No TF1 v29
+probe fixture was added in the 24 November pass; the one-hash probe fixture
+remains a TF2 v37 environment-volume test.
 
 **Acceptance:** authored probe/cubemap fixtures with paired native captures and
 a documented rule that matches a statistically significant sample of retail

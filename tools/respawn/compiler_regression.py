@@ -5,12 +5,14 @@ Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 No game assets required. Outputs and logs remain in a new working directory.
 """
 import argparse
+import io
 import json
 import math
 import re
 from pathlib import Path
 import struct
 import subprocess
+import zipfile
 
 from inspect_bsp import inspect
 from validate_records import load_records, validate
@@ -463,6 +465,65 @@ def spot_cone_fixture(folder, command, reports, game):
     if found != expected:
         raise RuntimeError(f'{game} spot cones {found}, expected {expected}')
     reports.append({'game': game, 'fixture': 'spot-cones', 'issues': []})
+
+
+def tf1_cubemap_fixture(folder, command, reports):
+    """Two sealed rooms, red and green, with the same floor material and a cubemap each: the
+    engine takes the reflection from the material sort, so the floor needs a sort per cubemap.
+    The cubemap's texels are RGBM like SKY A, and its mips are blurred, not just averaged."""
+    path = folder / 'tf1-cubemaps.map'
+    rooms, lights = [], ''
+    for x, colour in ((0, '255 10 10'), (900, '10 255 10')):
+        a, b = x - 256, x + 256
+        rooms += [box((a, -256, -32), (b, 256, 0), 'envmapped'), box((a, -256, 256), (b, 256, 288), 'bump'),
+                  box((a - 32, -288, -32), (a, 288, 288), 'bump'), box((b, -288, -32), (b + 32, 288, 288), 'bump'),
+                  box((a, 256, -32), (b, 288, 288), 'bump'), box((a, -288, -32), (b, -256, 288), 'bump')]
+        lights += (entity(classname='light', origin=f'{x} 0 160', _light=colour + ' 400', _distance='900', realtime='0')
+                   + entity(classname='env_cubemap', origin=f'{x} 0 100'))
+    path.write_text('{\n"classname" "worldspawn"\n"_bouncescale" "0"\n' + '\n'.join(rooms) + '\n}\n'
+                    + entity(classname='info_player_start', origin='0 0 8') + lights, encoding='utf-8')
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    bsp = path.with_suffix('.bsp')
+    if validate(bsp)['issues']:
+        raise RuntimeError(f'TF1 cubemap fixture: {validate(bsp)["issues"]}')
+    data, lumps = bsp.read_bytes(), inspect(bsp)['lumps']
+    lump = lambda i: data[lumps[i]['offset']:lumps[i]['offset'] + lumps[i]['length']]
+    sorts = [struct.unpack_from('<4hi', lump(0x52), o) for o in range(0, lumps[0x52]['length'], 12)]
+    names = lump(0x2B).split(b'\0')
+    floor = next(i for i, n in enumerate(names) if n.lower().endswith(b'envmapped'))
+    found = {}
+    for m in range(lumps[0x50]['length'] // 28):
+        sort = sorts[struct.unpack_from('<H', lump(0x50), m * 28 + 22)[0]]
+        centre = struct.unpack_from('<f', lump(0x51), m * 32)[0]
+        found.setdefault((sort[0] == floor, centre > 450), set()).add(sort[2])
+    if found != {(True, False): {0}, (True, True): {1}, (False, False): {-1}, (False, True): {-1}}:
+        raise RuntimeError(f'TF1 cubemaps by (envmapped, right room): {found}')
+    pak = zipfile.ZipFile(io.BytesIO(lump(0x28)))
+    for x in (0, 900):
+        vmt = pak.read(f'materials/maps/tf1-cubemaps/compat/envmapped_{x}_0_100.vmt').decode()
+        if f'"maps/tf1-cubemaps/c{x}_0_100"' not in vmt:
+            raise RuntimeError(f'TF1 cubemap patch VMT: {vmt}')
+        vtf = pak.read(f'materials/maps/tf1-cubemaps/c{x}_0_100.hdr.vtf')
+        width, form, mips = (struct.unpack_from('<H', vtf, 16)[0], struct.unpack_from('<i', vtf, 52)[0], vtf[56])
+        if (width, form, mips, len(vtf)) != (64, 0, 7, 88 + 4 * 6 * sum(4 ** k for k in range(7))):
+            raise RuntimeError(f'TF1 cubemap VTF: {width} wide, format {form}, {mips} mips, {len(vtf)} bytes')
+        # Mean red and green of the full-size faces, decoded as the world shader does.
+        texels = vtf[-6 * 64 * 64 * 4:]
+        mean = [sum(linear(texels[i + c]) * (texels[i + 3] / 255 * 3.984375 + 0.015625)
+                    for i in range(0, len(texels), 4)) / (6 * 64 * 64) for c in (0, 1)]
+        if x:
+            mean.reverse()
+        # SKY A of the walls around it, times the placeholder albedo 0.1.
+        page_bytes = lump(0x62)
+        width, height = struct.unpack_from('<2H', lump(0x53), 4)
+        plane = page_bytes[:width * height * 4]
+        lit = [linear(plane[i + (1 if x else 0)]) * (plane[i + 3] / 255 * 3.984375 + 0.015625)
+               for i in range(0, len(plane), 4) if plane[i + (1 if x else 0)] > plane[i + (0 if x else 1)]]
+        ratio = mean[0] / (0.1 * sum(lit) / len(lit))
+        if mean[1] > 0.05 * mean[0] or not 0.6 < ratio < 1.7:
+            raise RuntimeError(f'TF1 cubemap at {x}: colour {mean}, {ratio:.2f} times the walls\' light')
+    reports.append({'game': 'titanfallonline', 'fixture': 'tf1-cubemaps', 'issues': []})
 
 
 def lightmap_split_fixture(folder, command, reports, game):
@@ -1805,7 +1866,7 @@ def main():
     types = {"flat": "LitFlatGeneric", "bump": "LitBumpGeneric",
              "unlit": "UnlitGeneric", "ts": "UnlitTSGeneric",
              "overlap_extra": "UnlitGeneric", "overlap": "UnlitGeneric",
-             "vmt_bare": "LitBumpGeneric", "vmt_mixed": "LitBumpGeneric", "vmt_comment": "LitBumpGeneric",
+             "envmapped": "LitBumpGeneric", "vmt_bare": "LitBumpGeneric", "vmt_mixed": "LitBumpGeneric", "vmt_comment": "LitBumpGeneric",
              "vmt_inherit": "LitBumpGeneric", "vmt_replace": "LitBumpGeneric", "vmt_insert": "LitBumpGeneric",
              "vmt_chain": "LitBumpGeneric", "vmt_no_replace": "LitBumpGeneric", "vmt_cycle": "LitBumpGeneric",
              "vmt_proxy": "LitBumpGeneric"}
@@ -1829,6 +1890,7 @@ def main():
             stream.write(f'\ntextures/compat/limit_{i:03}\n{{\n $shadertype LitBumpGeneric\n $surfaceprop limit_prop_{i:03}\n}}\n')
     vmts = root / 'assets/materials/compat'
     vmts.mkdir(parents=True)
+    (vmts / 'envmapped.vmt').write_text('"LightmappedGeneric" { "$envmap" "env_cubemap" }')
     (vmts / 'vmt_bare.vmt').write_text('LightmappedGeneric { $surfaceprop metal }')
     (vmts / 'vmt_mixed.vmt').write_text('"LightmappedGeneric" { "$surfaceprop" "glass" }')
     (vmts / 'vmt_comment.vmt').write_text('LightmappedGeneric { // "$surfaceprop" "wrong"\n /* "$surfaceprop" "also_wrong" */ $surfaceprop "wood" }')
@@ -1908,6 +1970,7 @@ def main():
         if game != "apexlegends":
             tangent_checks(bsp, game == "titanfallonline")
             if game == "titanfallonline":
+                tf1_cubemap_fixture(folder, command, reports)
                 initial_records = load_records(bsp, inventory)
                 water_draw_checks(initial_records)
                 if any(texture[-1] & 0x300000 for texture in initial_records[2]):

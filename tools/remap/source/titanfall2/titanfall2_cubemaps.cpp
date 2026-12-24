@@ -31,7 +31,9 @@
 #include "../remap.h"
 #include "../bspfile_abstract.h"
 #include "../respawn/bc6h.h"
+#include "../respawn/encoding.h"
 #include <cstring>
+#include <map>
 #include <set>
 #include "vfs.h"
 
@@ -40,7 +42,6 @@ using Respawn::Bake::V3;
 namespace {
 
 constexpr int FaceSize = 256;   // retail cubemap faces are 256 x 256 with 9 mips
-constexpr int RenderSize = 64;  // rendered resolution of Titanfall 1's cubemaps
 constexpr double MenuDistance = 2048;
 
 struct Pending { V3 origin; bool menu; std::string name; };
@@ -86,7 +87,7 @@ using Face = std::vector<V3>;  // size x size, row-major
 // `suns`, which may also hold point and spot lights. The sun's own disc is left out:
 // retail cubemaps show none, as the game adds each light's highlight itself.
 Face RenderFace(V3 origin, int face, const Respawn::Bake::Occluders *occluders, const Respawn::Bake::RadianceGrid *grid,
-                V3 sky, const std::vector<Respawn::Bake::Light> &suns, bool directSun = false, int RenderSize = ::RenderSize) {
+                V3 sky, const std::vector<Respawn::Bake::Light> &suns, bool directSun, int RenderSize) {
     Face out(RenderSize * RenderSize);
     constexpr double far = 65536;
     for (int y = 0; y < RenderSize; ++y)
@@ -164,23 +165,31 @@ std::vector<Face> MipChain(const Face &rendered, int FaceSize = ::FaceSize) {
     cos^(2048 / 4^k + 1) within 60 degrees on Titanfall 2 (Township, Kodai, Glitch, Coliseum
     and Relic: 2-9% RMS for mips 1-7, against up to 38% for GGX), and cos^(2048 / 4^k) over
     the hemisphere on Apex Season 3. Fitted to retail's own mips (RESPAWN_LIGHTING.md).
+    Titanfall 1's seven mips of a 64 x 64 face hold cos^(2731 / 4^k + 2): 1-6% RMS for
+    mips 1-5 on ten maps. The shader picks the mip from log2(exponent / 4 - 2).
 */
-std::vector<std::vector<Face>> Prefilter(const std::vector<Face> &top, bool apex) {
+enum class Lobe { Titanfall1, Titanfall2, Apex };
+
+std::vector<std::vector<Face>> Prefilter(const std::vector<Face> &top, Lobe lobe) {
+    const int FaceSize = int(std::lround(std::sqrt(double(top.at(0).size()))));
+    int mipCount = 1;
+    while (FaceSize >> mipCount) ++mipCount;
     struct Texel { V3 direction, weighted; double weight; };
     struct Tile { V3 axis; double cosine, sine; std::vector<Texel> texels; };
-    std::vector<std::vector<Face>> mips(6, std::vector<Face>(9)), box(6);
+    std::vector<std::vector<Face>> mips(6, std::vector<Face>(mipCount)), box(6);
     for (int face = 0; face < 6; ++face) {
-        box[face] = MipChain(top[face]);
+        box[face] = MipChain(top[face], FaceSize);
         mips[face][0] = top[face];
     }
     std::vector<Tile> tiles;
     int tiled = 0;
-    for (int mip = 1; mip < 9; ++mip) {
-        const int size = FaceSize >> mip, from = std::clamp(size, 32, 128);
+    for (int mip = 1; mip < mipCount; ++mip) {
+        const int size = FaceSize >> mip, from = FaceSize <= 64 ? FaceSize : std::clamp(size, 32, 128);
         if (from != tiled) {  // the source texels in 8 x 8 tiles, each with a bounding cone
             tiled = from;
             tiles.clear();
-            const int level = from == 128 ? 1 : from == 64 ? 2 : 3;
+            int level = 0;
+            while (FaceSize >> level > from) ++level;
             for (int face = 0; face < 6; ++face)
                 for (int ty = 0; ty < from; ty += 8)
                     for (int tx = 0; tx < from; tx += 8) {
@@ -201,9 +210,10 @@ std::vector<std::vector<Face>> Prefilter(const std::vector<Face> &top, bool apex
                         tiles.push_back(std::move(tile));
                     }
         }
-        const double power = 2048 / std::pow(4.0, mip) + (apex ? 0 : 1);
+        const double power = lobe == Lobe::Titanfall1 ? 2731 / std::pow(4.0, mip) + 2
+                                                      : 2048 / std::pow(4.0, mip) + (lobe == Lobe::Apex ? 0 : 1);
         // Below 1/2000 of the peak the lobe no longer matters.
-        const double edge = std::max(apex ? 0.0 : 0.5, std::pow(0.0005, 1 / power));
+        const double edge = std::max(lobe == Lobe::Titanfall2 ? 0.5 : 0.0, std::pow(0.0005, 1 / power));
         const double edgeSine = std::sqrt(1 - edge * edge);
         for (int face = 0; face < 6; ++face) mips[face][mip].resize(size * size);
         Respawn::Bake::detail::parallelFor(std::size_t(6) * size, 0, [&](std::size_t row) {
@@ -237,7 +247,7 @@ std::vector<std::vector<Face>> RenderPrefiltered(V3 origin, const Respawn::Bake:
     Respawn::Bake::detail::parallelFor(6, 0, [&](std::size_t face) {
         top[face] = RenderFace(origin, int(face), occluders, grid, sky, suns, directSun, FaceSize);
     });
-    return Prefilter(top, apex);
+    return Prefilter(top, apex ? Lobe::Apex : Lobe::Titanfall2);
 }
 
 void AppendBlocks(std::vector<uint8_t> &out, const Face &face, int size) {
@@ -326,9 +336,11 @@ std::vector<uint8_t> StoredZip(const std::vector<std::pair<std::string, std::vec
     return z;
 }
 
-// Titanfall 1 cubemap VTF, as Angel City's: version 7.5, one face set, mips
-// smallest first, faces in D3D order. HDR is RGBA16161616F (format 24, as its
-// cubemapdefault.hdr.vtf); LDR is RGBA8888 (format 0) in gamma space.
+// Titanfall 1 cubemap VTF, as Angel City's: version 7.5, one face set, mips smallest
+// first, faces in D3D order, RGBA8888 (format 0). HDR texels are RGBM like SKY A: the
+// world shader (lightmappedgeneric_ps50) reads sRGB colour x (alpha x 3.984375 + 0.015625).
+// Half-float texels, although the format of its cubemapdefault, come out nearly black
+// (about 1/150 in Titanfall Online). LDR is in gamma space.
 std::vector<uint8_t> SourceVtf(const std::vector<std::vector<Face>> &faces, bool hdr) {
     const int size = int(std::lround(std::sqrt(double(faces[0][0].size()))));
     const int mips = int(faces[0].size());
@@ -341,7 +353,7 @@ std::vector<uint8_t> SourceVtf(const std::vector<std::vector<Face>> &faces, bool
     Put<uint16_t>(v, uint16_t(size)); Put<uint16_t>(v, uint16_t(size)); Put<uint32_t>(v, hdr ? 0x620C : 0x4000);
     Put<uint16_t>(v, 1); Put<uint16_t>(v, 0); Put<uint32_t>(v, 0);
     Put<float>(v, float(average.x)); Put<float>(v, float(average.y)); Put<float>(v, float(average.z)); Put<uint32_t>(v, 0);
-    Put<float>(v, 1.0f); Put<int32_t>(v, hdr ? 24 : 0); Put<uint8_t>(v, uint8_t(mips)); Put<int32_t>(v, -1);
+    Put<float>(v, 1.0f); Put<int32_t>(v, 0); Put<uint8_t>(v, uint8_t(mips)); Put<int32_t>(v, -1);
     Put<uint8_t>(v, 0); Put<uint8_t>(v, 0); Put<uint16_t>(v, 1);
     v.insert(v.end(), 3, 0); Put<uint32_t>(v, 1); v.insert(v.end(), 8, 0);
     v.insert(v.end(), {'0', 0, 0, 0}); Put<uint32_t>(v, 88);
@@ -349,8 +361,8 @@ std::vector<uint8_t> SourceVtf(const std::vector<std::vector<Face>> &faces, bool
         for (const auto &face : faces)
             for (const V3 &c : face[mip]) {
                 if (hdr) {
-                    for (double channel : {c.x, c.y, c.z}) Put<uint16_t>(v, Respawn::BC6H::halfBits(float(channel)));
-                    Put<uint16_t>(v, 0x3C00);  // alpha 1.0
+                    const auto texel = Respawn::Bake::encodeRGBM(c);
+                    v.insert(v.end(), texel.begin(), texel.end());
                 } else {
                     for (double channel : {c.x, c.y, c.z})
                         Put<uint8_t>(v, uint8_t(std::lround(std::pow(std::clamp(channel, 0.0, 1.0), 1 / 2.2) * 255)));
@@ -387,6 +399,16 @@ bool UsesEnvmap(const std::string &texture, std::vector<std::string> &keys) {
 }
 
 }  // namespace
+
+
+bool Titanfall2::UsesCubemapTF1(const shaderInfo_t &shader) {
+    static std::map<std::string, bool> known;
+    const std::string name = Respawn::textureName(shader.shader.c_str());
+    const auto found = known.find(name);
+    if (found != known.end()) return found->second;
+    std::vector<std::string> keys;
+    return known[name] = UsesEnvmap(name, keys);
+}
 
 
 /*
@@ -477,9 +499,10 @@ std::function<int(const Vector3 &)> Titanfall2::EnvmapVolumeLookup(const std::ve
     Valve's public Source SDK): the closest to the side's centre among those in front of its
     plane, else the closest of all. That includes the menu stage's, which retail uses too.
     On retail maps without volumes it raises flat meshes' matches from 14% to 93% (Glitch)
-    and 56% to 83-86% (Township, Rise). Empty without authored cubemaps.
+    and 56% to 83-86% (Township, Rise). A zero normal asks for the closest of all. Empty
+    without authored cubemaps. On Titanfall 1 only envmapped materials get one.
 */
-std::function<int(const Vector3 &, const Vector3 &)> Titanfall2::SideCubemapLookup() {
+std::function<int(const shaderInfo_t &, const Vector3 &, const Vector3 &)> Titanfall2::SideCubemapLookup() {
     std::vector<Vector3> origins;  // CUBEMAPS order: env_cubemap in entity order, whole units
     for (const entity_t &e : entities)
         if (e.classname_is("env_cubemap")) {
@@ -487,8 +510,9 @@ std::function<int(const Vector3 &, const Vector3 &)> Titanfall2::SideCubemapLook
             origins.push_back(Vector3(std::round(o.x()), std::round(o.y()), std::round(o.z())));
         }
     if (origins.empty() || origins.size() > 127) return {};
-    return [origins](const Vector3 &centre, const Vector3 &normal) {
+    return [origins](const shaderInfo_t &shader, const Vector3 &centre, const Vector3 &normal) {
         int best = -1;
+        if (g_game->bspVersion == 29 && !UsesCubemapTF1(shader)) return best;
         double distance = 1e300;
         for (const bool front : {true, false}) {
             for (std::size_t i = 0; i < origins.size(); ++i) {
@@ -569,21 +593,15 @@ static std::vector<std::size_t> PlaceCubemaps() {
     return gameplay;
 }
 
-// Renders a cubemap's six faces; `faces` receives each face's mip chain at `size`.
-static std::vector<Face> RenderCubemap(V3 origin, int size, const Respawn::Bake::Occluders *occluders,
-                                       const Respawn::Bake::RadianceGrid *grid, std::vector<std::vector<Face>> &faces) {
-    std::vector<Respawn::Bake::Light> suns;
-    for (const Respawn::Bake::Light &light : Titanfall2::Bsp::gameplayLights)
-        if (light.realtime) suns.push_back(light);  // suns, plus realtime point/spot lights
-    const V3 sky = Titanfall2::Bsp::ambient.x + Titanfall2::Bsp::ambient.y + Titanfall2::Bsp::ambient.z > 0
-        ? Titanfall2::Bsp::ambient : V3{0, 0, 0};  // no light_environment: no sky light
-    std::vector<Face> rendered;
-    faces.clear();
-    for (int face = 0; face < 6; ++face) {
-        rendered.push_back(RenderFace(origin, face, occluders, grid, sky, suns));
-        faces.push_back(MipChain(rendered.back(), size));
-    }
-    return rendered;
+// A Titanfall 1 cubemap: six 64 x 64 faces with their prefiltered mips, from four times
+// as many samples a side.
+static std::vector<std::vector<Face>> RenderCubemapTF1(V3 origin, const Respawn::Bake::Occluders *occluders,
+                                                       const Respawn::Bake::RadianceGrid *grid, V3 sky) {
+    std::vector<Face> top(6);
+    Respawn::Bake::detail::parallelFor(6, 0, [&](std::size_t face) {
+        top[face] = MipChain(RenderFace(origin, int(face), occluders, grid, sky, {}, false, 256), 256)[2];
+    });
+    return Prefilter(top, Lobe::Titanfall1);
 }
 
 /*
@@ -675,11 +693,14 @@ void Titanfall2::EmitCubemaps(const Respawn::Bake::Occluders *occluders, const R
     EmitCubemapsTF1()
     Titanfall 1 cubemaps, as Source 1 and retail Angel City do them: one
     c<x>_<y>_<z>.vtf/.hdr.vtf pair per cubemap plus cubemapdefault, and a patch
-    VMT for each envmapped material pointing $envmap at its cubemap. Material
-    sorts of envmapped materials take the cubemap nearest their meshes; others -1.
+    VMT for each envmapped material and cubemap pointing $envmap at it. EmitMeshes
+    gave each envmapped material a sort per cubemap that its faces choose.
 */
 void Titanfall2::EmitCubemapsTF1(const Respawn::Bake::Occluders *occluders, const Respawn::Bake::RadianceGrid *grid) {
+    const bool authored = !pendingCubemaps.empty();
     const std::vector<std::size_t> gameplay = PlaceCubemaps();
+    const V3 ambient = Titanfall2::Bsp::ambient;  // below zero: no light_environment, so no sky light
+    const V3 sky = ambient.x + ambient.y + ambient.z > 0 ? CubemapSky(ambient) : V3{0, 0, 0};
     const std::string folder = "maps/" + LevelName() + "/";
     auto suffix = [](const int32_t (&o)[3]) {
         return std::to_string(o[0]) + "_" + std::to_string(o[1]) + "_" + std::to_string(o[2]);
@@ -688,9 +709,9 @@ void Titanfall2::EmitCubemapsTF1(const Respawn::Bake::Occluders *occluders, cons
     std::vector<std::pair<std::string, std::vector<uint8_t>>> files;
     for (std::size_t i = 0; i < pendingCubemaps.size(); ++i) {
         stems.push_back(folder + "c" + suffix(Titanfall2::Bsp::cubemaps[i].origin));
-        std::vector<std::vector<Face>> hdr, ldr;
-        const std::vector<Face> rendered = RenderCubemap(pendingCubemaps[i].origin, 64, occluders, grid, hdr);
-        for (const Face &face : rendered) ldr.push_back(MipChain(face, 32));
+        std::vector<std::vector<Face>> hdr = RenderCubemapTF1(pendingCubemaps[i].origin, occluders, grid, sky), ldr;
+        ScaleCubemap(hdr, CubemapScale());
+        for (const std::vector<Face> &face : hdr) ldr.emplace_back(face.begin() + 1, face.end());  // from 32 x 32 down
         files.push_back({"materials/" + stems.back() + ".hdr.vtf", SourceVtf(hdr, true)});
         files.push_back({"materials/" + stems.back() + ".vtf", SourceVtf(ldr, false)});
         if (i == gameplay.front()) {  // the default is the first gameplay cubemap
@@ -699,15 +720,6 @@ void Titanfall2::EmitCubemapsTF1(const Respawn::Bake::Occluders *occluders, cons
         }
     }
 
-    // Mesh centres per material sort decide each sort's cubemap.
-    std::vector<V3> centre(Titanfall::Bsp::materialSorts.size());
-    std::vector<int> count(Titanfall::Bsp::materialSorts.size(), 0);
-    for (std::size_t m = 0; m < Titanfall::Bsp::meshes.size(); ++m) {
-        const Vector3 &c = Titanfall::Bsp::meshBounds.at(m).origin;
-        const uint16_t s = Titanfall::Bsp::meshes[m].materialOffset;
-        centre[s] = centre[s] + V3{c.x(), c.y(), c.z()};
-        count[s]++;
-    }
     auto textureName = [](int16_t index) -> std::string {
         const auto &texture = Titanfall::Bsp::textureData.at(index);
         return &Titanfall::Bsp::textureDataData.at(Titanfall::Bsp::textureDataTable.at(texture.name_index));
@@ -715,16 +727,9 @@ void Titanfall2::EmitCubemapsTF1(const Respawn::Bake::Occluders *occluders, cons
     std::set<std::pair<int16_t, int16_t>> patches;
     std::size_t envmapped = 0;
     std::vector<std::string> keys;
-    for (std::size_t s = 0; s < Titanfall::Bsp::materialSorts.size(); ++s) {
-        Titanfall::MaterialSort_t &sort = Titanfall::Bsp::materialSorts[s];
-        sort.cubemap = -1;
-        if (!count[s] || !UsesEnvmap(textureName(sort.textureData), keys)) continue;
-        const V3 c = centre[s] * (1.0 / count[s]);
-        double best = 1e300;
-        for (std::size_t i : gameplay) {
-            const double d = Respawn::Bake::length(pendingCubemaps[i].origin - c);
-            if (d < best) { best = d; sort.cubemap = int16_t(i); }
-        }
+    for (Titanfall::MaterialSort_t &sort : Titanfall::Bsp::materialSorts) {
+        if (sort.cubemap < 0) continue;
+        if (!authored) sort.cubemap = int16_t(gameplay.front());
         patches.insert({sort.textureData, sort.cubemap});
         ++envmapped;
     }

@@ -68,9 +68,9 @@ namespace Shared {
     inline std::function<std::vector<std::pair<std::vector<std::array<double, 3>>, int>>(
         const std::vector<std::array<double, 3>> &, const std::array<double, 3> &)> splitFaceByCells;
 
-    // Optional (Titanfall 2): the cubemap of a flat face, from the whole side's centre and
+    // Optional (Titanfall 1 and 2): the cubemap of a flat face, from the whole side's centre and
     // outward normal. Meshes merge only with others of the same cubemap.
-    inline std::function<int(const Vector3 &centre, const Vector3 &normal)> sideCubemap;
+    inline std::function<int(const shaderInfo_t &shader, const Vector3 &centre, const Vector3 &normal)> sideCubemap;
 
     struct Island_t {
         MinMax2D  bounds;

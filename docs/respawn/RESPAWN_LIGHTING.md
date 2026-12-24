@@ -1321,6 +1321,40 @@ The TF1 maps still hold their light entities. remap compiled those of all 29 map
 Evidence: `.local/respawn/lighting-survey/` (`tf1rec.py`, `cones.py`, `tf1static.py`),
 `.local/respawn/tf1-shaders/blobs/raw_44812.asm`, `.local/respawn/light-ab/cones35/sheet.png`.
 
+## TF1 cubemaps against retail (24 December 2026)
+
+Goal TF1-19. Read from TFO's engine and TF1's world shader, then checked on the 28 retail TF1
+maps that have cubemaps, and in Titanfall Online.
+
+- **Texels are RGBM.** `lightmappedgeneric_ps50` reads a cubemap as `rgb * (a * 3.984375 +
+  0.015625)`, exactly like SKY A, with sRGB colour. In game, a floor reflecting the bytes
+  255/31 and 188/63 (both 0.5 when read as sRGB) shows 0.72 and 0.73.
+- **Half floats do not work.** remap wrote RGBA16161616F, copied from retail's `cubemapdefault`,
+  which turns out to be black in every map. The same 0.5 as a half float shows 0.005: about 1/150.
+  So reflections in remap's TF1 maps were nearly missing.
+- **One cubemap per sort.** The engine loads each material sort's material by its cubemap's origin
+  (`engine.dll` RVA `0x196b50`). remap gave a material one cubemap for the whole map, the nearest
+  to the average of its meshes. A flat face now takes Source's choice (nearest in front of its
+  plane), a curved mesh the nearest, and the material gets a sort for each.
+- **Retail does not test the choice.** 27 maps have a single cubemap. Overlook has two, and each
+  texture there uses only one of them: nine textures reflect a cubemap in a far-off corner of the
+  map although all their meshes are nearer the other. That looks like a limit of Respawn's
+  compiler, and remap does not copy it.
+- **Brightness.** From the cubemap's origin, rays to the map's surfaces give albedo (TEXTURE_DATA's
+  reflectivity) x light (SKY A, sky, sun and realtime lights). Retail's texels are 0.92-1.73 times
+  that on ten maps, median 1.02. So the units are plain radiance, as on TF2 and Apex. Props are
+  not in this comparison. The visible sky has a median of 0.63 of the ambient on the ten maps that show plenty
+  of it (0.05-1.3), so TF1 takes TF2's 0.6 stand-in; before, it showed the full ambient.
+- **Mips** are convolved with cos^(2731 / 4^k + 2) (**fitted**; 1-6% RMS for mips 1-5 on ten maps,
+  against 14-31% for the box filter remap used). The shader picks its mip from
+  `log2(exponent / 4 - 2)`, which has the same shape.
+- **In game**, two rooms, one red and one green, with the same reflective floor: both floors showed
+  no reflection before, and each reflects its own room now.
+
+Evidence: `.local/respawn/lighting-survey/` (`tf1cube.py`, `tf1cube2.py`, `tf1cubelight.py`,
+`tf1cubelobe2.py`), `.local/respawn/light-ab/cube36/` (`sheet.png`, `fmt/sheet.png`),
+`.local/respawn/tf1-shaders/groups/g00.asm`.
+
 ## TF1 and Apex checks (23 December 2026)
 
 The changes above, compared with the compiler from before them.

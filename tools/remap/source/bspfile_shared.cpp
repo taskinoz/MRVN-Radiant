@@ -217,7 +217,8 @@ void Shared::MakeMeshes(const entity_t &e) {
             if (Shared::sideCubemap && !fragments.empty() && (side.shaderInfo->surfaceFlags & 0x600) != 0x400) {
                 Vector3 centre(0, 0, 0);
                 for (const Vector3 &vertex : side.winding) centre += vertex;
-                cubemap = Shared::sideCubemap(centre * (1.0f / side.winding.size()) + e.originbrush_origin, side.plane.normal());
+                cubemap = Shared::sideCubemap(*side.shaderInfo, centre * (1.0f / side.winding.size()) + e.originbrush_origin,
+                                              side.plane.normal());
             }
 
             for (const auto &[fragment, cell] : fragments) {

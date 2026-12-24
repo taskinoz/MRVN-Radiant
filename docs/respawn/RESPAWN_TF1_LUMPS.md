@@ -235,16 +235,20 @@ same BSP with the plane reset to 255 renders black in TFO
   a sign bit and a zero second word. With TF2-style tangents, bump-lit TF1 meshes
   crashed TFO at `engine.dll+0x18c77a` while loading the world.
 - **Material sort cubemaps:** sorts of envmapped materials store their cubemap
-  index; others store -1 (Angel City: 533 and 301). Meshes always store 0.
+  index; others store -1 (Angel City: 533 and 301). Meshes always store 0. For each sort
+  the engine loads `maps/<map>/<texture>_<x>_<y>_<z>`, from its cubemap's origin
+  (`Mod_LoadMeshesAndMaterialSorts`, TFO `engine.dll` RVA `0x196b50`), so a texture can
+  have several cubemaps if it has a sort for each.
 
 ## Cubemaps
 
 TF1 uses Source 1 style cubemaps. Angel City's pakfile holds:
 - **Per cubemap:** `materials/maps/<map>/c<x>_<y>_<z>.vtf` (32x32 DXT5) and
-  `.hdr.vtf` (64x64, Valve's compressed HDR: RGBA8888 with
-  `colour = rgb * a * 16`).
+  `.hdr.vtf` (64x64, seven mips, RGBA8888 holding RGBM like SKY A:
+  `sRGB rgb * (a * 3.984375 + 0.015625)`). Boneyard and others have the same;
+  mp_box has a black half-float one.
 - **Defaults:** `cubemapdefault.vtf` and `.hdr.vtf`; the HDR default is
-  RGBA16161616F.
+  RGBA16161616F and black.
 - **Patch VMTs:** one per envmapped material, at
   `materials/maps/<map>/<material>_<x>_<y>_<z>.vmt`, containing
   `"patch" { "include" "materials/<original>.vmt" "replace" { "$envmap" "maps/<map>/c<x>_<y>_<z>" } }`.
@@ -254,14 +258,16 @@ Texture names in the BSP stay unpatched. The engine picks the patch from the
 material sort's cubemap.
 
 remap writes the same set:
-- **Textures:** 64x64 HDR cubemaps as RGBA16161616F and 32x32 LDR copies as
-  RGBA8888. Faces are ray traced from the bake, exactly as TF2's are; the D3D face
+- **Textures:** 64x64 HDR cubemaps as RGBM in RGBA8888 and 32x32 LDR copies as
+  RGBA8888. Until 24 December 2026 the HDR ones were RGBA16161616F, which TFO
+  draws almost black. Faces are ray traced from the bake, exactly as TF2's are; the D3D face
   layout is the same, and Angel City's faces join seamlessly under it (seam error
   0.007 against 0.063 mirrored).
 - **Default:** `cubemapdefault` is a copy of the first gameplay cubemap.
 - **Material lookup:** remap reads each material's VMT through its filesystem. A
   material gets a cubemap only if it has a `$envmap` or `$envmap2` value; patches
-  replace both. Point remap at TF1 materials with an extra base path, for
+  replace both. Each flat face picks its cubemap as in Source, and the material
+  gets one sort and one patch VMT per cubemap. Point remap at TF1 materials with an extra base path, for
   example TFORevive's imported content:
   `-fs_basepath "<TFO>/Mods/Titanfall1.Content.Client" -fs_game mod`.
   Materials whose VMT is not found get no cubemap.

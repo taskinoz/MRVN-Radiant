@@ -372,8 +372,21 @@ edges.
   shown the shadow difference, never the compiler's opt-out.
 - [ ] **TF1-18 Probes** `[unproven]`: character lighting across hulls and
   environments; no TF1 v29 probe fixture yet.
-- [ ] **TF1-19 Cubemaps** `[unproven]`: cubemap selection per material sort,
+- [x] **TF1-19 Cubemaps** `[unproven]`: cubemap selection per material sort,
   path verification and reflection equivalence against Angel City and Colony.
+  - Closed 24 December 2026; see
+    [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#tf1-cubemaps-against-retail-24-december-2026).
+    - **Reflections were almost missing:** remap wrote half-float texels, which Titanfall Online
+      draws about 150 times too dark. It now writes retail's RGBM texels.
+    - **Selection:** the engine takes the reflection from the material sort. A material used in two
+      places got one cubemap for both; it now has a sort for each cubemap.
+    - **Path:** all 28 retail maps with cubemaps have the patch VMT the engine asks for, for every
+      envmapped sort, and remap uses the same names.
+    - **Brightness, by data:** retail's cubemaps are 0.92-1.73 times albedo x the map's own light
+      on ten maps (median 1.02), which is what remap draws. The mips are now blurred as retail's.
+    - Not done: a side-by-side capture of a rebuilt retail map.
+    - Evidence: `.local/respawn/light-ab/cube36/` (`sheet.png`, `fmt/sheet.png`),
+      `.local/respawn/lighting-survey/` (`tf1cube.py`, `tf1cubelight.py`, `tf1cubelobe2.py`).
   - Progress 27 November 2026:
     - The v29 writer now honours `env_cubemap`; before, it always wrote one
       cubemap at the spawns.

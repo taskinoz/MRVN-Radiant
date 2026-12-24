@@ -66,7 +66,7 @@ namespace Titanfall {
     void         EmitOcclusionMeshes(const entity_t &entity);
     std::size_t  EmitObjReferences(Shared::visNode_t &node);
     void         EmitVisTree();
-    uint16_t     EmitMaterialSort(uint32_t index, int offset, int count, int lightmapHeader = -1);
+    uint16_t     EmitMaterialSort(uint32_t index, int offset, int count, int lightmapHeader = -1, int cubemap = -1);
     void         EmitCollisionGrid(entity_t &e);
     void         EmitModelGridCell(entity_t &e);
     void         EmitBrush(brush_t &e);

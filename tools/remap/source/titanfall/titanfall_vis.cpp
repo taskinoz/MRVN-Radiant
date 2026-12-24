@@ -508,8 +508,18 @@ void Titanfall::EmitMeshes(const entity_t &e) {
         // Lit meshes sample the lightmap page their material sort points at.
         const bool  baked = Shared::lightmapsEnabled && (vertexFormat == 0 || vertexFormat == 2)
                          && mesh.lightmapPage >= 0;
+        // TF1 keeps the cubemap on the material sort: the engine loads the sort's material as
+        // maps/<map>/<texture>_<x>_<y>_<z>, from its cubemap's origin (TFO engine.dll 0x196b50),
+        // so a texture seen by several cubemaps needs a sort for each.
+        int cubemap = -1;
+        if (g_game->bspVersion == 29 && Shared::lightmapsEnabled && Titanfall2::UsesCubemapTF1(*mesh.shaderInfo)) {
+            cubemap = mesh.cubemap;
+            if (cubemap < 0)  // curved, or no authored cubemap: EmitCubemapsTF1 places one
+                cubemap = Shared::sideCubemap ? Shared::sideCubemap(*mesh.shaderInfo, (mesh.minmax.mins + mesh.minmax.maxs) * 0.5f
+                                                                    + e.originbrush_origin, Vector3(0, 0, 0)) : 0;
+        }
         m.materialOffset = Titanfall::EmitMaterialSort(textureIndex, vertexOffset, mesh.vertices.size(),
-                                                       baked ? mesh.lightmapPage : -1);
+                                                       baked ? mesh.lightmapPage : -1, cubemap);
         int materialSortOffset = Titanfall::Bsp::materialSorts.at(m.materialOffset).vertexOffset;
         // Both surface queries and triangle indices add the material-sort base.
         m.vertexOffset = vertexOffset - materialSortOffset;
@@ -597,13 +607,14 @@ void Titanfall::EmitMeshes(const entity_t &e) {
     EmitMaterialSort()
     Tries to create a material sort of the last texture
 */
-uint16_t Titanfall::EmitMaterialSort(uint32_t index, int offset, int count, int lightmapHeader) {
+uint16_t Titanfall::EmitMaterialSort(uint32_t index, int offset, int count, int lightmapHeader, int cubemap) {
     if (index > 32767)
         Error("Material-sort texture index exceeds its signed 16-bit field");
     /* Check if the material sort we need already exists */
     std::size_t pos = 0;
     for (Titanfall::MaterialSort_t &ms : Titanfall::Bsp::materialSorts) {
         if (ms.textureData == index && ms.lightmapHeader == lightmapHeader
+         && (g_game->bspVersion != 29 || ms.cubemap == cubemap)
          && offset >= ms.vertexOffset && offset - ms.vertexOffset + count <= 65536) {
             if (g_game->bspVersion == 29)
                 ms.vertexSpan = std::max(ms.vertexSpan, static_cast<uint16_t>(offset - ms.vertexOffset + count - 1));
@@ -620,7 +631,7 @@ uint16_t Titanfall::EmitMaterialSort(uint32_t index, int offset, int count, int 
     ms.lightmapHeader = lightmapHeader;
     // TF2 material sorts all store 0 and meshes carry the cubemap; TF1 sorts
     // without cubemap data store -1, as the TFO lobby does.
-    ms.cubemap = g_game->bspVersion == 29 ? -1 : 0;
+    ms.cubemap = g_game->bspVersion == 29 ? cubemap : 0;
     ms.vertexSpan = g_game->bspVersion == 29 ? count - 1 : 0;
     ms.vertexOffset = offset;
 

@@ -1,5 +1,6 @@
 // Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 #include "../remap/source/respawn/lightbake.h"
+#include "../remap/source/respawn/shadow_casters.h"
 #include <iostream>
 
 using namespace Respawn::Bake;
@@ -478,6 +479,37 @@ int main() {
         require(bakedProbes[1].lights[0] == 1 && bakedProbes[1].weights[0] == 255,
                 "Baked local lights are linked as in retail");
         require(probes[1].values[3] > 0 && probes[1].values[3] < 8192, "Ambient W term in fixed point");
+        // A static prop hides the sun and a light from a probe but not the sky, and never from its own.
+        {
+            const std::vector<V3> one{{0, 0, 100}};
+            Light high = point;
+            high.origin = {0, 0, 180};
+            const Occluders ground({box({-256, -256, -16}, {256, 256, 0})});
+            const Occluders props({box({-256, -256, -16}, {256, 256, 0}), box({-40, -40, 90}, {40, 40, 120})});
+            const std::vector<std::vector<int>> own{{1}};
+            Light down = sun;
+            down.direction = {0, 0, -1};
+            const auto open = bakeProbes(one, {down, high}, {}, ground, options);
+            const auto hidden = bakeProbes(one, {down, high}, {}, ground, options, nullptr, &props);
+            const auto self = bakeProbes(one, {down, high}, {}, ground, options, nullptr, &props, &own);
+            require(open[0].values[15] == 8192 && open[0].lights[0] == 1, "Probe in the open");
+            require(hidden[0].values[15] == 0 && hidden[0].lights[0] == -1, "Props hide the sun and lights from a probe");
+            require(hidden[0].values[14] == open[0].values[14], "Props do not hide the sky from a probe");
+            require(self[0].values == open[0].values && self[0].lights == open[0].lights, "A prop does not hide its own probe");
+        }
+        // Shadow casters: triangles the sun reaches, from either side.
+        {
+            using Triangle = std::array<V3, 3>;
+            const Triangle roof{V3{-64, -64, 128}, V3{64, -64, 128}, V3{0, 64, 128}};
+            const Triangle under{V3{-32, -32, 0}, V3{32, -32, 0}, V3{0, 16, 0}};
+            const Triangle wide{V3{-512, -512, 0}, V3{512, -512, 0}, V3{0, 512, 0}};
+            const TriangleSet set({roof, under, wide});
+            const V3 up{0, 0, 1};
+            require(set.reached(roof, up) && set.reached(roof, {0, 0, -1}) == false, "Roof faces the sun; the floor hides it from below");
+            require(!set.reached(under, up) && set.reached(wide, up), "Only the wide floor reaches past the roof");
+            require(set.reached(under, {1, 0, 0.5}), "A low sun gets under the roof");
+            require(TriangleSet({}).reached(under, up), "Nothing hides a lone triangle");
+        }
 
         // Probes hold only light from surfaces (the engine adds the sky): mean x probeBounce, and
         // three times the direction-weighted mean, pointing at the lit floor.
@@ -543,6 +575,17 @@ int main() {
         std::vector<std::uint32_t> all;
         collect(0, all);
         require(all.size() == cloud.size(), "Tree covers every reference");
+        // With a margin the references' box reaches past the cloud; the far ones reuse real probes.
+        const ProbeTree wide = buildProbeTree(cloud, 1024);
+        require(wide.references.size() == cloud.size() + 2, "Two references beyond the cloud");
+        float low = 0, high = 0;
+        std::uint32_t top = 0;
+        for (const auto& ref : wide.references) {
+            require(ref.probe < cloud.size(), "Far references reuse real probes");
+            low = std::min({low, ref.x, ref.y, ref.z});
+            if (ref.z > high) { high = ref.z; top = ref.probe; }
+        }
+        require(low == -1024 && high == 1040 && cloud[top].z == 16, "The box grows by the margin, the highest probe stays on top");
 
         std::cout << "Lightmap bake tests passed\n";
     } catch (const std::exception& error) {

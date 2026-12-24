@@ -513,9 +513,10 @@ engine captures, but this was not a controlled projected-shadow image
 comparison. Some TFO launches in the same round hit an `nvwgf2umx.dll` stack
 overflow, so the TFO lighting result stays inconclusive.
 
-**Missing:** controlled projected-shadow image comparison in TFO and R1Delta,
-behavior of the compiler-generated opt-out (only a binary-stripped control has a
-successful TFO launch), broader multi-environment
+Settled on 25 December 2026 (TF1-17, TFO-04): paired TFO captures of opaque, cutout and sky
+casters, and of the compiler's own opt-out.
+
+**Missing:** the same captures in R1Delta, broader multi-environment
 cases and menu/gameplay isolation. The 24 November one-hash replay used the same
 lighting fixture but no generated-versus-stripped shadow A/B; the patched TFO
 session only proves the fixture loads and captures views. Earlier 50-second TFO
@@ -532,9 +533,10 @@ show walkable probes fix a black-character case. Retail cubemaps exist in Angel
 City and Colony. Cubemap choice, format, mips and brightness were settled on 24
 December 2026 (TF1-19), with a v29 `tf1-cubemaps` regression fixture.
 
-**Missing:** probe response across multiple hulls and environments. No TF1 v29
-probe fixture was added in the 24 November pass; the one-hash probe fixture
-remains a TF2 v37 environment-volume test.
+Probe response for a grunt, a spectre and an Atlas was settled on 25 December
+2026 (TF1-18), with a v29 and v37 `prop-light` regression fixture.
+
+**Missing:** probe response across multiple light environments.
 
 **Acceptance:** authored probe/cubemap fixtures with paired native captures and
 a documented rule that matches a statistically significant sample of retail

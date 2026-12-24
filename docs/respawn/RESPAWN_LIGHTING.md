@@ -272,7 +272,7 @@ Implemented in `tools/remap/source/respawn/lightbake.h` (tested by
    Lights behind walls give up their slot. In TF2 and Apex each chart gets one RTL page
    holding at most 63 lights. TF1 has no pages: its texels hold hardware light indices.
 4. Shadow masks, and static (`realtime 0`) lights, average four sub-texel
-   rays against opaque, non-sky world brushes and, in TF2, the collision models of
+   rays against opaque, non-sky world brushes and, in TF1 and TF2, the collision models of
    static props not flagged `0x10` (see
    [What static props shadow](#what-static-props-shadow-in-retail-20-december-2026-later)).
    Sky brushes let sun and sky rays through. A texel whose ray origin is inside a brush is first moved
@@ -298,9 +298,9 @@ Implemented in `tools/remap/source/respawn/lightbake.h` (tested by
    nearly black at two of four positions with grid probes and lit like its
    surroundings with walkable probes; TF2 in Northstar looked alike with both.
    `tfo_harness.py` takes `"view_commands": ["thirdperson"]` for this. Each
-   probe gets directional ambient, a bent sky vector, sun visibility from four
-   jittered rays, and up to four visible local lights (realtime or baked, at
-    weight 255 as in retail). A KD tree with leaves
+   probe gets directional ambient, a bent sky vector, sun visibility (0 or 1) from
+   one ray, and the strongest four local lights with one clear ray (realtime or baked,
+   at weight 255 as in retail). A KD tree with leaves
    of at most 8 indexes them; the optional probe BSP accelerator (0x06/0x07) is
    left empty, since the converter found the engine falls back to the KD tree.
 7. Quake/Valve 220 brush faces (the editor's `quake3` brush type) now get their
@@ -881,8 +881,8 @@ the floor draws from SKY B as the shader reading says. The difference was the
 occluders: the TF2 baker traced world brushes and recovered world meshes only, never
 static props, so it baked the courtyard as open sky under Township's buildings. Static
 props now block lightmap rays (thin prisms around each triangle, as in the Apex baker).
-Probes and cubemaps keep the world-only occluders: a prop's own probe sits at its origin
-+ 32, often inside the prop, and would bake black.
+Cubemaps keep the world-only occluders. Probes did too until 25 December 2026; now props
+block their sun and lights, but not their sky, and a prop's own hull never blocks its own probe.
 
 **Props flagged `0x10` cast no shadow.** On ten retail maps none of the props whose
 static-prop flags have `0x10` is in the cascaded shadow tree (0x64): 0 of 561 on
@@ -1354,6 +1354,61 @@ maps that have cubemaps, and in Titanfall Online.
 Evidence: `.local/respawn/lighting-survey/` (`tf1cube.py`, `tf1cube2.py`, `tf1cubelight.py`,
 `tf1cubelobe2.py`), `.local/respawn/light-ab/cube36/` (`sheet.png`, `fmt/sheet.png`),
 `.local/respawn/tf1-shaders/groups/g00.asm`.
+
+## Shadow casters and probes against retail (25 December 2026)
+
+Goals TF1-17, TFO-04 and TF1-18. Measured on retail TF1 and TF2 maps, read from TFO's engine and
+checked in TFO.
+
+**Shadow meshes** hold the opaque and alpha-tested world triangles the sun reaches, from either
+side. Over nine TF1 and two TF2 maps they include 82-99.6% of the triangles a ray finds sunlit and
+0.4-2% of the hidden ones (mp_box 7%). Water is never in. remap wrote hidden ones too: on a rebuilt
+Stacks, 48,789 of them. It now agrees with retail on 97.0% of 61,592 triangles. Worldspawn
+`_remap_all_shadow_casters "1"` keeps them all. In game both look the same.
+
+**The cascaded shadow tree** follows the same rules in TF1 as in TF2: none of the 91,054 props with
+flag `0x10` on 29 TF1 maps is in it, and the sun-reach test gives retail's answer for 80-98% of the
+others (median about 91%, **fitted**).
+
+**Prop flags.** The TF2 default for `prop_static` was `0x54`, copied from vistas, which includes
+`0x10`: no ported prop cast a sun shadow. The default is now 4, retail's most common value for props
+with collision. `disableshadows "1"` sets `0x10`. TF1 ignored every prop key except the model and
+placement; see [RESPAWN_TF1_LUMPS.md](RESPAWN_TF1_LUMPS.md).
+
+**A prop's own probe** sits at its lighting origin if it has one (flag 2), otherwise at the model's
+`illumposition` (studiohdr offset 92 in MDL v52, 96 in v53) put through the placement.
+
+**What a probe sees**, on eight TF1 and four TF2 maps:
+
+- The sun value is 0 or 1, from one ray. Prop hulls block it (5-8% still lit behind one).
+- The sky vector ignores props. Its length is the cube root of the open fraction.
+- It links every light with one clear ray: 86-97% of those are linked, none behind the world, 7-9%
+  behind a prop. With more than four, the strongest four (90-96% overlap).
+
+| Rebuilt Stacks against retail, about 580 probe pairs | Before | Now |
+| --- | --- | --- |
+| Same sun value | 0.77 | 0.96 |
+| Same set of lights | 0.37 | 0.65 |
+| Retail's links found | 0.84 | 0.88 |
+| remap's links that retail has | 0.72 | 0.94 |
+
+**TF1 only looks up probes inside a box.** TFO's `Mod_LoadLightProbeTree` (`engine.dll` RVA
+`0x18b9c0`) stores the bounds of all probe references and the probe of the highest one. The lookup
+(`0x194220`) returns the nearest reference by distance, with a 0.9 factor in favour of the current
+one, but outside those bounds it returns that highest probe, which sees the open sky. remap's lowest
+probes are 24 units above the lowest floor, and small characters are looked up below that. So on a
+map's lowest floor they were lit as if outdoors; by the code, the same holds beyond the outermost
+probes sideways. On the 60 retail TF1 and TF2 maps checked no spawn or AI node is outside the box,
+because probes far from play, thousands of units below, stretch it. remap now adds two references
+1,024 units beyond opposite corners, pointing at existing probes. TF2's loader stores no bounds, so
+TF2 maps do not get them.
+
+In TFO, with a yellow sky, a grunt was yellow in a closed red, green and dark room; it is now red,
+green and black. An Atlas, looked up higher, was right all along.
+
+Evidence: `.local/respawn/light-ab/` (`shadow37/`, `probe37/`, `probe37c/`, `pe.py`),
+`.local/respawn/lighting-survey/` (`tf1shadow*.py`, `tf1props.py`, `tf1illum.py`, `tf2illum.py`,
+`tf1propsun.py`, `tf1probesun.py`, `tf1probelights.py`, `castcmp.py`, `probelink.py`, `probefloor.py`).
 
 ## TF1 and Apex checks (23 December 2026)
 

@@ -367,11 +367,32 @@ edges.
     visibility, used beyond the cascaded shadows; the sky is `c_skyColor` times
     (1 - L^2 (1 - dot(N, Ng)^2)) times TF2's sky factor; the sum is multiplied by the
     material's `c_lightmapTint`, and `c_ambientColor` is added. remap writes these meanings.
-- [ ] **TF1-17 Projected shadows** `[unproven]`: controlled image comparison of
+- [x] **TF1-17 Projected shadows** `[unproven]`: controlled image comparison of
   opaque and alpha-tested shadow casters. Only a hand-stripped control has
   shown the shadow difference, never the compiler's opt-out.
-- [ ] **TF1-18 Probes** `[unproven]`: character lighting across hulls and
+  - Closed 25 December 2026; see [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#shadow-casters-and-probes-against-retail-25-december-2026).
+    - **In TFO:** an opaque slab, a building and a cutout sheet cast their shapes; a sky-material slab
+      casts nothing. With the compiler's own `_remap_no_shadow_meshes` the map loads and only the world's
+      shadows go.
+    - **Casters now match retail:** only world triangles the sun reaches are kept (97.0% agreement on
+      Stacks; before, 48,789 hidden triangles were added). It looks the same in game.
+    - **Props:** TF1 `prop_static` ignored `flags`, `disableshadows`, `modelscale`, `skin`, `solid` and
+      the fade keys. In TF2 the default flags told every ported prop to cast no sun shadow.
+    - Evidence: `.local/respawn/light-ab/shadow37/` (`sheet.png`, `zoom.png`),
+      `.local/respawn/lighting-survey/` (`tf1shadow*.py`, `tf1props.py`, `castcmp.py`).
+- [x] **TF1-18 Probes** `[unproven]`: character lighting across hulls and
   environments; no TF1 v29 probe fixture yet.
+  - Closed 25 December 2026; see [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#shadow-casters-and-probes-against-retail-25-december-2026).
+    - **Characters on a map's lowest floor were lit as if outdoors.** TF1's engine only searches the
+      probes inside the box around them all, and uses the highest probe elsewhere. remap now adds two far
+      references. In TFO a grunt in a closed red, green or dark room was sky-coloured in all three, and
+      now takes its room's light. An Atlas was right before and after. TF2 has no such rule.
+    - **Probe visibility** now follows retail (one ray; props block the sun and lights, not the sky): on
+      Stacks the same set of lights went from 37% to 65% of probes.
+    - The `prop-light` regression fixture covers v29 and v37.
+    - Not done: several light environments in one TF1 map; retail TF1 has no environment lump.
+    - Evidence: `.local/respawn/light-ab/probe37/sheet.png` (before the box fix), `probe37c/crop.png`
+      (before) and `crop2.png` (after), `.local/respawn/lighting-survey/probefloor.py`.
 - [x] **TF1-19 Cubemaps** `[unproven]`: cubemap selection per material sort,
   path verification and reflection equivalence against Angel City and Colony.
   - Closed 24 December 2026; see
@@ -445,6 +466,8 @@ edges.
     With the fix, retail and custom static props draw in TFO and R1Delta
     (TF1-21 room). `validate_records.py` now checks this namespace for v29
     too; maps compiled before the fix fail it and need a recompile.
+  - 25 December 2026: the prop keys TF1 ignored (scale, flags, skin, solid, fades) are written, and
+    solid, flags, skin and scale decode as set (`prop-light` fixture).
   - Still open: a large packaged map with many props.
 
 ### Entities, modes and gameplay
@@ -770,8 +793,9 @@ check; only the TFO-specific gaps are listed here.
   every crate. Find the cause, then run six launches per variant.
 - [ ] **TFO-03 Water and crate drops** `[unproven]`: these currently work only
   in some launches.
-- [ ] **TFO-04 Projected shadows** `[unproven]`: same gate as TF1-17. TFO has
+- [x] **TFO-04 Projected shadows** `[unproven]`: same gate as TF1-17. TFO has
   the stronger shadow evidence but no controlled image comparison.
+  - Closed 25 December 2026 with TF1-17, whose captures are from TFO.
 - [ ] **TFO-05 Mod package from a clean install** `[unproven]`: the TFO mod
   package with custom assets, using the recorded content-mod set.
 - [x] **TFO-06 Stock `mp_colony` ENT sidecars** `[research]`: the declared

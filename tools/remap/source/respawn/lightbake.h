@@ -1668,9 +1668,14 @@ inline std::vector<V3> walkableProbePositions(const std::vector<Chart>& charts, 
     }
 }
 
+// `direct`, if given, blocks the sun and local lights in place of `occluders` (the world with its
+// static props), and `ignore` lists per point the brushes of `direct` that do not: a prop's own.
 inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::vector<Light>& lights, V3 ambient,
                                      const Occluders& occluders, const Options& options = {},
-                                     const RadianceGrid* bounce = nullptr) {
+                                     const RadianceGrid* bounce = nullptr, const Occluders* direct = nullptr,
+                                     const std::vector<std::vector<int>>* ignore = nullptr) {
+    if (!direct) direct = &occluders;
+    if (ignore && ignore->size() != points.size()) throw std::invalid_argument("One ignore list per probe is needed");
     V3 lo = occluders.empty() ? V3{} : occluders.mins(), hi = occluders.empty() ? V3{} : occluders.maxs();
     for (const V3& p : points) { lo = vmin(lo, p); hi = vmax(hi, p); }
     const double far = length(hi - lo) * 2 + 1024;
@@ -1680,25 +1685,23 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
         const double z = std::sqrt((k + 0.5) / 64), r = std::sqrt(1 - z * z), a = k * 2.39996323;
         sky.push_back({r * std::cos(a), r * std::sin(a), z});
     }
-    // A probe lights a whole character, not a point: sample visibility over a
-    // character-sized volume around it (points inside brushes are skipped).
-    const V3 jitter[8] = {{12, 0, 20}, {-12, 0, 20}, {0, 12, 20}, {0, -12, 20},
-                          {12, 0, -20}, {-12, 0, -20}, {0, 12, -20}, {0, -12, -20}};
-    // Fraction of the jittered rays that reach `to` (a point, or a direction when `directional`).
-    auto visibility = [&](V3 p, V3 to, bool directional, const std::vector<int>* ignore = nullptr) {
-        int open = 0, used = 0;
-        for (const V3& j : jitter) {
-            if (occluders.inside(p + j)) continue;
-            ++used;
-            if (!occluders.blocked(p + j, directional ? p + j + to : to, ignore)) ++open;
+    // One ray from the probe decides whether it sees the sun or a light. Retail's sun value is
+    // 0 or 1 on 98-100% of probes (eight TF1 and four TF2 maps). On four TF1 maps none of the
+    // lights behind world geometry is linked, 7-9% of those behind a prop's collision model and
+    // 86-97% of those in the clear, at any strength. The sky vector below ignores props, as there.
+    auto sees = [&](std::size_t probe, V3 to, const std::vector<int>* holder = nullptr) {
+        const std::vector<int>* own = ignore ? &(*ignore)[probe] : nullptr;
+        if (own && !own->empty() && holder && !holder->empty()) {
+            std::vector<int> both = *own;
+            both.insert(both.end(), holder->begin(), holder->end());
+            return !direct->blocked(points[probe], to, &both);
         }
-        if (!used) return occluders.blocked(p, directional ? p + to : to, ignore) ? 0.0 : 1.0;
-        return open / double(used);
+        return !direct->blocked(points[probe], to, own && !own->empty() ? own : holder);
     };
     std::vector<std::vector<int>> holders(lights.size());  // see bake()
     for (std::size_t l = 0; l < lights.size(); ++l)
         if (lights[l].type == LightType::Point || lights[l].type == LightType::Spot)
-            holders[l] = occluders.holding(lights[l].origin);
+            holders[l] = direct->holding(lights[l].origin);
     const Light* sun = nullptr;
     for (const Light& light : lights)
         if (light.type == LightType::Sun && light.realtime) { sun = &light; break; }
@@ -1742,8 +1745,8 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
         // lights too (about 70% of references in TF1 Angel City and TF2 Angel
         // City/Colony02): characters get no lightmap, so this is the only way
         // a baked light reaches them.
-        struct Pick { double score; int light; double visible; };
-        Pick picks[4] = {{0, -1, 0}, {0, -1, 0}, {0, -1, 0}, {0, -1, 0}};
+        struct Pick { double score; int light; };
+        Pick picks[4] = {{0, -1}, {0, -1}, {0, -1}, {0, -1}};
         for (std::size_t l = 0; l < lights.size(); ++l) {
             const Light& light = lights[l];
             if (light.type != LightType::Point && light.type != LightType::Spot) continue;
@@ -1753,15 +1756,13 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
             const double score = falloff(light, d) * spotFactor(light, toLight * (-1.0 / d)) *
                                  std::max({light.intensity.x, light.intensity.y, light.intensity.z});
             if (!(score > picks[3].score)) continue;
-            const double seen = visibility(p, light.origin, false, &holders[l]);
-            if (!(seen > 0)) continue;
-            picks[3] = {score * seen, static_cast<int>(l), seen};
+            if (!sees(i, light.origin, &holders[l])) continue;
+            picks[3] = {score, static_cast<int>(l)};
             std::sort(picks, picks + 4, [](const Pick& a, const Pick& b) { return a.score > b.score; });
         }
         for (int k = 0; k < 4; ++k) {
             if (picks[k].light < 0) continue;
-            // Retail weights are 255 on 99.4% of references; partial visibility
-            // only ranks the candidates.
+            // Retail weights are 255 on 99.4% of references.
             probe.weights[k] = 255;
             probe.lights[k] = static_cast<std::int16_t>(lights[picks[k].light].hardwareIndex);
         }
@@ -1780,15 +1781,35 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
         probe.values[12] = fixed(skyVector.x);
         probe.values[13] = fixed(skyVector.y);
         probe.values[14] = fixed(skyVector.z);
-        probe.values[15] = fixed(sun ? visibility(p, -sun->direction * far, true) : 0.0);
+        probe.values[15] = fixed(sun && sees(i, p - sun->direction * far) ? 1.0 : 0.0);
     });
     return probes;
 }
 
 // KD tree over probe positions: leaves of at most eight references.
-inline ProbeTree buildProbeTree(const std::vector<V3>& points) {
+inline ProbeTree buildProbeTree(std::vector<V3> points, double margin = 0) {
     ProbeTree tree;
     if (points.empty()) return tree;
+    // TF1's engine (TFO engine.dll RVA 0x194220; not TF2's) searches the tree only inside the box around all references. Anywhere else, such as
+    // between the lowest probe and the floor below it, it takes the highest reference's probe (open
+    // sky). Retail's sky room and menu stage stretch that box far past the play space. `margin` adds
+    // a reference beyond two opposite corners, to the nearest probe below and the highest one above.
+    std::vector<std::uint32_t> probe(points.size());
+    for (std::size_t i = 0; i < probe.size(); ++i) probe[i] = static_cast<std::uint32_t>(i);
+    if (margin > 0) {
+        V3 lo = points[0], hi = points[0];
+        for (const V3& p : points) { lo = vmin(lo, p); hi = vmax(hi, p); }
+        lo = lo - V3{margin, margin, margin};
+        hi = hi + V3{margin, margin, margin};
+        std::uint32_t nearest = 0, highest = 0;
+        for (const std::uint32_t i : probe) {
+            const V3 d = points[i] - lo, e = points[nearest] - lo;
+            if (dot(d, d) < dot(e, e)) nearest = i;
+            if (points[i].z > points[highest].z) highest = i;
+        }
+        points.push_back(lo); probe.push_back(nearest);
+        points.push_back(hi); probe.push_back(highest);
+    }
     std::vector<std::uint32_t> ids(points.size());
     for (std::size_t i = 0; i < ids.size(); ++i) ids[i] = static_cast<std::uint32_t>(i);
     tree.nodes.push_back({0, 0});
@@ -1800,7 +1821,7 @@ inline ProbeTree buildProbeTree(const std::vector<V3>& points) {
             const auto start = static_cast<std::uint32_t>(tree.references.size());
             for (std::size_t i = first; i < first + count; ++i) {
                 const V3& p = points[ids[i]];
-                tree.references.push_back({float(p.x), float(p.y), float(p.z), ids[i], 0});
+                tree.references.push_back({float(p.x), float(p.y), float(p.z), probe[ids[i]], 0});
             }
             tree.nodes[node] = {(start << 2) | 3u, static_cast<std::uint32_t>(count)};
             return;

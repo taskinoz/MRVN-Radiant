@@ -680,9 +680,13 @@ void Titanfall::EmitStaticProp(entity_t &e, int kind) {
     const char *model = e.valueForKey("model");
     int16_t pathIdx = -1;
     MinMax minmax;
+    if (std::strlen(model) >= 128)
+        Error("Static prop model path exceeds the 127-byte sprp name limit");
 
     std::vector<const AssMeshWalker*> meshes = LoadModelWalker( model, 0 );
-    if(meshes.empty()) {
+    // As for TF2: a model without an editor copy is bounded by "_cullradius".
+    const float cullRadius = e.floatForKey("_cullradius");
+    if(meshes.empty() && cullRadius <= 0.0f) {
         Sys_Warning("Failed to load model: %s\n", model);
         return;
     }
@@ -718,17 +722,34 @@ void Titanfall::EmitStaticProp(entity_t &e, int kind) {
         origin.z() = 0.0f;
     }
     if(!e.read_keyvalue(angles, "angles")) {
-        angles.x() = 0.0f;
-        angles.y() = 0.0f;
-        angles.z() = 0.0f;
+        angles = Vector3(0);
+        e.read_keyvalue(angles.y(), "angle");
     }
 
     prop.origin = origin;
     prop.angles = angles;
-    prop.scale = 1.0f;
+    float scale = 1.0f;
+    e.read_keyvalue(scale, "modelscale");
+    Vector3 vectorScale;
+    if (e.read_keyvalue(vectorScale, "modelscale_vec")) {
+        if (vectorScale.x() != vectorScale.y() || vectorScale.x() != vectorScale.z())
+            Error("TF1 sprp v12 stores only a uniform model scale");
+        scale = vectorScale.x();
+    }
+    if (!std::isfinite(scale) || scale == 0.0f)
+        Error("Static prop model scale must be finite and nonzero");
+    prop.scale = scale;
     prop.modelName = pathIdx;
-    prop.solid = 6;
-    prop.flags = 4;
+    // Keys as for TF2 props. Retail TF1 uses solid 6 (its collision model) and 0, flags 4 and
+    // 0x14 (no shadow), and one distance for both fades or -1.
+    prop.solid = e.valueForKey("solid")[0] ? e.intForKey("solid") : 6;
+    prop.flags = e.valueForKey("flags")[0] ? e.intForKey("flags") : 4;
+    if (e.intForKey("disableshadows"))
+        prop.flags |= 0x10;
+    const int skin = e.intForKey("skin");
+    if (skin < 0 || skin > 32767)
+        Error("Static prop skin exceeds its signed 16-bit sprp field");
+    prop.skin = skin;
     // Defaults every Angel City placement uses: fades -1, no CPU/GPU level
     // limits, white diffuse modulation, forced fade scale 1, cubemap 0.
     prop.fadeMinDist = -1.0f;
@@ -737,10 +758,27 @@ void Titanfall::EmitStaticProp(entity_t &e, int kind) {
     prop.forcedFadeScale = 1.0f;
     prop.diffuseModulation = -1;
     prop.lightingOrigin = origin;
+    e.read_keyvalue(prop.fadeMinDist, "fademindist");
+    e.read_keyvalue(prop.fadeMaxDist, "fademaxdist");
+    e.read_keyvalue(prop.forcedFadeScale, "fadescale");
+    if (!std::isfinite(prop.fadeMinDist) || !std::isfinite(prop.fadeMaxDist) || !std::isfinite(prop.forcedFadeScale))
+        Error("Static prop fade distances must be finite");
+    // When the second is set, the first replaces the prop's solid contents (see build_tf1_ain.py).
+    prop.collisionFlagsAdd = e.intForKey("_remap_prop_collision_add");
+    prop.collisionFlagsRemove = e.intForKey("_remap_prop_collision_remove");
+    if (prop.flags & 2) {
+        e.read_keyvalue(prop.lightingOrigin, "_remap_prop_lighting_origin");
+        for (int axis = 0; axis < 3; ++axis)
+            if (!std::isfinite(prop.lightingOrigin[axis])) Error("Nonfinite enabled prop lighting origin");
+    }
 
     // Visibility must enclose the rotated placement, not its untransformed mesh.
     Matrix4 transform(g_matrix4_identity);
-    matrix4_transform_by_euler_xyz_degrees(transform, origin, angles_pyr2rpy(angles), Vector3(1.0f));
+    matrix4_transform_by_euler_xyz_degrees(transform, origin, angles_pyr2rpy(angles), Vector3(scale));
+    if (meshes.empty()) {
+        minmax.extend(origin - Vector3(cullRadius, cullRadius, cullRadius));
+        minmax.extend(origin + Vector3(cullRadius, cullRadius, cullRadius));
+    }
     for ( const auto mesh : meshes )
     {
         mesh->forEachFace( [&minmax, &transform]( const Vector3 ( &xyz )[3], const Vector2 ( &st )[3] ){
@@ -749,6 +787,8 @@ void Titanfall::EmitStaticProp(entity_t &e, int kind) {
             minmax.extend(matrix4_transformed_point(transform, xyz[2]));
         } );
     }
+
+    Titanfall2::EmitPropLighting(model, transform, minmax, prop.flags & 2 ? &prop.lightingOrigin : nullptr, !(prop.flags & 0x10));
 
     Shared::visRef_t &ref = Shared::visRefs.emplace_back();
 

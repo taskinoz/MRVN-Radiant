@@ -5,7 +5,9 @@ import tempfile
 import unittest
 
 from inspect_bsp import FormatError, HEADER_SIZE, inspect
-from validate_records import SCHEMAS, check_records, check_reference_runs, check_tf2_object_references, load_records, validate
+from validate_records import (SCHEMAS, check_physics_triangles, check_records, check_reference_runs, check_tf1_occlusion_mesh,
+                              check_tf2_object_references, load_records, validate)
+import physics_triangles
 
 
 def fixture():
@@ -203,6 +205,41 @@ class RecordTests(unittest.TestCase):
             path.with_name(path.name + ".005d.bsp_lump.client").write_bytes(b"xx")
             with self.assertRaises(FormatError):
                 validate(path)
+
+
+class PackedHullTests(unittest.TestCase):
+    CORNERS = [(0, 0, 0), (64, 0, 0), (0, 64, 0), (0, 0, 64)]
+    FACES = [(0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2)]
+
+    def lump(self):
+        return physics_triangles.build_lump([physics_triangles.build_blob(self.CORNERS, self.FACES), None])
+
+    def headers(self, vertices=4, count=2):
+        return {69: [(0, 0, 0, vertices, 4, 0, 0, 0)] * count}
+
+    def test_accepts_a_hull_and_an_empty_entry(self):
+        self.assertEqual(check_physics_triangles(self.lump(), self.headers()), [])
+
+    def test_rejects_wrong_counts_framing_and_vertices(self):
+        for data, headers in ((self.lump(), self.headers(count=3)), (b'', self.headers()),
+                              (self.lump() + b'x', self.headers()), (self.lump()[:-1], self.headers()),
+                              (self.lump(), self.headers(vertices=3))):
+            issues = check_physics_triangles(data, headers)
+            self.assertTrue(issues and all(i['severity'] == 'error' for i in issues))
+
+    def test_a_collapsed_face_is_a_warning(self):
+        # As 17 hulls on nine retail maps have it.
+        data = bytearray(self.lump())
+        first_edge = 2 + 2 * 2 + 4 + 5 + 4 * len(self.FACES)
+        data[first_edge + 1] = data[first_edge]
+        issues = check_physics_triangles(bytes(data), self.headers())
+        self.assertIn('degenerate face', ' '.join(i['message'] for i in issues))
+
+    def test_occlusion_mesh_is_a_triangle_list(self):
+        points = [(0, 0, 0)] * 3
+        self.assertEqual(check_tf1_occlusion_mesh(points, [(0,), (1,), (2,)]), [])
+        self.assertEqual(len(check_tf1_occlusion_mesh(points, [(0,), (1,)])), 1)
+        self.assertEqual(len(check_tf1_occlusion_mesh(points, [(0,), (1,), (3,)])), 1)
 
 
 class ReferenceRunTests(unittest.TestCase):

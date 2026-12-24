@@ -373,7 +373,7 @@ in-game. That was not fixed by moving the stage.
 
 For Titanfall 1 and Titanfall Online (v29), mark cutout casters with
 `$compileflag alphashadow`. The compiler emits a separate UV-bearing shadow
-stream and sets the runtime alpha-test bit on the mesh and material. If no
+stream. (It also set 0x800, then read as an alpha-test bit; it is the `$bumpmap` bit, TF1-02.) If no
 preview image is available, expose the native material and its `$basetexture`
 under the compiler's mounted `materials/` tree (VMT and VTF, including any
 VMT Patch includes). The compiler reads the VTF dimensions to scale the UVs

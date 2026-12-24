@@ -95,6 +95,7 @@ add_executable(remap
                source/respawn/lump_versions.h
                source/respawn/encoding.h
                source/respawn/lightmap.h
+               source/respawn/oriented_bounds.h
                source/respawn/lightbake.h
                source/respawn/shadow_casters.h
                source/shaders.cpp

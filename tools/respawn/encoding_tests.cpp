@@ -9,6 +9,7 @@
 #include "../remap/source/respawn/vmt_surfaceprop.h"
 #include "../remap/source/respawn/tricoll_bevel_select.h"
 #include "../remap/source/respawn/physics_triangles.h"
+#include "../remap/source/respawn/oriented_bounds.h"
 #include <iostream>
 #include <limits>
 #include <map>
@@ -465,6 +466,55 @@ int main() {
             require(Respawn::packPhysicsTriangles({}).empty(), "No headers leave PHYSICS_TRIANGLES empty");
             require(Respawn::packPhysicsTriangles({{}, {7, 8, 9}}) ==
                     std::vector<std::uint8_t>({2, 0, 0xff, 0xff, 3, 0, 7, 8, 9}), "PHYSICS_TRIANGLES size table");
+        }
+        {
+            // Rotated bounds hold every point, and turn with the shape.
+            using Point = Respawn::BoundsPoint;
+            const auto near = [](double a, double b, double e) { return std::abs(a - b) <= e; };
+            const auto turn = [](std::vector<Point> points, double degrees, Point at) {
+                const double a = degrees * 3.14159265358979 / 180, c = std::cos(a), s = std::sin(a);
+                for (Point &p : points) p = {c * p[0] - s * p[1] + at[0], s * p[0] + c * p[1] + at[1], p[2] + at[2]};
+                return points;
+            };
+            std::vector<Point> slab;
+            for (int i = 0; i < 8; ++i) slab.push_back({i & 1 ? 100. : -100., i & 2 ? 10. : -10., i & 4 ? 30. : -30.});
+            for (const double degrees : {0., 14., 30., 45., 60., 90., 135., -20.}) {
+                const auto points = turn(slab, degrees, {500, -300, 64});
+                const auto box = Respawn::collisionBox(points);
+                const double c = -box.cosine / 32768., s = -box.sine / 32768.;
+                require(near(double(box.extents[0]) * box.extents[1], 101 * 11, 120) && box.extents[2] == 31, "Collision box turns with the slab");
+                for (const Point &p : points) {
+                    const double x = p[0] - box.origin[0], y = p[1] - box.origin[1];
+                    require(std::abs(c * x + s * y) <= box.extents[0] && std::abs(c * y - s * x) <= box.extents[1], "Collision box holds the slab");
+                }
+                const auto mesh = Respawn::meshBox(points);
+                require(near(mesh.origin[0], 500, 1e-3) && near(mesh.origin[1], -300, 1e-3) && near(mesh.radius, std::sqrt(11000.), 1e-3), "Mesh sphere");
+                require(mesh.extents[0] * mesh.extents[1] / (1 + mesh.tanYaw * mesh.tanYaw) < 1000 * 1.1 && std::abs(mesh.tanYaw) <= 1, "Mesh box turns with the slab");
+                for (const Point &p : points) {
+                    const double x = p[0] - mesh.origin[0], y = p[1] - mesh.origin[1];
+                    require(std::abs(x - mesh.tanYaw * y) <= mesh.extents[0] + 1e-6 && std::abs(y + mesh.tanYaw * x) <= mesh.extents[1] + 1e-6, "Mesh box holds the slab");
+                }
+            }
+            const auto plain = Respawn::collisionBox(slab);
+            require(plain.cosine == -32768 && plain.sine == 0 && plain.extents[0] == 101 && plain.extents[1] == 11, "Axis-aligned shapes keep the axes");
+            // An obtuse triangle's smallest sphere is centred on its long side.
+            const auto wide = Respawn::smallestSphere({{-10, 0, 0}, {10, 0, 0}, {0, 1, 0}});
+            require(near(wide.radius, 10, 1e-6) && near(wide.centre[1], 0, 1e-6), "Smallest sphere of an obtuse triangle");
+            unsigned seed = 7;
+            const auto random = [&seed] { seed = seed * 1664525u + 1013904223u; return double(seed >> 8) / 16777216.0 - 0.5; };
+            for (int run = 0; run < 50; ++run) {
+                std::vector<Point> cloud;
+                for (int i = 0; i < 1 + run * 20; ++i) cloud.push_back({random() * 4000 + 9000, random() * 300, run % 5 ? random() * 100 : 0});
+                const auto sphere = Respawn::smallestSphere(cloud);
+                for (const Point &p : cloud)
+                    require(std::hypot(std::hypot(p[0] - sphere.centre[0], p[1] - sphere.centre[1]), p[2] - sphere.centre[2]) <= sphere.radius + 1e-6, "Sphere holds the cloud");
+                double half = 0;
+                for (const Point &p : cloud) for (const Point &q : cloud) half = std::max(half, std::hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / 2);
+                require(sphere.radius <= half * 1.2248 + 1e-6, "Sphere stays within Jung's bound");
+            }
+            rejects([] { Respawn::collisionBox({}); });
+            rejects([] { Respawn::collisionBox({{40000, 0, 0}}); });
+            rejects([] { Respawn::collisionBox({{std::nan(""), 0, 0}}); });
         }
         std::cout << "Texture identity and conservative collision encoding tests passed\n";
         return 0;

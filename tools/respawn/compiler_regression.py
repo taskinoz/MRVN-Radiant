@@ -15,7 +15,7 @@ import subprocess
 import zipfile
 
 from inspect_bsp import inspect
-from validate_records import load_records, validate
+from validate_records import load_records, outside_collision_box, validate
 from game_lump import decode_sprp_v12, inspect_game_lump, parse_directory, relocate_bsp
 from portals import locate_cell, connected, ordering_cycles
 import physics_triangles
@@ -642,6 +642,166 @@ def refract_fixture(folder, command, reports):
     reports.append({'game': 'titanfallonline', 'fixture': 'tf1-refract', 'issues': []})
 
 
+def brush_corners(records, index):
+    """Corners of a CM brush, from its box and cutting planes."""
+    from itertools import combinations
+    brush = records[92][index]
+    planes = [(tuple(float(s) if a == b else 0.0 for b in range(3)), s * brush[a] + brush[a + 6]) for a in range(3) for s in (1, -1)]
+    for j in range(brush[3]):
+        offset = brush[9] + j
+        plane = records[1][records[85][0][6] + offset - records[93][offset][0]]
+        planes.append((plane[:3], plane[3]))
+    cross = lambda a, b: (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    dot = lambda a, b: sum(x * y for x, y in zip(a, b))
+    corners = []
+    for (n0, d0), (n1, d1), (n2, d2) in combinations(planes, 3):
+        a, b, c = cross(n1, n2), cross(n2, n0), cross(n0, n1)
+        determinant = dot(n0, a)
+        if abs(determinant) > 1e-6:
+            point = tuple((d0 * a[k] + d1 * b[k] + d2 * c[k]) / determinant for k in range(3))
+            if all(dot(n, point) <= d + 0.01 for n, d in planes):
+                corners.append(point)
+    return corners
+
+
+def rotated_bounds_fixture(folder, command, reports, game):
+    """A wall 30 degrees off the axes gets a turned mesh box and collision box, and one number for all its cells."""
+    path = folder / 'rotated-bounds.map'
+    c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
+    def wall(x, y, z):
+        return (c * x - s * y + 300, s * x + c * y - 200, z)
+    faces = [((400, 8, 0), (-400, 8, 0), (-400, -8, 0)), ((-400, -8, 128), (-400, 8, 128), (400, 8, 128)),
+             ((-400, -8, 128), (400, -8, 128), (400, -8, 0)), ((400, -8, 128), (400, 8, 128), (400, 8, 0)),
+             ((400, 8, 128), (-400, 8, 128), (-400, 8, 0)), ((-400, 8, 128), (-400, -8, 128), (-400, -8, 0))]
+    brush_text = '{\n' + '\n'.join(' '.join('( %.6f %.6f %.6f )' % wall(*p) for p in face) + ' compat/envmapped 0 0 0 1 1 0 0 0'
+                                  for face in faces) + '\n}'
+    path.write_text('{\n"classname" "worldspawn"\n' + box((-1024, -1024, -16), (1024, 1024, 0), 'bump') + '\n' + brush_text + '\n}\n'
+                    + entity(classname='info_player_start', origin='0 0 8'), encoding='utf-8')
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    bsp = path.with_suffix('.bsp')
+    issues = validate(bsp)['issues']
+    records = load_records(bsp, inspect(bsp))
+    turned = {(s, b) for s, b in zip(records[87], records[88]) if b[7]}
+    if issues or len(turned) != 1:
+        raise RuntimeError(f'{game} rotated bounds: {issues} {turned}')
+    (group, _, word), bound = next(iter(turned))
+    corners = brush_corners(records, (word >> 8) & 0xffff)
+    if (abs(bound[3] / -32768 - c) > 1e-3 or abs(bound[7] / -32768 - s) > 1e-3 or not 400 < bound[4] <= 403 or
+            not 8 < bound[5] <= 11 or len(corners) < 8 or outside_collision_box(bound, corners, 0) or not group):
+        raise RuntimeError(f'{game} turned collision box: group {group}, {bound}')
+    numbers = [q[0] for q in records[87] if q[0]]
+    if records[85][0][5] != max(numbers) + 1:
+        raise RuntimeError(f'{game} straddle groups: {records[85][0][5]} for {sorted(set(numbers))}')
+    # Sides with an edge of 16 units or less are thin: all but the wall's two broad ones.
+    brush = records[92][(word >> 8) & 0xffff]
+    first = 6 * brush[5] + brush[9]
+    faces = [p[0] for p in records[94][first:first + 6 + brush[3]] if not p[0] & 0x4000]
+    if sum(bool(p & 0x8000) for p in faces) != 4 or len(faces) != 6:
+        raise RuntimeError(f'{game} thin sides: {[hex(p) for p in faces]}')
+    # The box is |x - t y| and |y + t x| about the smallest sphere, with t in steps of 1/126.
+    if not any(abs(abs(b[7]) - math.tan(math.radians(30))) < 0.01 and b[4] * b[5] / (1 + b[7] ** 2) < 410 * 14 for b in records[81]):
+        raise RuntimeError(f'{game} mesh boxes do not turn: {records[81]}')
+    lit = [m for m in records[80] if m[-1] & 0x200]
+    fields = 5 if game == 'titanfallonline' else 6  # styles[4], luxel origin and extents
+    if any(m[fields:fields + 4] not in ((0, -1, -1, -1), (-1, -1, -1, -1)) for m in lit):
+        raise RuntimeError(f'{game} mesh styles: {[m[fields:fields + 8] for m in lit]}')
+    reports.append({'game': game, 'fixture': 'rotated-bounds', 'issues': []})
+
+
+def material_flags_fixture(folder, command, reports, game):
+    """Texture data, meshes and patch headers share a material's flags: 0x800 $bumpmap, 0x10 $translucent, 0x20 vertex colour.
+
+    TF1 reads them from a mounted VMT. TF2 has none: 0x800 is on all lit-bump, 0x10 on trans and decal materials.
+    """
+    want = ({'bump': 0xa00, 'plain': 0x200, 'trans': 0xa10, 'colour': 0xa20, 'no_vmt_decal': 0x210, 'no_vmt': 0x200}
+            if game == 'titanfallonline' else
+            {'bump': 0xa00, 'plain': 0xa00, 'trans': 0xa10, 'colour': 0xa00, 'no_vmt_decal': 0xa10, 'no_vmt': 0xa00})
+    path = folder / 'material-flags.map'
+    parts = [box((-512, -512, -16), (1024, 512, 0), 'flag_bump')]
+    for i, name in enumerate(want):
+        parts.append(box((128 * i, 0, 32), (128 * i + 64, 64, 64), f'flag_{name}'))
+        rows = '\n'.join('( ' + ' '.join(f'( {128 * i + 32 * u} {-200 + 32 * v} {48 + 8 * (u == 1)} {u} {v} )' for v in range(3)) + ' )'
+                         for u in range(3))
+        parts.append(f'{{\npatchDef2\n{{\ncompat/flag_{name}\n( 3 3 0 0 0 )\n(\n{rows}\n)\n}}\n}}')
+    path.write_text('{\n"classname" "worldspawn"\n' + '\n'.join(parts) + '\n}\n'
+                    + entity(classname='info_player_start', origin='0 0 100'), encoding='utf-8')
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    bsp = path.with_suffix('.bsp')
+    issues = validate(bsp)['issues']
+    inventory = inspect(bsp)
+    records = load_records(bsp, inventory)
+    lump, table = inventory['lumps'][43], inventory['lumps'][44]
+    with bsp.open('rb') as stream:
+        stream.seek(lump['offset'])
+        strings = stream.read(lump['length'])
+        stream.seek(table['offset'])
+        offsets = struct.unpack(f"<{table['length'] // 4}I", stream.read(table['length']))
+    names = [strings[offsets[t[3]]:].split(b'\0')[0].decode().lower().replace(chr(92), '/').rsplit('flag_', 1)[-1] for t in records[2]]
+    data = {name: t[8] & 0xffff for name, t in zip(names, records[2])}
+    meshes = {(names[records[82][m[-2]][0]], m[-1] & 0xffff) for m in records[80]}
+    headers = {(names[h[2]], h[1] & 0xffff) for h in records[69]}
+    if issues or data != want or meshes != set(want.items()) or headers != set(want.items()):
+        raise RuntimeError(f'{game} material flags: {issues} {data} {meshes} {headers}')
+    reports.append({'game': game, 'fixture': 'material-flags', 'issues': []})
+
+
+def many_textures_fixture(folder, command, reports, game):
+    """Brush sides keep their own texture past number 511; the field was once taken for 9 bits."""
+    path = folder / 'many-textures.map'
+    path.write_text('{\n"classname" "worldspawn"\n"_viewportals" "0"\n' + '\n'.join(
+        box((64 * (i % 25) - 800, 64 * (i // 25) - 800, 0), (64 * (i % 25) - 768, 64 * (i // 25) - 768, 32), f'many{i}')
+        for i in range(600)) + '\n}\n' + entity(classname='info_player_start', origin='0 0 64'), encoding='utf-8')
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    bsp = path.with_suffix('.bsp')
+    issues = validate(bsp)['issues']
+    records = load_records(bsp, inspect(bsp))
+    used = {p[0] & 0x3fff for p in records[94]}
+    if issues or len(records[2]) != 600 or used != set(range(600)):
+        raise RuntimeError(f'{game} brush side textures: {issues} {len(used)} used of {len(records[2])}')
+    reports.append({'game': game, 'fixture': 'many-textures', 'issues': []})
+
+
+def tf1_lump_coverage(folder, reports):
+    """The fixtures together write exactly the 70 lumps that 29 retail TF1 maps populate."""
+    retail = {0, 1, 2, 3, 14, 24, 29, 30, 35, 36, 40, 42, 43, 44, 54, 66, 68, 69, 70, 71, 72, 73, 74, 79, 80, 81, 82,
+              83, *range(85, 122), 123, 124, 125, 126, 127}
+    written = {lump['index'] for bsp in folder.glob('*.bsp') for lump in inspect(bsp)['lumps'] if lump['length']}
+    if written != retail:
+        raise RuntimeError(f'TF1 lumps without a fixture: {sorted(retail - written)}, not in retail: {sorted(written - retail)}')
+    reports.append({'game': 'titanfallonline', 'fixture': 'tf1-lump-coverage', 'issues': []})
+
+
+def occluder_fixture(folder, command, reports):
+    """func_occluder brushes and patches become the occlusion mesh, and draw and collide as nothing."""
+    path = folder / 'occluder.map'
+    group = '{\n"classname" "func_occluder"\n%s\n}\n'
+    parts = {'none': '', 'brush': group % box((-64, 0, 0), (64, 16, 128), 'bump'), 'patch': group % PATCH}
+    seen = {}
+    for name, occluder in parts.items():
+        path.write_text('{\n"classname" "worldspawn"\n' + box((-256, -256, -16), (256, 256, 0), 'bump') + '\n}\n'
+                        + entity(classname='info_player_start', origin='0 -100 8') + occluder, encoding='utf-8')
+        with path.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        bsp = path.with_suffix('.bsp')
+        issues = validate(bsp)['issues']
+        if issues:
+            raise RuntimeError(f'TF1 occluder {name}: {issues}')
+        records = load_records(bsp, inspect(bsp))
+        seen[name] = [len(records[i]) for i in (117, 118, 80, 92, 69)]
+        if name == 'brush':
+            points = {tuple(round(x) for x in v) for v in records[117]}
+            corners = {(x, y, z) for x in (-64, 64) for y in (0, 16) for z in (0, 128)}
+            if points != corners or seen[name][:2] != [8, 36]:
+                raise RuntimeError(f'TF1 occluder box: {seen[name]} {points}')
+    if (seen['none'][:2] != [0, 0] or not seen['patch'][1] or seen['brush'][2:] != seen['none'][2:]
+            or seen['patch'][2:] != seen['none'][2:]):
+        raise RuntimeError(f'TF1 occluder lumps: {seen}')
+    reports.append({'game': 'titanfallonline', 'fixture': 'tf1-occluder', 'issues': []})
+
+
 def many_props_fixture(folder, command, reports, game):
     """16,900 props in one cell, like retail Angel City's 18,364: no tree node may pass 255 children.
     Large props at one edge, like its vistas, keep the merge going."""
@@ -1054,7 +1214,7 @@ def tf1_shadow_fixture(folder, command, reports, game):
             if height <= 80:
                 texture_flags = records[2][records[82][mesh[-2]][0]][-1]
                 if (mesh[-1] | texture_flags) & 0x800:
-                    raise RuntimeError('v29 opaque caster received an alpha-test flag')
+                    raise RuntimeError('v29 opaque caster received a $bumpmap flag')
     if 256 not in draw_heights:
         raise RuntimeError('v29 compile-only sky is missing from drawable mesh geometry')
     if records[100] or records[99] != [(0,) * 11]:
@@ -1074,7 +1234,7 @@ def tf1_shadow_fixture(folder, command, reports, game):
     alpha_meshes = [mesh for mesh in records[80] if records[82][mesh[-2]][0] == alpha_texture_index]
     if (not alpha_meshes or any(not mesh[-1] & 0x800 for mesh in alpha_meshes)
             or not alpha_texture[-1] & 0x800):
-        raise RuntimeError('v29 alpha caster is missing the runtime alpha-test flag')
+        raise RuntimeError('v29 alpha caster is missing its $bumpmap flag')
     if alpha_texture[4:8] != (128, 256, 128, 256):
         raise RuntimeError(f'v29 alpha caster lost its native VTF dimensions: {alpha_texture}')
     alpha_uv = {vertex[3:] for vertex in records[125] if vertex[2] == 144}
@@ -2021,6 +2181,8 @@ def main():
         stream.write('\ntextures/compat/sky_alpha\n{\n $shadertype LitBumpGeneric\n $compileflag sky\n $compileflag alphashadow\n}\n')
         stream.write('\ntextures/compat/playerclip\n{\n $shadertype LitBumpGeneric\n $contentflag playerclip\n}\n')
         stream.write('\ntextures/compat/bulletclip\n{\n $shadertype LitBumpGeneric\n $contentflag bulletclip\n $contentflag blocklosclip\n}\n')
+        for name, flag in (('bump', ''), ('plain', 'alphashadow'), ('trans', 'trans'), ('colour', ''), ('no_vmt_decal', 'decal'), ('no_vmt', '')):
+            stream.write(f'\ntextures/compat/flag_{name}\n{{\n $shadertype LitBumpGeneric\n' + (f' $compileflag {flag}\n' if flag else '') + '}\n')
         for i in range(128):
             stream.write(f'\ntextures/compat/limit_{i:03}\n{{\n $shadertype LitBumpGeneric\n $surfaceprop limit_prop_{i:03}\n}}\n')
     vmts = root / 'assets/materials/compat'
@@ -2039,7 +2201,11 @@ def main():
     (vmts / 'vmt_proxy.vmt').write_text('LightmappedGeneric { Proxies { Test { "$surfaceprop" "wrong" } } "$surfaceprop" "dirt" }')
     (vmts / 'alpha_caster.vmt').write_text(
         'Patch { include "materials/compat/alpha_base.vmt" replace { "$basetexture" "compat\\alpha_image" } }')
-    (vmts / 'alpha_base.vmt').write_text('LightmappedGeneric { "$basetexture" "compat/missing" "$alphatest" "1" }')
+    (vmts / 'alpha_base.vmt').write_text('LightmappedGeneric { "$basetexture" "compat/missing" "$alphatest" "1" "$bumpmap" "compat/x" }')
+    (vmts / 'flag_bump.vmt').write_text('LightmappedGeneric { "$bumpmap" "compat/x" "$translucent" "0" "$vertexcolor" 0 }')
+    (vmts / 'flag_plain.vmt').write_text('LightmappedGeneric { "$basetexture" "compat/x" "$alphatest" "1" }')
+    (vmts / 'flag_trans.vmt').write_text('Patch { include "materials/compat/flag_bump.vmt" replace { "$translucent" "1" } }')
+    (vmts / 'flag_colour.vmt').write_text('LightmappedGeneric { "$bumpmap" "compat/x" "$vertexalpha" "1" }')
     vtf = bytearray(80 + 128 * 256 * 4)
     struct.pack_into('<4sIIIHH', vtf, 0, b'VTF\0', 7, 2, 80, 128, 256)
     struct.pack_into('<H', vtf, 24, 1)
@@ -2109,6 +2275,7 @@ def main():
                 prop_light_fixture(folder, command, reports, game)
                 many_props_fixture(folder, command, reports, game)
                 refract_fixture(folder, command, reports)
+                occluder_fixture(folder, command, reports)
                 initial_records = load_records(bsp, inventory)
                 water_draw_checks(initial_records)
                 if any(texture[-1] & 0x300000 for texture in initial_records[2]):
@@ -2302,7 +2469,7 @@ def main():
             start = 6 + records[92][1][9]
             materials = []
             for prop in records[94][start:start + 6]:
-                texture = records[2][prop[0] & 0x1ff]
+                texture = records[2][prop[0] & 0x3fff]
                 offset = table[texture[3]]
                 materials.append(names[offset:names.index(b"\0", offset)].decode())
             expected = ["bump", "ts", "unlit", "flat", "flat", "bump"]
@@ -2312,10 +2479,13 @@ def main():
                 if count != 1 or word >> 24:
                     continue
                 collision_brush = records[92][(word >> 8) & 0xffff]
-                for axis in range(3):
+                corners = brush_corners(records, (word >> 8) & 0xffff)
+                if len(corners) < 4 or outside_collision_box(bound, corners, 0):
+                    raise RuntimeError("rotated collision bounds lost a brush corner")
+                for axis in range(3) if not bound[7] else (2,):
                     minimum = collision_brush[axis] - collision_brush[axis + 6]
                     maximum = collision_brush[axis] + collision_brush[axis + 6]
-                    if bound[axis] - bound[axis + 4] > minimum - 2 + 0.001 or bound[axis] + bound[axis + 4] < maximum + 2 - 0.001:
+                    if bound[axis] - bound[axis + 4] > minimum - 0.05 + 0.001 or bound[axis] + bound[axis + 4] < maximum + 0.05 - 0.001:
                         raise RuntimeError("quantized collision bounds lost authored geometry or margin")
         reports.append({"game": game, "bsp": str(bsp), "issues": report["issues"]})
         if game != "apexlegends":
@@ -2542,6 +2712,11 @@ def main():
                     raise RuntimeError(f"envmap-volume fixture: {envmap_report['issues']}")
                 tf2_envmap_volume_checks(envmap_bsp)
                 reports.append({"game": game, "fixture": "tf2-envmap-volume", "issues": []})
+            rotated_bounds_fixture(folder, command, reports, game)
+            many_textures_fixture(folder, command, reports, game)
+            material_flags_fixture(folder, command, reports, game)
+            if game == 'titanfallonline':
+                tf1_lump_coverage(folder, reports)
             from decompile_bsp import decompile, rebuild, compile_scene
             project = folder / 'recovered-project'
             decompile(bsp, project)

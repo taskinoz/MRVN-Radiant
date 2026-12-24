@@ -142,7 +142,7 @@ def bake_input(path, data, inv, records, lights):
     brushes = []
     for record, brush in zip(records[92], collision_brushes(records)):
         side = 6 * record[5] + record[9]
-        materials = [names[records[94][i][0] & 0x1ff]
+        materials = [names[records[94][i][0] & 0x3fff]
                      for i in range(side, side+record[4]+6)]
         # Clip/trigger/sky geometry must not darken the visible map.
         if any('sky' in m for m in materials) or all(m.startswith('tools/') for m in materials):

@@ -66,13 +66,14 @@ const int C_DETAIL               = 0x08000000;  /* THIS MUST BE THE SAME AS IN R
 // Surface flags
 const int S_SKY_2D               = 0x00000002;
 const int S_SKY                  = 0x00000004;
-const int S_TRANSLUCENT          = 0x00000010;
+const int S_TRANSLUCENT          = 0x00000010;  // $translucent
+const int S_VERTEX_COLOUR        = 0x00000020;  // $vertexcolor or $vertexalpha
 // NOTE: VERTEX_RESERVED_X might be selected w/ an unknown in Mesh_t
 const int S_VERTEX_LIT_FLAT      = 0x00000000;
 const int S_VERTEX_LIT_BUMP      = 0x00000200;
 const int S_VERTEX_UNLIT         = 0x00000400;
 const int S_VERTEX_UNLIT_TS      = 0x00000600;
-const int S_TF1_ALPHA_TEST       = 0x00000800;
+const int S_BUMPMAP              = 0x00000800;  // $bumpmap; Source's SURF_BUMPLIGHT
 // const int S_VERTEX_BLINN_PHONG   = ?
 
 const int S_MESH_UNKNOWN         = 0x00100000;

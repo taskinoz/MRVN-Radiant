@@ -637,6 +637,78 @@ native drop results need repeats, and one failing run does not show a
 collision defect. The harness's `drop_samples` option logs drop positions every
 0.2 seconds.
 
+## Record fields against retail (25 December 2026)
+
+Checked on the retail maps named, by `validate_records.py` or the scripts in
+`.local/respawn/light-ab/`. TF2 uses the same records and rules unless said otherwise. TFO
+addresses are RVAs in `engine.dll`.
+
+### Rotated bounds
+
+- **MESH_BOUNDS (81):** the origin and radius are the smallest sphere around the mesh. The box
+  is `|x - t*y| <= ex`, `|y + t*x| <= ey` about that origin (not normalised), with
+  `t = k/126` in [-1, 1]. Every mesh of five maps fits this form. The angle with the smallest
+  floor area matches 96-99.9% of meshes; that rule is fitted.
+- **CM_GEO_SET_BOUNDS and CM_PRIMITIVE_BOUNDS (88, 90):** int16 origin, `-32768*cos`, extents,
+  `-32768*sin`: `|c*x + s*y| <= ex`, `|c*y - s*x| <= ey`. The angle is that of the hull edge with
+  the smallest box; extents are rounded up. All 1,500 brushes sampled on Boneyard and O2 match.
+- `check_rotated_bounds` passes on all 65 retail maps, with 0.25 units of tolerance.
+
+### Straddle groups
+
+CM_GRID's last field (85) counts, and CM_GEO_SETS' first field (87) names, the sets that lie in
+more than one cell. The engine keeps a stamp per number and skips a set it has already tested in
+this trace (`0x250d76`, `0x251405`; stamps allocated at `0x240740`). 0 means "always test". TF1
+uses a number for each distinct list of cells (at most 3,437), TF2 about one for each set (at most
+6,348). remap gives each such set its own number.
+
+### Mesh styles and lightmap rectangle
+
+MESHES (80) keeps Source's face fields: `styles[4]` (0, -1, -1, -1 when lightmapped, else all -1),
+then the lightmap rectangle, `floor(min - 0.5)` to `ceil(max - 0.5)` in luxels; unlit meshes have
+-1, -1, 255, 255. All 36,366 meshes on six maps match.
+
+### Brush side properties (94)
+
+- **Bits 0-13** are the texture. Both games mask with 0x3fff (`0x2451f1`; TF2 `engine.dll`
+  `0x128c52`). No retail map has more than 443 textures.
+- **0x4000** marks a bevel. **0x8000** is Source's "thin": the side's shortest edge is 16 units or
+  less (99.1-100% on three maps; fitted). The engine only reports it (`0x25165f`). About one in ten
+  retail bevels has it too, rule unknown.
+
+### Material flags
+
+TEXTURE_DATA, MESHES and TRICOLL_HEADERS hold the same bits for a material (all 7,885 headers on
+three TF1 maps, all 19,409 on three TF2 maps; all but a few meshes). They follow from the VMT; 294 retail materials
+could be read:
+
+| Bit | Meaning | Agreement |
+| --- | --- | --- |
+| 0x10 | `$translucent` | 293 of 294 |
+| 0x20 | `$vertexcolor` or `$vertexalpha` | 294 of 294 |
+| 0x800 | `$bumpmap` (Source's `SURF_BUMPLIGHT`) | 294 of 294 |
+
+0x800 is not an alpha-test bit: nine of retail's 172 alpha shadow casters lack it. remap reads
+the VMT when it is mounted under `assets/materials/`. Without one, `trans` and `decal` materials get
+0x10, and `alphashadow` ones 0x800. TF2 has no VMT: there every lit-bump mesh has 0x800, and nearly
+every decal and translucent mesh 0x10; 0x20 is not written.
+
+### Other lumps
+
+On all 29 maps: texture data and brush records are numbered in order, the texture's two sizes are
+equal, each contents mask occurs once, the models' mesh ranges add up to all meshes, lightmap steps
+are 0, and meshes come as opaque, decal, translucent, sky with LEVEL_INFO's three starts between
+them. On three maps, planes and normals are unit length and string offsets are packed in order.
+remap's output has the same properties.
+
+## Occluders (25 December 2026)
+
+Lumps 117 and 118 (`func_occluder`) are drawn to the depth buffer before the world, with the
+material `engine/occluderzfill` (TFO `engine.dll` `0x180420`, called at `client.dll` `0x709aa0`).
+This needs `r_zfill` and a camera in a cell without flag 4 (`client.dll` `0x5ea2b0`), the flag of
+cells with a sky portal. So an occluder does nothing outdoors. In a closed room it hides everything
+behind it, itself unseen, from both sides: put it inside a wall.
+
 ## PHYSICS_TRIANGLES decoded (21 November 2026)
 
 Read from the TFO `vphysics.dll` packer (`PackLedgesIntoHull` RVA 0x6870,

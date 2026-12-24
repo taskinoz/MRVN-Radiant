@@ -4,7 +4,7 @@ from pathlib import Path
 import struct
 import unittest
 
-from audit_tf1_lumps import audit, writer_lumps
+from audit_tf1_lumps import audit, parity, writer_lumps
 from inspect_bsp import HEADER_SIZE, FormatError
 
 
@@ -30,7 +30,8 @@ class AuditTests(unittest.TestCase):
             self.assertTrue(row['writer'])
             self.assertFalse(row['record_schema'])
             self.assertEqual(row['raw_checks'], 'stored zip')
-            self.assertEqual(row['semantic_parity'], 'unverified')
+            self.assertEqual(row['semantic_parity'], 'compared (TF1-19)')  # names the goal, never 'verified'
+            self.assertEqual(parity(5), 'unverified')
             self.assertEqual(row['observations'][0]['bytes'], 100)
 
     def test_reject_wrong_game(self):

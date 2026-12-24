@@ -28,9 +28,11 @@
 #include "../respawn/tricoll_partition.h"
 #include "../respawn/tricoll_bevel_select.h"
 #include "../respawn/convex_brushes.h"
+#include "../respawn/oriented_bounds.h"
 #include "../respawn/physics_triangles.h"
 #include "../respawn/primitive_contents.h"
 #include <map>
+#include <memory>
 #include <numeric>
 #include <algorithm>
 #include <tuple>
@@ -184,22 +186,64 @@ void EmitCollisionBrush(brush_t& brush, const std::vector<const brush_t*>& sourc
         Titanfall::Bsp::cmBrushOfSource[source] = uint32_t(Titanfall::Bsp::cmBrushes.size() - 1);
 }
 
+using BoundsPoints = std::shared_ptr<const std::vector<Respawn::BoundsPoint>>;
+
 struct PatchCollision {
     MinMax bounds;
     uint16_t header;
     int contents;
     bool modelOnly;
+    BoundsPoints points;
 };
 
 // A cell's primitives, emitted as geo sets of up to GroupSize nearby primitives.
 // Retail geo sets with more than one primitive store the index of their first
 // entry in CM_PRIMITIVES (0x59), with per-primitive bounds in 0x5A.
-struct PendingPrimitive { MinMax bounds; int index; int contents; uint8_t type; };
+struct PendingPrimitive { MinMax bounds; int index; int contents; uint8_t type; BoundsPoints points; };
 constexpr std::size_t GroupSize = 8;
+
+// The shape's own points give a rotated box as in retail. Points that do not span the bounds
+// (a brush without windings) are replaced by the bounds' corners.
+BoundsPoints ShapePoints(std::vector<Respawn::BoundsPoint> points, const MinMax &bounds) {
+    MinMax span;
+    for (const Respawn::BoundsPoint &p : points) span.extend(Vector3(p[0], p[1], p[2]));
+    bool covers = !points.empty();
+    for (int axis = 0; covers && axis < 3; ++axis)
+        covers = span.mins[axis] <= bounds.mins[axis] + 0.5f && span.maxs[axis] >= bounds.maxs[axis] - 0.5f;
+    if (!covers)
+        for (int corner = 0; corner < 8; ++corner)
+            points.push_back({corner & 1 ? bounds.maxs[0] : bounds.mins[0], corner & 2 ? bounds.maxs[1] : bounds.mins[1],
+                              corner & 4 ? bounds.maxs[2] : bounds.mins[2]});
+    return std::make_shared<const std::vector<Respawn::BoundsPoint>>(std::move(points));
+}
+
+BoundsPoints BrushPoints(const brush_t &brush, const MinMax &bounds) {
+    std::vector<Respawn::BoundsPoint> points;
+    for (const side_t &side : brush.sides)
+        if (!side.bevel)
+            for (const auto &p : side.winding) points.push_back({p[0], p[1], p[2]});
+    return ShapePoints(std::move(points), bounds);
+}
+
+Titanfall::CMBound_t EncodeRotatedBounds(const std::vector<Respawn::BoundsPoint> &points) {
+    Titanfall::CMBound_t bound = ZeroedRecord<Titanfall::CMBound_t>();
+    try {
+        const Respawn::CollisionBox box = Respawn::collisionBox(points);
+        for (int axis = 0; axis < 3; ++axis) {
+            bound.origin[axis] = box.origin[axis];
+            bound.extents[axis] = box.extents[axis];
+        }
+        bound.cosine = box.cosine;
+        bound.sine = box.sine;
+    } catch (const std::exception &error) {
+        Error("%s", error.what());
+    }
+    return bound;
+}
 
 Titanfall::CMBound_t EncodeBounds(const MinMax &minmax) {
     Titanfall::CMBound_t bound = ZeroedRecord<Titanfall::CMBound_t>();
-    bound.unknown1 = 128;
+    bound.cosine = -32768;
     try {
         for (int axis = 0; axis < 3; ++axis) {
             const auto encoded = Respawn::quantizeBoundsAxis(minmax.mins[axis], minmax.maxs[axis]);
@@ -236,11 +280,15 @@ void EmitTricollHeader(const shaderInfo_t &shader, int contents, bool modelOnly,
     out.header = Titanfall::Bsp::tricollHeaders.size();
     out.contents = contents;
     out.modelOnly = modelOnly;
+    std::vector<Respawn::BoundsPoint> shape;
+    for (std::size_t i = firstTriangle; i < firstTriangle + triangleCount; ++i)
+        for (const Vector3 &p : triangles[i]) shape.push_back({p[0], p[1], p[2]});
+    out.points = ShapePoints(std::move(shape), out.bounds);
     const uint32_t texture = Titanfall::EmitTextureData(shader);
     if (texture > 32767) Error("Tricoll texture index exceeds its signed 16-bit field");
     Titanfall::TricollHeader_t header = ZeroedRecord<Titanfall::TricollHeader_t>();
     header.texdata = texture;
-    header.texinfoFlags = static_cast<int16_t>(shader.surfaceFlags & 0xffff);
+    header.texinfoFlags = static_cast<int16_t>(Titanfall::SurfaceFlags(shader) & 0xffff);
     // PHYSICS_TRIANGLES (0x46) holds the VPhysics hull of each solid header. An empty
     // lump makes the engine build them, which crashed R1Delta (GOALS.md, TF1-01).
     Respawn::PhysicsHull hull;
@@ -427,7 +475,7 @@ std::vector<PatchCollision> EmitPatchCollision(const entity_t &entity) {
 // geo set; a larger group is one CM_PRIMITIVES range, and its geo set word is
 // (first << 8) | contents, as in retail, where every primitive in a set shares
 // the set's contents. Groups are built once, so primitives are not duplicated.
-struct PrimitiveGroup { MinMax bounds; std::vector<PendingPrimitive> members; uint32_t first = 0; };
+struct PrimitiveGroup { MinMax bounds; std::vector<PendingPrimitive> members; uint32_t first = 0; uint16_t straddle = 0; };
 
 std::vector<PrimitiveGroup> GroupPrimitives(std::vector<PendingPrimitive> primitives, float cellSize) {
     const auto key = [cellSize](const PendingPrimitive &p) {
@@ -464,7 +512,7 @@ void AllocateGroups(std::vector<PrimitiveGroup> &groups) {
             primitive.uniqueContentsIndex = Titanfall::EmitUniqueContents(p.contents);
             primitive.collisionShapeIndex = p.index;
             primitive.collisionShapeType = p.type;
-            Titanfall::Bsp::cmPrimitiveBounds.push_back(EncodeBounds(p.bounds));
+            Titanfall::Bsp::cmPrimitiveBounds.push_back(EncodeRotatedBounds(*p.points));
         }
     }
 }
@@ -472,17 +520,26 @@ void AllocateGroups(std::vector<PrimitiveGroup> &groups) {
 void EmitGroupGeoSet(const PrimitiveGroup &group) {
     if (group.members.size() == 1) {
         const PendingPrimitive &only = group.members.front();
-        Titanfall::EmitGeoSet(only.bounds, only.index, only.contents);
-        Titanfall::Bsp::cmGeoSets.back().collisionShapeType = only.type;
+        if (only.index < 0 || only.index > 65535)
+            Error("Collision shape index exceeds 16 bits");
+        Titanfall::CMGeoSet_t &set = Titanfall::Bsp::cmGeoSets.emplace_back();
+        set.straddleGroup = group.straddle;
+        set.primitiveCount = 1;
+        set.uniqueContentsIndex = Titanfall::EmitUniqueContents(only.contents);
+        set.collisionShapeIndex = only.index;
+        set.collisionShapeType = only.type;
+        Titanfall::Bsp::cmGeoSetBounds.push_back(EncodeRotatedBounds(*only.points));
         return;
     }
     Titanfall::CMGeoSet_t &set = Titanfall::Bsp::cmGeoSets.emplace_back();
-    set.straddleGroup = 0;
+    set.straddleGroup = group.straddle;
     set.primitiveCount = static_cast<uint16_t>(group.members.size());
     set.uniqueContentsIndex = Titanfall::EmitUniqueContents(group.members.front().contents);
     set.collisionShapeIndex = group.first;
     set.collisionShapeType = 0;
-    Titanfall::Bsp::cmGeoSetBounds.push_back(EncodeBounds(group.bounds));
+    std::vector<Respawn::BoundsPoint> points;
+    for (const PendingPrimitive &p : group.members) points.insert(points.end(), p.points->begin(), p.points->end());
+    Titanfall::Bsp::cmGeoSetBounds.push_back(EncodeRotatedBounds(points));
 }
 
 // Model cells: every primitive belongs to the one cell, so group them directly.
@@ -567,10 +624,11 @@ void Titanfall::EmitCollisionGrid( entity_t &e ) {
         MinMax bounds;
         bounds.mins = brush.origin - brush.extents;
         bounds.maxs = brush.origin + brush.extents;
-        gridPrimitives.push_back({bounds, brush.index, gridBrushes.at(index)->contentFlags, 0});
+        gridPrimitives.push_back({bounds, brush.index, gridBrushes.at(index)->contentFlags, 0,
+                                  BrushPoints(*gridBrushes.at(index), bounds)});
     }
     for (const auto &patch : patches)
-        if (!patch.modelOnly) gridPrimitives.push_back({patch.bounds, patch.header, patch.contents, 0x40});
+        if (!patch.modelOnly) gridPrimitives.push_back({patch.bounds, patch.header, patch.contents, 0x40, patch.points});
     const auto estimateGeoSets = [&gridPrimitives](float cellSize) {
         std::size_t total = Titanfall::Bsp::cmGeoSets.size();
         for (const PrimitiveGroup &group : GroupPrimitives(gridPrimitives, cellSize)) {
@@ -593,22 +651,28 @@ void Titanfall::EmitCollisionGrid( entity_t &e ) {
     grid.yOffset = floor(gridSize.mins.y() / grid.scale) - 1;
     grid.xCount = ceil(size.x() / grid.scale) + 2;
     grid.yCount = ceil(size.y() / grid.scale) + 2;
-    grid.straddleGroupCount = 0;
     grid.brushSidePlaneOffset = 1;  // 1 plane for Cells/Portals
 
     // Group the grid's primitives once, then give each cell every group it overlaps.
     std::vector<PrimitiveGroup> groups = GroupPrimitives(gridPrimitives, grid.scale);
     AllocateGroups(groups);
     std::vector<std::vector<uint32_t>> cellGroups(std::size_t(grid.xCount) * grid.yCount);
+    uint32_t straddling = 0;
     for (uint32_t g = 0; g < groups.size(); ++g) {
         const MinMax &b = groups[g].bounds;
         const int x0 = std::max(0, (int)floor(b.mins.x() / grid.scale) - grid.xOffset);
         const int x1 = std::min(grid.xCount - 1, (int)floor(b.maxs.x() / grid.scale) - grid.xOffset);
         const int y0 = std::max(0, (int)floor(b.mins.y() / grid.scale) - grid.yOffset);
         const int y1 = std::min(grid.yCount - 1, (int)floor(b.maxs.y() / grid.scale) - grid.yOffset);
+        // A trace tests a group that lies in several cells once: the engine keeps one stamp per
+        // number and skips a geo set whose stamp is current (TFO engine.dll 0x250d76, 0x251405).
+        // So every group needs its own number. 0 means "always test".
+        if ((x1 > x0 || y1 > y0) && straddling < 65535) groups[g].straddle = static_cast<uint16_t>(++straddling);
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x) cellGroups[std::size_t(y) * grid.xCount + x].push_back(g);
     }
+
+    grid.straddleGroupCount = static_cast<int32_t>(straddling + 1);
 
     // Make GridCells
     for (int32_t y = 0; y < grid.yCount; y++) {
@@ -668,12 +732,12 @@ void Titanfall::EmitCollisionGrid( entity_t &e ) {
         brushMinmax.mins = brush.origin - brush.extents;
         brushMinmax.maxs = brush.origin + brush.extents;
 
-        pending.push_back({brushMinmax, brush.index, modelBrushes.at(i)->contentFlags, 0});
+        pending.push_back({brushMinmax, brush.index, modelBrushes.at(i)->contentFlags, 0, BrushPoints(*modelBrushes.at(i), brushMinmax)});
     }
     // Like sky brushes, recovered sky collision belongs to the global world
     // cell. Duplicating map-sized sky triangles into every XY cell overflows
     // native 16-bit cell ranges even for small retail maps.
-    for (const auto &patch : patches) if (patch.modelOnly) pending.push_back({patch.bounds, patch.header, patch.contents, 0x40});
+    for (const auto &patch : patches) if (patch.modelOnly) pending.push_back({patch.bounds, patch.header, patch.contents, 0x40, patch.points});
     EmitPrimitiveGroups(pending);
 
     numGeoSets = Titanfall::Bsp::cmGeoSets.size() - numGeoSets;
@@ -712,51 +776,42 @@ void Titanfall::EmitModelGridCell( entity_t &e ) {
         brushMinmax.mins = brush.origin - brush.extents;
         brushMinmax.maxs = brush.origin + brush.extents;
 
-        pending.push_back({brushMinmax, brush.index, b.contentFlags, 0});
+        pending.push_back({brushMinmax, brush.index, b.contentFlags, 0, BrushPoints(b, brushMinmax)});
 
         i++;
     }
 
-    for (const auto &patch : patches) pending.push_back({patch.bounds, patch.header, patch.contents, 0x40});
+    for (const auto &patch : patches) pending.push_back({patch.bounds, patch.header, patch.contents, 0x40, patch.points});
     EmitPrimitiveGroups(pending);
     if (Titanfall::Bsp::cmGeoSets.size() - cell.start > 65535)
         Error("Collision model-cell count exceeds 16 bits");
     cell.count = Titanfall::Bsp::cmGeoSets.size() - cell.start;
 }
 
-/*
-    EmitGeoSet()
-    Emits a geo set into bsp
-*/
-void Titanfall::EmitGeoSet(MinMax minmax, int index, int flags) {
-    if (index < 0 || index > 65535)
-        Error("Collision shape index exceeds 16 bits");
-    Titanfall::CMGeoSet_t &set = Titanfall::Bsp::cmGeoSets.emplace_back();
-    set.straddleGroup = 0;
-    set.primitiveCount = 1;
-    set.uniqueContentsIndex = Titanfall::EmitUniqueContents(flags);
-    set.collisionShapeIndex = index;
-
-    Titanfall::Bsp::cmGeoSetBounds.push_back(EncodeBounds(minmax));
+// Source's "thin" flag on a brush side. Retail sets it on the sides whose shortest edge is at
+// most 16 units: 99.1 to 100% of 19,222 sides with a face on three maps. The engine only hands it
+// out with a brush's planes (TFO engine.dll 0x25165f), next to the bevel flag.
+static uint16_t ThinSide(const side_t &side) {
+    if (side.bevel || side.winding.size() < 3) return 0;
+    for (std::size_t i = 0; i < side.winding.size(); ++i) {
+        const auto &a = side.winding[i], &b = side.winding[(i + 1) % side.winding.size()];
+        const double length = std::hypot(double(a[0]) - b[0], double(a[1]) - b[1], double(a[2]) - b[2]);
+        if (length > 0.1 && length <= 16.01) return 0x8000;  // shorter edges are duplicated points
+    }
+    return 0;
 }
 
 /*
     EmitBrushSideProperty()
     Returns a brush side property for the side's texture. The texture index
-    only has 9 bits; later textures fall back to texture 0 instead of failing.
+    has 14 bits below the bevel and thin flags: traces mask it with 0x3fff in both games
+    (TFO engine.dll 0x2451f1, TF2 engine.dll 0x128c52).
 */
 static uint16_t EmitBrushSideProperty(const shaderInfo_t &shader) {
     const uint32_t texture = Titanfall::EmitTextureData(shader);
-    if (texture <= 0x1ff)
-        return texture;
-
-    static bool warned = false;
-    if (!warned) {
-        Sys_FPrintf(SYS_WRN, "WARNING: Collision side texture index %u exceeds its 9-bit field; "
-                             "sides using texture 512 or later fall back to texture 0\n", texture);
-        warned = true;
-    }
-    return 0;
+    if (texture > 0x3fff)
+        Error("Collision side texture index %u exceeds its 14-bit field", texture);
+    return texture;
 }
 
 /*
@@ -835,7 +890,7 @@ void Titanfall::EmitBrush(brush_t &brush) {
     for (int i = 0; i < 6; i++) {
         side_t side = sortedAxialSides[i];
         if (side.shaderInfo != nullptr) {
-            Titanfall::Bsp::cmBrushSideProperties.emplace_back(EmitBrushSideProperty(*side.shaderInfo));
+            Titanfall::Bsp::cmBrushSideProperties.emplace_back(EmitBrushSideProperty(*side.shaderInfo) | ThinSide(side));
         } else {
             Titanfall::Bsp::cmBrushSideProperties.emplace_back(MASK_DISCARD);
             // TODO: ensure BrushSideProperty indexes tools/toolsnodraw
@@ -873,7 +928,7 @@ void Titanfall::EmitBrush(brush_t &brush) {
             ++b.planeCount;
             const auto* shader = side.shaderInfo ? side.shaderInfo : fallbackShader;
             const uint16_t property = shader ? EmitBrushSideProperty(*shader) : 0;
-            Titanfall::Bsp::cmBrushSideProperties.push_back(property | (side.bevel ? MASK_DISCARD : 0));
+            Titanfall::Bsp::cmBrushSideProperties.push_back(property | (side.bevel ? MASK_DISCARD : ThinSide(side)));
             Titanfall::Bsp::cmBrushSidePlaneOffsets.push_back(0);
             auto& tv = Titanfall::Bsp::cmBrushSideTexVecs.emplace_back();
             ComputeAxisBase(normal,tv.s_axis,tv.t_axis);

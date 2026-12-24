@@ -245,7 +245,7 @@ class Collision:
         self.primitives = []    # BSP primitive (kind, index) of each world brush, then of each triangle
 
         def sky_of(prop):
-            texture = prop & 0x1ff
+            texture = prop & 0x3fff
             return texture < len(flags) and bool(flags[texture] & SKY_FLAGS)
 
         def nodraw_of(prop):

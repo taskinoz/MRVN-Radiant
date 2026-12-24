@@ -826,16 +826,19 @@ def water_props_fixture(folder, command, reports, game):
              ((-528, -528, 0), (-512, 528, 512)), ((512, -528, 0), (528, 528, 512)),
              ((-512, -528, 0), (512, -512, 512)), ((-512, 512, 0), (512, 528, 512))]
     path = folder / 'water-props.map'
-    level = box((-512, -512, 0), (512, 512, 200), 'water')
+    shaders = folder / 'assets/shaders'
+    shaders.mkdir(parents=True, exist_ok=True)
+    (shaders / 'pool-water.shader').write_text('textures/compat/pool_water\n{\n $shadertype Water\n}\n')
+    level = box((-512, -512, 0), (512, 512, 200), 'pool_water')
     # The second pool's top slopes: it still floats objects at its highest point, with a warning.
-    sloped = level.replace('{\n', '{\n( 512 0 100 ) ( -512 512 190 ) ( 512 512 100 ) compat/water 0 0 0 1 1 0 0 0\n', 1)
+    sloped = level.replace('{\n', '{\n( 512 0 100 ) ( -512 512 190 ) ( 512 512 100 ) compat/pool_water 0 0 0 1 1 0 0 0\n', 1)
     for name, water in (('level', level), ('sloped', sloped)):
         path.write_text('{\n"classname" "worldspawn"\n' + '\n'.join([box(*wall, 'bump') for wall in walls] + [water]) + '\n}\n'
                         + entity(classname='info_player_start', origin='0 0 300')
                         + ''.join(entity(classname='prop_static', model='models/compat/many.mdl', _cullradius='16',
                                          disableshadows='1', origin=f'0 0 {z}') for z in (64, 200, 400)), encoding='utf-8')
         with path.with_suffix('.log').open('wb') as log:
-            subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+            subprocess.run(command[:-2] + ['-fs_basepath', str(folder)] + command[-2:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
         warned = b'Water brush without a level top' in path.with_suffix('.log').read_bytes()
         if warned != (name == 'sloped'):
             raise RuntimeError(f'{game} water-props: level-top warning {warned} for the {name} pool')
@@ -844,6 +847,12 @@ def water_props_fixture(folder, command, reports, game):
         bsp = path.with_suffix('.bsp')
         records = load_records(bsp, inspect(bsp))
         water_draw_checks(records)
+        # Each water surface has a face turned over under it, with the VMT's bottom material.
+        surface = [m for m in records[80] if m[-1] & 0x3400 == 0x3000]
+        under = [m for m in records[80] if m[-1] & 0x3400 == 0x3400]
+        if (not surface or not under or any(m[-1] & 0x300000 != 0x200000 for m in under)
+                or b'water_floating_village_beneath' not in bsp.read_bytes().lower()):
+            raise RuntimeError(f'{game} water-props: {len(surface)} water and {len(under)} underside meshes')
         lump = inspect(bsp)['lumps'][35]
         data = bsp.read_bytes()[lump['offset']:lump['offset'] + lump['length']]
         start = parse_directory(data, lump['offset'])[0]['relative_offset']

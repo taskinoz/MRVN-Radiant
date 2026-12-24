@@ -472,6 +472,8 @@ The v29 material writer strips both mesh draw bits from TEXTURE_DATA. All
 TF1 shader profiles now emit Water (lit-flat, material flags 0x3008) and
 WaterBeneath (unlit, 0x3408, underwater-only and non-solid). Authors must supply
 reversed underside geometry explicitly; automatic underside generation is open.
+(Since 25 December 2026 remap makes the underside; see
+[Water undersides](RESPAWN_TF1_LUMPS.md#water-undersides).)
 
 The native TFO probe has floor z=0, water z=128, and held eye heights 252
 (above), 76 (submerged), and 76 in an adjacent dry cell. All three captures

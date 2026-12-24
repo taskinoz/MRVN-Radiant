@@ -171,6 +171,19 @@ void Shared::MakeMeshes(const entity_t &e) {
     }
     std::size_t hidden_faces = 0, split_faces = 0;
 
+    // Titanfall 1 draws a second face, turned over, under each water surface. A map that has its own
+    // ("$shadertype WaterBeneath") keeps those instead.
+    bool makeUndersides = g_game->bspVersion == 29 && &e == &entities[0];
+    std::size_t undersides = 0;
+    const auto isUnderside = [](const shaderInfo_t *shader) {
+        return shader && (shader->surfaceFlags & 0x3000) == 0x3000 && (shader->surfaceFlags & S_TF1_UNDERWATER_DRAW);
+    };
+    for (const brush_t &brush : e.brushes)
+        for (const side_t &side : brush.sides)
+            if (!side.bevel && isUnderside(side.shaderInfo)) makeUndersides = false;
+    for (const parseMesh_t *authored = e.patches; authored; authored = authored->next)
+        if (isUnderside(authored->shaderInfo)) makeUndersides = false;
+
     int mesh_index = 0;
     const bool recoveredMeshes = e.valueForKey("_remap_mesh")[0] != 0;
     brush_order = 0;
@@ -211,6 +224,20 @@ void Shared::MakeMeshes(const entity_t &e) {
                     fragments.emplace_back(fragment, -1);
                 }
             }
+            const std::size_t upperFragments = fragments.size();
+            shaderInfo_t *under = makeUndersides && side.plane.normal().z() > 0.7f ? Tf1WaterUnderside(*side.shaderInfo) : nullptr;
+            if (under) {
+                const std::array<double, 3> down{-facePlane.normal[0], -facePlane.normal[1], -facePlane.normal[2]};
+                for (const Respawn::Csg::Polygon &fragment : visible) {
+                    const Respawn::Csg::Polygon turned(fragment.rbegin(), fragment.rend());
+                    if (Shared::splitFaceByCells) {
+                        for (auto &piece : Shared::splitFaceByCells(turned, down)) fragments.push_back(std::move(piece));
+                    } else {
+                        fragments.emplace_back(turned, -1);
+                    }
+                }
+                undersides += fragments.size() - upperFragments;
+            }
 
             // Source picks a side's cubemap from its whole winding, before anything cuts it.
             int cubemap = -1;
@@ -221,19 +248,21 @@ void Shared::MakeMeshes(const entity_t &e) {
                                               side.plane.normal());
             }
 
-            for (const auto &[fragment, cell] : fragments) {
+            for (std::size_t piece = 0; piece < fragments.size(); ++piece) {
+                const auto &[fragment, cell] = fragments[piece];
+                const bool isUnder = piece >= upperFragments;
                 winding_t winding;
                 for (const Respawn::Csg::Point &p : fragment)
                     winding.push_back(Vector3(p[0], p[1], p[2]));
 
                 Shared::Mesh_t &mesh = Shared::meshes.emplace_back();
-                mesh.shaderInfo = side.shaderInfo;
-                mesh.noCollision = brush.noCollision;
+                mesh.shaderInfo = isUnder ? under : side.shaderInfo;
+                mesh.noCollision = brush.noCollision || isUnder;
                 mesh.cellKey = cell;
-                mesh.cubemap = cubemap;
+                mesh.cubemap = isUnder ? -1 : cubemap;
                 Shared::Island_t  island;
 
-                Vector3 normal = side.plane.normal();
+                Vector3 normal = isUnder ? -side.plane.normal() : side.plane.normal();
 
                 // Loop through vertices
                 for (const Vector3 &vertex : winding) {
@@ -294,6 +323,8 @@ void Shared::MakeMeshes(const entity_t &e) {
     }
     if (hidden_faces || split_faces)
         Sys_FPrintf(SYS_VRB, "%9zu hidden brush faces removed, %zu partly hidden faces trimmed\n", hidden_faces, split_faces);
+    if (undersides)
+        Sys_Printf("%9zu faces added under water surfaces\n", undersides);
 
     // Loop through patches
     parseMesh_t *patch;

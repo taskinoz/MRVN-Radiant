@@ -418,13 +418,10 @@ functional bevel rule or reproduce retail lists exactly.
 ### TF1-COL-03 — water and `LEAF_WATER_DATA` — Partial (`N`)
 
 Wet-cell world draw participation (0x200000), Water/WaterBeneath shader profiles
-and a rectangular water room are implemented. TFO renders floor/fog in one
-underwater scene; R1Delta retains a black band in the upper view, and an
-underwater horizon artifact also appears in recorded retail controls.
+and a rectangular water room are implemented. Cells, several volumes, submerged props, buoyancy and
+the black view from under water were settled on 25 December 2026 (GOALS.md TF1-11, TF1-12).
 
-**Missing:** cell assignment against real visibility cells (especially
-single-cell maps), sloped/multiple volumes, submerged props, buoyancy breadth and
-a classified R1 artifact. A shader-only VPK is required for the native Water
+A shader-only VPK is required for the native Water
 control; loose shaders do not suffice. The 24 November offline Water audit and
 package build confirm the VPK naming and direct file dependencies, but no native
 water session was replayed under the one-hash compiler.

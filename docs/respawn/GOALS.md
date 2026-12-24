@@ -401,8 +401,15 @@ edges.
     - A single-cell map cannot split there: its one cell is wet as a whole or not at all.
       No retail map has water in one cell. remap now warns and points to `_viewportals`.
   - Still open: sloped water, submerged props and buoyancy breadth.
-- [ ] **TF1-12 R1Delta underwater black band** `[research]`: classify it as a
+- [x] **TF1-12 R1Delta underwater black band** `[research]`: classify it as a
   compiler or runtime defect. Retail controls show a similar horizon artefact.
+  - Fixed 25 December 2026: a compiler defect, in both games. Looking up from under water was black,
+    as our water had no underside. Retail has a second, turned-over face under each water surface,
+    with the VMT's `$bottommaterial` ([rule](RESPAWN_TF1_LUMPS.md#water-undersides)). remap now
+    makes it, and R1Delta and TFO both show teal water and fog, as on retail Angel City.
+  - The bright horizon strip is the engine's: both games draw it on retail Angel City and Lagoon.
+  - Evidence: `.local/respawn/light-ab/band43/` (`sheet-mp_mrvn_pool-before.png`,
+    `sheet-mp_mrvn_pool.png`, `sheet-mp_angel_city.png`), `under43.py`.
 
 ### Lighting, shadows and reflections
 

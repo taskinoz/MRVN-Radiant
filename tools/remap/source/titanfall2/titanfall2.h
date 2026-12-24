@@ -51,6 +51,7 @@ namespace Titanfall2 {
     void EmitStaticProp(entity_t &e, int kind);
     // Reads a static prop's model for the light bake (TF1 and TF2): records where its probe
     // goes and, when `shadows`, its collision hulls. `bounds` is the placed model's box.
+    bool GameModelBounds(const char *model, const Matrix4 &transform, MinMax &bounds);
     void EmitPropLighting(const char *model, const Matrix4 &transform, const MinMax &bounds,
                           const Vector3 *lightingOrigin, bool shadows);
     // One convex piece of a static prop's collision model, in world space: it shadows

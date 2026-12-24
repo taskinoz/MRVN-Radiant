@@ -658,6 +658,11 @@ void Shared::MergeVisTree(Shared::visNode_t &node) {
     // Both the timeout and the "/ 10" are arbitrary
     while (originalSAH / 10 < newSAH) {
         std::vector<visNode_t> children;
+        // The child count is a byte. One cell with over about 16,000 objects used to pass it.
+        std::size_t merged = 0;
+        for (const Shared::visNode_t &child : node.children)
+            merged += child.children.empty() || !child.refs.empty() ? 1 : child.children.size();
+        if (merged > 255) break;
         children = node.children;
         node.children.clear();
 

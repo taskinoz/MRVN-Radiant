@@ -138,8 +138,30 @@ bool ReadIlluminationPosition(const MemBuffer &file, Vector3 &out) {
     return true;
 }
 
+/*
+    ReadModelBounds()
+    hull_min and hull_max, two vectors after the illumination position. Put through the placement
+    they contain retail's own bounds for every prop on wargames, angel_city, corporate and colony
+    (TF1) and stacks, township and colony02 (TF2).
+*/
+bool ReadModelBounds(const MemBuffer &file, MinMax &out) {
+    Vector3 unused;
+    if (!ReadIlluminationPosition(file, unused)) return false;
+    const unsigned char *data = static_cast<const unsigned char *>(static_cast<void *>(file.data()));
+    int32_t version;
+    float v[6];
+    std::memcpy(&version, data + 4, 4);
+    std::memcpy(v, data + (version == 53 ? 108 : 104), 24);
+    for (int i = 0; i < 6; ++i) if (!std::isfinite(v[i])) return false;
+    if (v[0] > v[3] || v[1] > v[4] || v[2] > v[5] || (v[0] == v[3] && v[1] == v[4] && v[2] == v[5])) return false;
+    out = MinMax(Vector3(v[0], v[1], v[2]), Vector3(v[3], v[4], v[5]));
+    return true;
+}
+
 struct PropModel {
     bool hasIllumination = false;
+    bool hasBounds = false;
+    MinMax bounds;
     Vector3 illumination{0, 0, 0};
     std::vector<PhyPiece> pieces;
 };
@@ -151,6 +173,7 @@ const PropModel &LoadPropModel(const char *model) {
     if (!isNew) return out;
     if (MemBuffer file = vfsLoadFile(model)) {
         out.hasIllumination = ReadIlluminationPosition(file, out.illumination);
+        out.hasBounds = ReadModelBounds(file, out.bounds);
         out.pieces = ReadPhyPieces(file, false);
     }
     std::string phy = model;
@@ -160,6 +183,21 @@ const PropModel &LoadPropModel(const char *model) {
     }
     return out;
 }
+}
+
+/*
+    GameModelBounds()
+    Extends `bounds` by a game model's own box in place, for a model without an editor copy.
+*/
+bool Titanfall2::GameModelBounds(const char *model, const Matrix4 &transform, MinMax &bounds) {
+    const PropModel &loaded = LoadPropModel(model);
+    if (!loaded.hasBounds) return false;
+    for (int corner = 0; corner < 8; ++corner)
+        bounds.extend(matrix4_transformed_point(transform, Vector3(
+            (corner & 1 ? loaded.bounds.maxs : loaded.bounds.mins).x(),
+            (corner & 2 ? loaded.bounds.maxs : loaded.bounds.mins).y(),
+            (corner & 4 ? loaded.bounds.maxs : loaded.bounds.mins).z())));
+    return true;
 }
 
 /*
@@ -206,10 +244,11 @@ void Titanfall2::EmitStaticProp(entity_t &e, int kind) {
         Error("Static prop model path exceeds the 127-byte sprp name limit");
 
     std::vector<const AssMeshWalker*> meshes = LoadModelWalker( model, 0 );
-    // Game-only models (e.g. skybox vistas) need no editor copy: bound them by
-    // "_cullradius" around the origin instead.
+    // Game-only models need no editor copy: "_cullradius" around the origin bounds them, or
+    // the box in the game's .mdl when that is in the assets.
     const float cullRadius = e.floatForKey("_cullradius");
-    if(meshes.empty() && cullRadius <= 0.0f) {
+    MinMax modelBox;
+    if(meshes.empty() && cullRadius <= 0.0f && !GameModelBounds(model, g_matrix4_identity, modelBox)) {
         Sys_Warning("Failed to load model: %s\n", model);
         return;
     }
@@ -328,7 +367,7 @@ void Titanfall2::EmitStaticProp(entity_t &e, int kind) {
         for (int axis = 0; axis < 3; ++axis) if (!std::isfinite(prop.unk[axis])) Error("Nonfinite enabled prop lighting origin");
     }
 
-    if (meshes.empty()) {
+    if (meshes.empty() && cullRadius > 0.0f) {
         minmax.extend(origin - Vector3(cullRadius, cullRadius, cullRadius));
         minmax.extend(origin + Vector3(cullRadius, cullRadius, cullRadius));
     }
@@ -336,6 +375,7 @@ void Titanfall2::EmitStaticProp(entity_t &e, int kind) {
     // Visibility must enclose the rotated, scaled placement, not its untransformed mesh.
     Matrix4 transform(g_matrix4_identity);
     matrix4_transform_by_euler_xyz_degrees(transform, origin, angles_pyr2rpy(angles), Vector3(scale));
+    if (meshes.empty() && cullRadius <= 0.0f) GameModelBounds(model, transform, minmax);
     for ( const auto mesh : meshes )
     {
         mesh->forEachFace( [&minmax, &transform]( const Vector3 ( &xyz )[3], const Vector2 ( &st )[3] ){

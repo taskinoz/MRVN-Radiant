@@ -448,15 +448,15 @@ void Titanfall::EmitMeshes(const entity_t &e) {
     for (const Shared::Mesh_t &mesh : Shared::meshes) {
         if (mesh.vertices.empty() || mesh.vertices.size() > 65536 || mesh.triangles.size() / 3 > 65535)
             Error("Mesh vertex or triangle count exceeds its 16-bit field");
-        // Retail TF1 draws lit-flat vertices only on cheap water tops and never
-        // uses unlit-TS; R1Delta draws both black on ordinary materials. So v29
+        // Retail TF1 draws lit-flat vertices only on cheap water tops and unlit-TS
+        // only with Refract materials; R1Delta draws both black on ordinary ones. So v29
         // writes other lit-flat surfaces as lit-bump and unlit-TS as unlit.
         int surfaceFlags = mesh.shaderInfo->surfaceFlags;
         if (g_game->bspVersion == 29) {
             const int format = surfaceFlags & S_VERTEX_UNLIT_TS;
             const bool water = (surfaceFlags & 0x3008) == 0x3008;
             int replaced = -1;
-            if (format == S_VERTEX_UNLIT_TS) replaced = S_VERTEX_UNLIT;
+            if (format == S_VERTEX_UNLIT_TS && !(surfaceFlags & S_TRANSLUCENT)) replaced = S_VERTEX_UNLIT;
             else if (format == S_VERTEX_LIT_FLAT && !water && !(surfaceFlags & (S_SKY | S_SKY_2D))) replaced = S_VERTEX_LIT_BUMP;
             if (replaced >= 0) {
                 static std::set<std::string> warned;
@@ -684,9 +684,10 @@ void Titanfall::EmitStaticProp(entity_t &e, int kind) {
         Error("Static prop model path exceeds the 127-byte sprp name limit");
 
     std::vector<const AssMeshWalker*> meshes = LoadModelWalker( model, 0 );
-    // As for TF2: a model without an editor copy is bounded by "_cullradius".
+    // As for TF2: a model without an editor copy is bounded by "_cullradius", or by its .mdl.
     const float cullRadius = e.floatForKey("_cullradius");
-    if(meshes.empty() && cullRadius <= 0.0f) {
+    MinMax modelBox;
+    if(meshes.empty() && cullRadius <= 0.0f && !Titanfall2::GameModelBounds(model, g_matrix4_identity, modelBox)) {
         Sys_Warning("Failed to load model: %s\n", model);
         return;
     }
@@ -775,7 +776,8 @@ void Titanfall::EmitStaticProp(entity_t &e, int kind) {
     // Visibility must enclose the rotated placement, not its untransformed mesh.
     Matrix4 transform(g_matrix4_identity);
     matrix4_transform_by_euler_xyz_degrees(transform, origin, angles_pyr2rpy(angles), Vector3(scale));
-    if (meshes.empty()) {
+    if (meshes.empty() && cullRadius <= 0.0f) Titanfall2::GameModelBounds(model, transform, minmax);
+    if (meshes.empty() && cullRadius > 0.0f) {
         minmax.extend(origin - Vector3(cullRadius, cullRadius, cullRadius));
         minmax.extend(origin + Vector3(cullRadius, cullRadius, cullRadius));
     }

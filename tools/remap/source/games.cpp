@@ -79,6 +79,9 @@ struct game_titanfallonline : game_t {
             {"LitFlatGeneric", MASK_LIT_FLAT_GENERIC,                 0,                0,                  0,            0,                 0},
             {"LitBumpGeneric", MASK_LIT_BUMP_GENERIC,                 0,                0,                  0,            0,                 0},
             {"UnlitTSGeneric", MASK_UNLIT_TS_GENERIC,                 0,                0,                  0,            0,                 0},
+            // Materials of the engine's Refract shader. Retail TF1 uses unlit-TS vertices for these
+            // alone (glass on airbase, falling water on corporate), with the translucent flag.
+            {"Refract", MASK_UNLIT_TS_GENERIC | S_TRANSLUCENT,        0,                0,                  0, C_TRANSLUCENT,             0},
             // TF1's Water shader uses lit-flat vertices above the surface and
             // an unlit, reverse-facing material below it (native mask 0x3008).
             {"Water", MASK_LIT_FLAT_GENERIC | 0x3008, 0x600, CONTENTS_WATER, CONTENTS_SOLID, 0, 0},

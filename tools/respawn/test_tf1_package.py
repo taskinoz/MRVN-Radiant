@@ -99,6 +99,15 @@ class PackageTests(unittest.TestCase):
             self.assertIn('Author.Test/mod/maps/mp_test.bsp', z.namelist())
         self.assertIn('addonlist.txt', (out / 'INSTALL.md').read_text())
 
+    def test_r1delta_addon_has_its_info_file(self):
+        self.build(description='A "quoted" map')
+        text = (self.root / 'out/r1delta/Author.Test/addoninfo.txt').read_text()
+        self.assertTrue(text.startswith('"AddonInfo"'))
+        self.assertIn('"addonversion"\t"1.2.3"', text)
+        self.assertIn('''"A 'quoted' map"''', text)
+        with zipfile.ZipFile(self.root / 'out/Author.Test-1.2.3-r1delta.zip') as archive:
+            self.assertIn('Author.Test/addoninfo.txt', archive.namelist())
+
     def test_assets_graph_and_strict(self):
         assets = self.root / 'assets'
         (assets / 'materials/world').mkdir(parents=True)
@@ -164,7 +173,7 @@ class PackageTests(unittest.TestCase):
         manifest = self.build(base_vpk=vpk, asset_source=self.root / 'dump', strict=True)
         self.assertEqual(manifest['dependencies'],
                          {'materials': {'world/a': 'base game', 'world/b': 'base game (map VPK)'},
-                          'models': {'models/x/prop.mdl': 'base game (map VPK)'}, 'model_materials': {}})
+                          'models': {'models/x/prop.mdl': 'base game (map VPK)'}, 'model_materials': {}, 'material_shaders': {}})
         self.assertEqual(manifest['collected_from_asset_source'], [])
         self.assertFalse((self.root / 'out/r1delta/Author.Test/materials').exists())
         old = package(self.maps, 'mp_test', 'Author.Test', '1.2.3', self.root / 'old', validator=PASS,
@@ -203,6 +212,36 @@ class PackageTests(unittest.TestCase):
             self.build(assets=assets, strict=True)
         (assets / 'materials/world/a.vtf').write_bytes(bytes(good))
         self.assertEqual(self.build(assets=assets, strict=True)['texture_issues'], {})
+
+    def test_own_shaders_ship_and_are_checked(self):
+        from build_tf1_shader import pack
+        from test_build_tf1_shader import dxbc
+        assets = self.root / 'assets'
+        (assets / 'materials/world').mkdir(parents=True)
+        (assets / 'shaders/fxc').mkdir(parents=True)
+        (assets / 'materials/world/a.vmt').write_text(
+            '"screenspace_general" { "$pixshader" "Glow" "$vertexshader" "glow" }')
+        (assets / 'materials/world/b.vmt').write_text('"LightmappedGeneric" {}')
+        ship_model(assets)
+        pixel, vertex = assets / 'shaders/fxc/glow_ps40.vcs', assets / 'shaders/fxc/glow_vs40.vcs'
+        pixel.write_bytes(pack([dxbc(0)]))
+        with self.assertRaisesRegex(ValueError, 'glow_vs40.vcs'):
+            self.build(assets=assets, strict=True)
+        vertex.write_bytes(pack([dxbc(0)]))
+        with self.assertRaisesRegex(ValueError, 'unusable shaders.*holds a ps shader'):
+            self.build(assets=assets, strict=True)
+        vertex.write_bytes(pack([dxbc(1)]))
+        manifest = self.build(assets=assets, strict=True)
+        self.assertEqual(manifest['dependencies']['material_shaders'], {'materials/world/a.vmt': {
+            'shaders/fxc/glow_ps40.vcs': 'shipped', 'shaders/fxc/glow_vs40.vcs': 'shipped'}})
+        out = self.root / 'out'
+        self.assertTrue((out / 'r1delta/Author.Test/shaders/fxc/glow_ps40.vcs').is_file())
+        self.assertTrue((out / 'tfo-game/Data/platform/shaders/fxc/glow_ps40.vcs').is_file())
+        self.assertFalse((out / 'tfo/Author.Test/mod/shaders').exists())
+        with zipfile.ZipFile(out / 'Author.Test-1.2.3-tfo-game.zip') as archive:
+            self.assertEqual(archive.namelist(), ['Data/platform/shaders/fxc/glow_ps40.vcs',
+                                                  'Data/platform/shaders/fxc/glow_vs40.vcs'])
+        self.assertIn('tfo-game/Data', (out / 'INSTALL.md').read_text())
 
     def test_model_material_closure(self):
         from tf1_assets import mdl_materials

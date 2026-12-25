@@ -149,8 +149,8 @@ BSP when it is copied or renamed.
 
 | Engine | Map | Materials and textures | Models | Scripts and settings |
 | --- | --- | --- | --- | --- |
-| R1Delta | addon folder `<Name>/maps/` (loose; list `<Name>` in `r1/addonlist.txt`) | `<Name>/materials/` (loose). Shader caches only load from a map VPK in `vpk/` | `<Name>/models/` | `<Name>/scripts/` |
-| TFO | mod folder `<Name>/mod/maps/` with `mod.json` | `<Name>/mod/materials/` | `<Name>/mod/models/` | `<Name>/mod/scripts/` |
+| R1Delta | addon folder `<Name>/maps/` (loose; list `<Name>` in `r1/addonlist.txt`); needs `<Name>/addoninfo.txt` | `<Name>/materials/`, own shaders in `<Name>/shaders/fxc/` (loose) | `<Name>/models/` | `<Name>/scripts/` |
+| TFO | mod folder `<Name>/mod/maps/` with `mod.json` | `<Name>/mod/materials/`; own shaders only in the game's `Data/platform/shaders/fxc/` | `<Name>/mod/models/` | `<Name>/mod/scripts/` |
 | Northstar | `mod/maps/` **loose** (`map` command finds only these) and in `vpk/client_<map>.bsp.pak000_*` with the `.stbsp` | `paks/<map>_patch.rpak`; `paks/rpak.json` aliases `<map>.rpak` to a retail level pak | `mod/models/` or the VPK | `mod.json`, `mod/scripts/vscripts/mp/levels/<map>.nut`, `mod/resource/<map>_english.txt` (UTF-16) |
 | R5Reloaded | `vpk/client_*` and `vpk/server_*` (and `english*` directories) | `paks/Win64/*.rpak`, named in the level's `PakList` | same RPaks | `platform/scripts/levels/<map>.rson`, `levels/settings/<map>.kv` |
 | R5Flowstate | mod in `mods/<Author>-<Mod>/`: server BSP in `vpk/`, client BSP as `wrap` assets in `paks/Win64/<map>_client_perm.rpak` and `_client_temp.rpak` | `paks/Win64/<map>.rpak` | `<map>.rpak`, server copies in `paks/Win64_server/<map>.rpak` | `mod.vdf`, `playlists_r5_patch.txt`, `resource/`; list the id in `mods/mods.vdf` |
@@ -198,6 +198,7 @@ which refuses a mod that ships files outside its own id.
 | RMDL collision, raw models | RSX with `tools/respawn/rsx/rsx-cli.patch` (`--exportformat mdl_=3`) |
 | Prop editor copies | RSX Cast export, then `cast_to_obj.py` (`models/mdl/x.obj` beside `mdl/x.rmdl`) |
 | Model compilers | Season 3 RMDL: r5-model-compiler (`r5studiomdl`). MDL v53: r2-model-compiler (`r2studiomdl`); `tf1_models.py` uses it to port TF1 props. Season 30: `flowstate_props.py` converts S3 static props |
+| TF1/TFO shaders | `build_tf1_shader.py` (your HLSL to `.vcs`, through `fxc`); materials use `screenspace_general` |
 | Source 1 / Source 2 content | `source_engine.py`; Source2Viewer-CLI |
 | Navmesh | `build_navmesh.py` with the `r2navbake`/`r5navbake` libraries from `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_ain.py` (offline AIN; the packager runs it), its traces in C++ through `tools/respawn/tf1coll` |
 | Package | `build_northstar_test_mod.py` and the port builders (TF2), `build_tf1_package.py`, `stage_r5_map.py` (R5R), `build_flowstate_map.py` |

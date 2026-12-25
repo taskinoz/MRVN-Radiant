@@ -326,7 +326,8 @@ cold-load cost.
 `build_tf1_package.py` produces a TFO mod and an R1Delta addon with dependency
 reporting, an optional shader-only VPK, hashes and zips. Loaded package folders
 are recorded. R1Delta needs `info_intermission`, a +/-16384 coordinate envelope,
-per-map model VPKs, and the `water_ps40.vcs`/`water_vs40.vcs` pair inside a VPK.
+and an `addoninfo.txt` in each addon. Custom shaders load loose in R1Delta 5.0.10, and from
+`Data/platform/shaders/fxc` in TFO (GOALS.md TF1-20, TF1-21).
 On 24 November the packager was fixed to accept the directory VPK name actually
 emitted by `pack_tf1_shaders.py`; a fresh Water package and dependency audit now
 run offline with zero audit issues and one reported base-game material. Known

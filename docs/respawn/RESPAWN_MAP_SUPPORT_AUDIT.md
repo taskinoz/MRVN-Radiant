@@ -129,11 +129,12 @@ None of the rows claims arbitrary-map equivalence.
 | Spawns and objectives | Sampled spawn/trigger, Hardpoint initialization and neutral capture/score gain | Same bounded pass **with temporary dialogue/sound fixes**; unmodified Core135 controls fail | Custom pilot gameplay/map scripts exist; no full all-modes acceptance certificate |
 | Navigation, AI and titans | One native grunt obstacle route with staged exported AIN; one atlas NPC floor-support sample | Same route and support sample; CRC internals not independently checked | No general automatic navmesh/AI/titan solution established by this compiler audit; some shipped recipes explicitly pilot-only |
 | Import/recovery and cross-game ports | Bounded inspection and partial recovery; no arbitrary lossless editable conversion claim | Shared format does not translate scripts/assets/objectives automatically | Opaque preservation and bounded editable scene recovery work for selected maps; original lighting/topology/assets are not fully reconstructed |
-| Packaging/editor/release workflow | Controlled staging and shader VPK helper; complete dependency closure/integrated clean release open | Controlled mod staging; content/setup/compatibility overrides remain required | Reproducible map/mod package recipes; clean dependency closure, all editor paths, sustained multiplayer and every mode unproven |
+| Packaging/editor/release workflow | Controlled staging and shader VPK helper; dependency closure and an install from the zip checked in both games on 25 December 2026 | Controlled mod staging; content/setup/compatibility overrides remain required | Reproducible map/mod package recipes; clean dependency closure, all editor paths, sustained multiplayer and every mode unproven |
 
 R1Delta needs an `info_intermission`; the compiler creates one when a pilot spawn
 exists. Its tested coordinate envelope is +/-16384. A water VPK must contain the
-tested `water_ps40.vcs`/`water_vs40.vcs` pair; loose copies did not suffice.
+tested `water_ps40.vcs`/`water_vs40.vcs` pair; loose copies did not suffice
+in the November build. R1Delta 5.0.10 loads loose custom shaders from an addon (25 December 2026).
 The underwater artifact also appears in recorded retail controls, so it is not
 proven to be solely a compiler defect.
 

@@ -516,7 +516,7 @@ edges.
 
 ### Materials, models and packaging
 
-- [ ] **TF1-20 Dependency closure** `[partial]`: complete closure for custom
+- [x] **TF1-20 Dependency closure** `[partial]`: complete closure for custom
   materials, models and shaders.
   - Materials: `tf1_assets.py` follows `patch` includes and every texture
     parameter. All 2,244 `mp_common` VMTs name only textures that are also in
@@ -534,10 +534,12 @@ edges.
     their textures resolve to a retail VMT (the rest are animation
     workspaces). Skin families index the same texture table, so every skin
     is covered.
-  - Still open: shaders.
-- [ ] **TF1-21 Clean-deployment load** `[partial]`: an R1Delta addon with
-  custom materials, models and shaders loads from a clean install. No
-  loose-only shader may pass. The Water shaders must be in a VPK.
+  - **Shaders (closed 25 December 2026):** `build_tf1_shader.py` compiles your own HLSL into the
+    game's `.vcs` format. The packager follows `$pixshader` and `$vertexshader`, checks each shipped
+    file and puts it where each game reads it
+    ([how](RESPAWN_TF1_LUMPS.md#your-own-shaders)).
+- [x] **TF1-21 Clean-deployment load** `[partial]`: an R1Delta addon with
+  custom materials, models and shaders loads from a clean install.
   - **Materials checked (6 December 2026):** `mp_mrvn_matroom`
     (`.local/respawn/r1delta-shots/build_matroom.py`, package
     `matroom-pkg4`, `--strict`) uses two `mp_common` materials, two from other
@@ -553,7 +555,15 @@ edges.
     textures (TFO `tfo-model5`, R1Delta `r1-model`). The ARES harnesses'
     `--material-files` now also installs a package's `models/`; before,
     the custom model was missing and TFO drew the error model.
-  - Still open: custom shaders; a load from the zip on a clean profile.
+  - **Shaders and the zip (closed 25 December 2026):** `mp_mrvn_shroom`, a room with a normal custom
+    material and two boxes drawn by our own pixel and vertex shader, was packaged with `--strict` and
+    installed from its zips only, as `INSTALL.md` says. TFO and R1Delta 5.0.10 (new user folder)
+    draw all three boxes. The models of 7 December came from a package folder, not a zip.
+    - R1Delta did not find the map at first: the addon had no `addoninfo.txt`, and the game takes such
+      an addon off `addonlist.txt`. Earlier checks missed it, as the harness adds its own. The
+      packager now writes one.
+    - Evidence: `F:/mrvn-light-ab/shroom47/` (`sheet4.png`, `zip_tfo/`, `zip_r1/`, failure in
+      `zip_r1-noinfo/`); `shroom47.py`, `zip49.py` in `.local/respawn/light-ab/`.
 - [x] **TF1-22 Static props on a real package** `[partial]`: the `sprp v12`
   fix has not been checked on a nontrivial packaged map.
   - **Static props were never drawn (fixed 7 December 2026).** remap gave

@@ -6,7 +6,10 @@ Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later. Original code.
 The layouts are the ones the native harnesses load:
 
   tfo/<Name>/mod.json, tfo/<Name>/mod/maps/<map>.bsp (+ .bsp_lump, .ent, graphs/<map>.ain)
-  r1delta/<Name>/maps/<map>.bsp (+ the same files); list <Name> in r1/addonlist.txt
+  r1delta/<Name>/maps/<map>.bsp (+ the same files) and addoninfo.txt; list <Name> in
+                                      r1/addonlist.txt. Without addoninfo.txt the game takes
+                                      the addon off that list and does not find the map
+  tfo-game/Data/platform/shaders/fxc/*.vcs   your own shaders for Titanfall Online
   vpk/client_<map>.bsp.pak000_*.vpk   optional shader-only map VPK (pack_tf1_shaders.py)
                                       the directory may be englishclient_<map>...
 
@@ -15,7 +18,11 @@ sidecars). Every material named by the BSP and every model (static props and
 entity "model" keys) is listed in manifest.json as shipped, base game, base game
 (map VPK) or missing. For each shipped MDL, dependencies.model_materials resolves
 its textures through $cdmaterials in the engine's order and lists missing .vvd or
-.dx11.vtx files; missing ones count as missing (--strict fails). With
+.dx11.vtx files; missing ones count as missing (--strict fails).
+dependencies.material_shaders does the same for the $pixshader and $vertexshader
+of each shipped VMT, and shipped .vcs files are checked (build_tf1_shader.py
+makes them). R1Delta loads shaders from the addon; Titanfall Online opens them
+under its PLATFORM path, which no mod folder is on, so they go to tfo-game/. With
 --base-vpk (the game's vpk/ folder) "base game" means present in
 englishclient_mp_common and "base game (map VPK)" means present in another
 retail map VPK. Both TF1 runtimes load those for a custom map: R1Delta 5.0.10
@@ -48,12 +55,13 @@ import zipfile
 
 from inspect_bsp import FormatError, inspect
 from lighting import payload
-from tf1_assets import material_files, mdl_materials, vpk_names
+from build_tf1_shader import shader_issues
+from tf1_assets import material_files, material_shaders, mdl_materials, vpk_names
 
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}')
 MAP = re.compile(r'mp_[A-Za-z0-9_]{1,60}')
 VERSION = re.compile(r'\d+\.\d+\.\d+')
-ASSET_ROOTS = ('materials', 'models', 'sound', 'scripts', 'resource', 'particles', 'cfg')
+ASSET_ROOTS = ('materials', 'models', 'sound', 'scripts', 'resource', 'particles', 'cfg', 'shaders')
 GRAPH_LIMIT = 64 * 1024 * 1024
 
 
@@ -286,6 +294,34 @@ def texture_issues(shipped):
     return found
 
 
+def shader_closure(shipped, status):
+    """{material: {shader file: status}} for every shipped VMT that names its shaders."""
+    found = {}
+    for relative, path in sorted(shipped.items()):
+        if relative.lower().endswith('.vmt'):
+            if names := material_shaders(path.read_text(encoding='latin-1')):
+                found[relative] = {name: status(name) for name in names}
+    return found
+
+
+def shipped_shader_issues(shipped, provided):
+    """{relative path: issues} for every shipped file under shaders/. PROVIDED: retail names."""
+    found = {}
+    for relative, path in sorted(shipped.items()):
+        lower = relative.lower()
+        if not lower.startswith('shaders/'):
+            continue
+        if not re.fullmatch(r'shaders/fxc/[^/]+[.]vcs', lower):
+            found[relative] = ['only shaders/fxc/*.vcs is loaded']
+            continue
+        issues = shader_issues(path.stem, path.read_bytes())
+        if lower in provided:
+            issues.append('has the name of a base game shader')
+        if issues:
+            found[relative] = issues
+    return found
+
+
 def base_listing(folder, mp_common_only=False):
     """(names in mp_common, names in every retail directory VPK or None)."""
     if folder is None:
@@ -421,6 +457,10 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
         if 'error' in entry:
             missing.append(f'{model}: {entry["error"]}')
     deps['model_materials'] = closure
+    deps['material_shaders'] = shader_closure(shipped, availability(shipped, base, retail))
+    for material, names in deps['material_shaders'].items():
+        missing += [f'{material}: {name}' for name, state in names.items() if state == 'missing']
+        unverified += [f'{material}: {name}' for name, state in names.items() if state.endswith('(unverified)')]
     if strict and (missing or unverified):
         raise ValueError(f'--strict: not shipped or in the game VPKs: {(missing + unverified)[:10]}')
     bad_textures = texture_issues(shipped)
@@ -430,6 +470,12 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
             raise ValueError(f'--strict: invalid VTF headers: {listing}')
         print(f'warning: {len(bad_textures)} shipped VTFs have headers retail never uses '
               f'(R1Delta can crash on them): {listing}', file=sys.stderr)
+    bad_shaders = shipped_shader_issues(shipped, (base or set()) | (retail or set()))
+    if bad_shaders:
+        listing = '; '.join(f'{k}: {", ".join(v)}' for k, v in list(bad_shaders.items())[:5])
+        if strict:
+            raise ValueError(f'--strict: unusable shaders: {listing}')
+        print(f'warning: {len(bad_shaders)} shipped shaders look wrong: {listing}', file=sys.stderr)
 
     output.mkdir(parents=True, exist_ok=False)
     # Older remap builds leave PHYSICS_TRIANGLES (0x46) empty, which crashed
@@ -459,18 +505,22 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
             (level_root / 'graphs').mkdir()
             (level_root / 'graphs' / f'{map_name}.ain').write_bytes(navigation['data'])
     for relative, source in shipped.items():
-        for root in (tfo / 'mod', r1):
+        shader = relative.lower().startswith('shaders/')
+        for root in (output / 'tfo-game' / 'Data' / 'platform' if shader else tfo / 'mod', r1):
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
     (tfo / 'mod.json').write_text(json.dumps({
         'Name': name, 'Description': description or f'Titanfall 1 map {map_name}', 'Version': version,
         'LoadPriority': 50, 'RequiredOnClient': True}, indent=1) + '\n', encoding='utf-8')
+    (r1 / 'addoninfo.txt').write_text(
+        addon_info(name, version, description or f'Titanfall 1 map {map_name}'), encoding='utf-8')
     if vpks:
         (output / 'vpk').mkdir()
         for vpk in vpks:
             shutil.copyfile(vpk, output / 'vpk' / vpk.name)
-    (output / 'INSTALL.md').write_text(install_text(name, map_name, bool(vpks), missing + unverified),
+    (output / 'INSTALL.md').write_text(install_text(name, map_name, bool(vpks), missing + unverified,
+                                                    (output / 'tfo-game').is_dir()),
                                        encoding='utf-8')
 
     manifest = {'map': map_name, 'name': name, 'version': version, 'bsp_version': 29,
@@ -478,7 +528,7 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
                 'physics_triangles_added': physics_bsp is not None,
                 'dependencies': deps,
                 'missing': missing, 'unverified': unverified, 'collected_from_asset_source': sorted(collected),
-                'texture_issues': bad_textures,
+                'texture_issues': bad_textures, 'shader_issues': bad_shaders,
                 'files': {}}
     for path in sorted(output.rglob('*')):
         if path.is_file():
@@ -486,22 +536,36 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
     (output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     zip_tree(tfo, output / f'{name}-{version}-tfo.zip')
     zip_tree(r1, output / f'{name}-{version}-r1delta.zip')
+    if (output / 'tfo-game').is_dir():
+        zip_tree(output / 'tfo-game' / 'Data', output / f'{name}-{version}-tfo-game.zip')
     return manifest
 
 
-def install_text(name, map_name, vpk, missing):
+def addon_info(name, version, description):
+    """addoninfo.txt; a double quote would end a value, so it becomes a single one."""
+    rows = {'addontitle': name, 'addonversion': version, 'addondescription': description,
+            'addonContent_Map': '1', 'addonContent_Script': '0'}
+    return '"AddonInfo"\n{\n' + ''.join(
+        f'\t"{key}"\t"{value}"\n' for key, value in
+        ((key, ' '.join(value.split()).replace('"', "'")) for key, value in rows.items())) + '}\n'
+
+
+def install_text(name, map_name, vpk, missing, shaders=False):
     lines = [f'# {name}', '',
              '## Titanfall Online (TFORevive)', '',
              f'Copy `tfo/{name}` into `Titanfall Online/Mods/` and enable it in the launcher',
-             '(or add it to `Mods/enabledmods.json`).', '',
-             '## R1Delta', '',
+             '(or add it to `Mods/enabledmods.json`).', '']
+    if shaders:
+        lines += ['The map has its own shaders, which the game does not load from a mod. Copy',
+                  '`tfo-game/Data` into the `Titanfall Online` folder as well.', '']
+    lines += ['## R1Delta', '',
              f'Copy `r1delta/{name}` into `r1/addons/` and add it to `r1/addonlist.txt`:', '',
              '```', '"AddonList"', '{', f'\t"{name}"\t"1"', '}', '```', '',
              f'Load it with `map {map_name}`.', '']
     if vpk:
         lines += ['## Shader VPK', '',
                   'The map uses Water shaders loaded from a map VPK. Copy the files in `vpk/`',
-                  'into the game\'s `vpk/` folder. Loose shader caches do not load.', '']
+                  'into the game\'s `vpk/` folder.', '']
     if missing:
         lines += ['## Base-game dependencies', '',
                   f'{len(missing)} materials/models are expected from the base game; see',

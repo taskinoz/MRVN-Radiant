@@ -158,8 +158,10 @@ VPKs. A pass is a bounded file audit, not a complete package or visual check.
 
 Use `pack_tf1_shaders.py --source LOCAL_SHADER_TREE --map mp_name --output NEW_DIR`
 to package supplied `shaders/fxc/*.vcs` caches into a shader-only map VPK.
-R1Delta's native Water control requires this VPK load path; loose cache files
-alone did not restore the surface. Supply materials, textures, models and entity
+R1Delta's native Water control needed this VPK load path in November 2026; loose cache
+files alone did not restore the surface. R1Delta 5.0.10 does load your own shaders loose:
+`build_tf1_shader.py` compiles them and `build_tf1_package.py --assets` ships and checks them
+([notes](../../docs/respawn/RESPAWN_TF1_LUMPS.md#your-own-shaders)). Supply materials, textures, models and entity
 sidecars separately. Neither command extracts or bundles retail assets.
 `build_tf1_package.py --shader-vpk DIR` accepts both the generated
 `englishclient_<map>.bsp.pak000_dir.vpk` + `client_<map>.bsp.pak000_000.vpk`

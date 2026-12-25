@@ -57,6 +57,7 @@ from inspect_bsp import FormatError, inspect
 from lighting import payload
 from build_tf1_shader import shader_issues
 from tf1_assets import material_files, material_shaders, mdl_materials, vpk_names
+from tf1_level_script import level_scripts, map_entities
 
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}')
 MAP = re.compile(r'mp_[A-Za-z0-9_]{1,60}')
@@ -398,7 +399,7 @@ def navigation_graph(level_root, map_name, supplied, generate, strict, model_roo
 
 def package(maps, map_name, name, version, output, description='', assets=None, shader_vpk=None,
             strict=False, validator=None, base_vpk=None, asset_source=None, add_physics_triangles=True,
-            mp_common_only=False, generate_graph=True, flight_profile=None):
+            mp_common_only=False, generate_graph=True, flight_profile=None, write_level_script=True):
     if not MAP.fullmatch(map_name) or not NAME.fullmatch(name) or not VERSION.fullmatch(version):
         raise ValueError('expected an mp_ map name, a simple package name and an x.y.z version')
     if linked(maps) or not maps.is_dir():
@@ -477,6 +478,15 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
             raise ValueError(f'--strict: unusable shaders: {listing}')
         print(f'warning: {len(bad_shaders)} shipped shaders look wrong: {listing}', file=sys.stderr)
 
+    scripts = {}
+    if write_level_script:
+        scripts, script_warnings = level_scripts(map_entities(bsp, files), map_name)
+        lower = {name.lower() for name in shipped}
+        scripts = {name: text for name, text in scripts.items() if name.lower() not in lower}
+        if f'scripts/vscripts/mp/{map_name}.nut' in scripts:
+            for warning in script_warnings:
+                print('warning: level script: ' + warning, file=sys.stderr)
+
     output.mkdir(parents=True, exist_ok=False)
     # Older remap builds leave PHYSICS_TRIANGLES (0x46) empty, which crashed
     # R1Delta at load (TF1-01). The generated lump avoids the crash, but its hulls
@@ -510,6 +520,11 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
+    for relative, text in scripts.items():
+        for root in (tfo / 'mod', r1):
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(text.encode('utf-8'))
     (tfo / 'mod.json').write_text(json.dumps({
         'Name': name, 'Description': description or f'Titanfall 1 map {map_name}', 'Version': version,
         'LoadPriority': 50, 'RequiredOnClient': True}, indent=1) + '\n', encoding='utf-8')
@@ -526,6 +541,7 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
     manifest = {'map': map_name, 'name': name, 'version': version, 'bsp_version': 29,
                 'navigation_graph': navigation['source'], 'navigation': navigation['report'],
                 'physics_triangles_added': physics_bsp is not None,
+                'level_scripts': sorted(scripts),
                 'dependencies': deps,
                 'missing': missing, 'unverified': unverified, 'collected_from_asset_source': sorted(collected),
                 'texture_issues': bad_textures, 'shader_issues': bad_shaders,
@@ -593,6 +609,9 @@ def main():
                    help='ship the BSP as compiled, without generating PHYSICS_TRIANGLES (0x46)')
     p.add_argument('--no-navigation-graph', action='store_true',
                    help='do not generate graphs/<map>.ain when the map has info_node entities and none is supplied')
+    p.add_argument('--no-level-script', action='store_true',
+                   help='do not write scripts/vscripts/mp/<map>.nut (evac nodes, or no evac) and the client '
+                        'script of megaturrets (tf1_level_script.py); your own in --assets always win')
     p.add_argument('--flight-profile', type=Path, metavar='JSON',
                    help='flight profile from tf1_flight_profile.py for the dropship bits of the generated graph '
                         '(game-derived; keep it local)')
@@ -603,7 +622,7 @@ def main():
                        args.assets, args.shader_vpk, args.strict, base_vpk=args.base_vpk,
                        asset_source=args.asset_source, add_physics_triangles=not args.no_physics_triangles,
                        mp_common_only=args.mp_common_only, generate_graph=not args.no_navigation_graph,
-                       flight_profile=profile)
+                       flight_profile=profile, write_level_script=not args.no_level_script)
     print(json.dumps({k: manifest[k] for k in ('map', 'name', 'version', 'navigation_graph', 'missing', 'unverified',
                                                'collected_from_asset_source')}, indent=2))
 

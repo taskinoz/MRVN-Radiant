@@ -94,15 +94,18 @@ def material_files(source, names, depth_limit=4):
 
 
 def mdl_materials(data):
-    """Material candidates per texture of an MDL (v44-v52 header layout).
+    """Material candidates per texture of an MDL (v44-v52 header layout,
+    or Titanfall 2's v53: the counts 4 bytes later, 44-byte texture records).
 
     Returns one list per texture: the material names the engine tries, in
     order, each $cdmaterials folder joined with the texture name. Skin
     families only index this texture table, so it covers every skin."""
     if len(data) < 236 or data[:4] != b'IDST':
         raise ValueError('not an MDL')
-    count, index, cd_count, cd_index = struct.unpack_from('<4i', data, 204)
-    if not (0 <= count <= 4096 and 0 <= cd_count <= 64 and 0 <= index <= len(data) - 64 * count
+    v53 = struct.unpack_from('<i', data, 4)[0] == 53
+    stride = 44 if v53 else 64
+    count, index, cd_count, cd_index = struct.unpack_from('<4i', data, 208 if v53 else 204)
+    if not (0 <= count <= 4096 and 0 <= cd_count <= 64 and 0 <= index <= len(data) - stride * count
             and 0 <= cd_index <= len(data) - 4 * cd_count):
         raise ValueError('MDL texture table out of range')
 
@@ -114,7 +117,7 @@ def mdl_materials(data):
     folders = [text(struct.unpack_from('<i', data, cd_index + 4 * k)[0]) for k in range(cd_count)] or ['']
     result = []
     for k in range(count):
-        entry = index + 64 * k
+        entry = index + stride * k
         name = text(entry + struct.unpack_from('<i', data, entry)[0])
         result.append([re.sub('/+', '/', clean(f'{folder}/{name}')).removesuffix('.vmt') for folder in folders])
     return result

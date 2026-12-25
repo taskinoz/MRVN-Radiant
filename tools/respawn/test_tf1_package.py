@@ -108,6 +108,20 @@ class PackageTests(unittest.TestCase):
         with zipfile.ZipFile(self.root / 'out/Author.Test-1.2.3-r1delta.zip') as archive:
             self.assertIn('Author.Test/addoninfo.txt', archive.namelist())
 
+    def test_level_script_unless_the_map_has_its_own(self):
+        name = 'scripts/vscripts/mp/mp_test.nut'
+        manifest = self.build()
+        self.assertEqual(manifest['level_scripts'], [name])
+        for root in ('tfo/Author.Test/mod', 'r1delta/Author.Test'):
+            self.assertIn('evacEnabled = false', (self.root / 'out' / root / name).read_text())
+        own = self.root / 'own' / name
+        own.parent.mkdir(parents=True)
+        own.write_text('// mine')
+        manifest = package(self.maps, 'mp_test', 'Author.Test', '1.2.3', self.root / 'out2', validator=PASS,
+                           assets=self.root / 'own')
+        self.assertEqual(manifest['level_scripts'], [])
+        self.assertEqual((self.root / 'out2/r1delta/Author.Test' / name).read_text(), '// mine')
+
     def test_assets_graph_and_strict(self):
         assets = self.root / 'assets'
         (assets / 'materials/world').mkdir(parents=True)

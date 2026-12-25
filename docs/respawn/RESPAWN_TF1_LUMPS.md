@@ -163,6 +163,38 @@ Checked on 25 December 2026 against the 17 retail TF1 maps in the TFO dump (68 c
 
   `npc_turret_mega_bb` needs `client/objects/cl_ai_turret_bb`.
 - **Modes.** A spawn whose `gamemode_<mode>` key is `0` or empty is removed in that mode (`mp/spawn.nut`).
+  Some modes read another mode's key:
+
+  | Key | Modes |
+  | --- | --- |
+  | `gamemode_tdm` | tdm, ps, at, elim, tt, scv, te, mfd, mfdp, coop |
+  | `gamemode_lts` | lts, wlts, lts_ffa |
+  | `gamemode_ctf` | ctf, ctfp, ctf_comp |
+  | `gamemode_bb` | bb, heist |
+  | its own | atdm, cp, exfil, ctt, tr |
+
+## Modes and the level script
+
+Read from TFO's server scripts and checked in game on 25 and 26 December 2026 (GOALS.md TF1-23).
+
+- **Every match ends in an evac.** If the level script named no evac point, `_evac.nut` stops the server
+  with `level.evacNode not set, call Evac_SetEvacNode( node ) to specify an evac point`.
+- **Where the script goes.** `scripts/vscripts/mp/<map>.nut`, in the TFO mod or the R1Delta addon. It runs in
+  the root table: its `EntitiesDidLoad()` is called, its `main()` is not unless the file calls it.
+  `client/levels/cl_<map>.nut` is the other way round: its `main()` is called.
+- **What it does.** `Evac_AddLocation( node name, camera position, camera angles )` per place, one
+  `Evac_SetSpaceNode( entity )` where the ship leaves to, then `Evac_SetupDefaultVDUs()`. A map without evac
+  points sets `level.evacEnabled = false` in `EntitiesDidLoad()`; set earlier, `_evac.nut` overwrites it.
+- **`tf1_level_script.py`** writes both scripts from the map's entities, and `build_tf1_package.py` runs it
+  (`--no-level-script` opts out; your own script in `--assets` wins). It uses `info_target`s named as retail
+  names them: `escape_node<N>`, `evac_location<N>` or `evac_point<N>`, each with a camera `spec_cam<N>`, and
+  `spacenode`. Without a space node it takes the `sky_camera`, else a point above the first node.
+- **A replacement titan needs the AI graph.** Without `graphs/<map>.ain` the titan drop fails with an assertion.
+- **A hardpoint terminal needs clear floor around it**, or the server stops with `Couldn't find 2 animations to use for
+  terminal`.
+- **Modes that don't work in TFO,** on retail Airbase too: `heist` (its script is missing), `ctt`
+  (`GetPresetTitanLoadout`), `uplink` (needs its own hardpoint IDs) and `te` (its epilogue).
+- With only one side in the match the epilogue ends at once, unless the playlist variable `run_evac` is 1.
 
 ## Release packages
 
@@ -185,7 +217,7 @@ python tools/respawn/build_tf1_package.py --maps BUILD/maps --map mp_name --name
   pair and the older renamed `client_<map>..._dir.vpk` form are both accepted.
 - The map must pass `validate_records.py`. `manifest.json` lists file hashes
   and every BSP material and static-prop model as shipped or expected from the
-  base game; `--strict` fails if anything is not shipped. `INSTALL.md` and one
+  base game, and the level scripts it wrote; `--strict` fails if anything is not shipped. `INSTALL.md` and one
   zip per runtime are written too.
 
 The packaged level folders of a test room load and finish without errors in

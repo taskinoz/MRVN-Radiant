@@ -17,6 +17,7 @@ import zipfile
 from pack_vpk import pack_files
 import build_navmesh
 import stbsp
+import tf2_dependencies
 from validate_records import validate
 
 LEVEL = "mp_quake_e1m1"
@@ -308,7 +309,10 @@ def main():
                         help="retail mp_coliseum_env.ent whose menu-stage lights are moved to this map's menu stage; "
                              "without it a small authored rig is used")
     build_navmesh.add_arguments(parser)
+    tf2_dependencies.add_arguments(parser)
     args = parser.parse_args()
+    if args.strict and args.rsx is None:
+        parser.error('--strict needs --rsx')
     materials = None
     if args.materials:
         materials = json.loads((args.materials / "materials.json").read_text(encoding="utf-8"))
@@ -444,6 +448,11 @@ def main():
                    "vpk_round_trip": "all members byte-identical via pg9182/tf2vpk",
                    "files": {p: {"bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()}
                              for p, b in files.items()}})
+    if args.rsx:
+        report["dependencies"] = tf2_dependencies.check_with_game(mod, LEVEL, args.rsx, args.game, args.tf2vpk)
+        print(tf2_dependencies.summary(report["dependencies"]))
+        if args.strict and report["dependencies"]["missing"]:
+            raise ValueError("--strict: the map needs assets that are neither shipped nor loaded from the game")
     (root / "verification.json").write_text(json.dumps(report, indent=2) + "\n")
     shutil.copyfile(root / "verification.json", mod / "verification.json")
     with zipfile.ZipFile(root / (MOD + ".zip"), "x", zipfile.ZIP_DEFLATED) as archive:

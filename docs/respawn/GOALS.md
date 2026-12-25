@@ -593,10 +593,23 @@ edges.
 
 ### Entities, modes and gameplay
 
-- [ ] **TF1-23 All retail modes** `[unproven]`: tdm, ctf, lts, cp and exfil only
+- [x] **TF1-23 All retail modes** `[unproven]`: tdm, ctf, lts, cp and exfil only
   start; Hardpoint is the only mode played to capture and score. Needed:
   contested and recapture objectives, respawns, evac/epilogue flow, dropship
   and titan drops, plus every other mode retail maps ship.
+  - Closed 26 December 2026 in TFO ([results](RESPAWN_TF1_LUMPS.md#modes-and-the-level-script)): the gameplay
+    entities of retail Airbase and Boneyard on our own flat maps with our own AI graph, against the two retail
+    maps, driven by the same probe.
+    - **Airbase, 21 modes:** 17 run the same on both. `heist`, `ctt`, `uplink` and `te` stop with a script
+      error in TFO's own scripts, the same one on the retail map. **Boneyard, 7 modes:** the same on both,
+      except that our first Hardpoint capture was contested by soldiers and took longer.
+    - **Played:** CTF taken, dropped, returned and scored; Hardpoint captured, contested, lost and
+      recaptured; respawns on spawn points; a titan drop; round changes; evac ship arrived, boarded and left.
+    - **Fixed:** a map without a level script ended its match with a script error (`level.evacNode not set`).
+      `build_tf1_package.py` now writes one. Both kinds (evac, and no evac nodes) ran in TFO and R1Delta.
+    - The second side was soldiers, or the player moved to the other team. Real players are TF1-24.
+    - Evidence: `F:/mrvn-light-ab/modes54/`, `modes54-*.log` and `flag55.log` beside it; `mode54.py`,
+      `flat54.py`, `flag55.py`, `r1evac58.py` in `.local/respawn/light-ab/`.
 - [ ] **TF1-24 Human multiplayer session** `[missing]`: sustained play with
   several human players.
 - [x] **TF1-25 Retail gameplay entities** `[research]`: inventory the classes
@@ -1407,8 +1420,20 @@ also work.
 
 ### Materials, models and packaging
 
-- [ ] **TF2-23 Dependency closure** `[missing]`: arbitrary model, material and
+- [x] **TF2-23 Dependency closure** `[missing]`: arbitrary model, material and
   texture closure, with a `--strict` manifest check like TF1's.
+  - Closed 26 December 2026: `tf2_dependencies.py`
+    ([what it follows](RESPAWN_NORTHSTAR_TEST.md#checking-that-nothing-is-missing)).
+    - **Retail:** on seven maps (Coliseum, Angel City, Stacks, Kodai, Homestead, Glitch, Colony) its rules find
+      the world materials and the entity models' materials. Drawn-only materials and a sample of static props were
+      checked on five of them.
+    - **In Northstar:** of three props spawned side by side, the one it reported drew as checkerboard and the
+      two it did not report drew correctly.
+    - **Installed mods:** five of seven are complete. Lagoon lacks four animated fan models. Lockdown
+      names `_vis_shell`, which is in no pak.
+    - Not covered: sounds, particles, models named only in scripts, and a skinned model that has only
+      a `_fix` material.
+    - Evidence: `F:/mrvn-light-ab/dep23/` (`props_run3/view0.png`, `report_*.txt`), `dep23*.py` beside it.
 - [ ] **TF2-24 Production RPak and STBSP writers** `[missing]`: `pack_vpk.py`
   is for small tests and `rpak.py` is read-only. Texture streaming (STBSP) and
   every shader pass are needed.

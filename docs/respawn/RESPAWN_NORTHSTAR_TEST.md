@@ -247,5 +247,8 @@ python tools/respawn/tf2_cold_load.py MOD.zip mp_name --rsx rsx_nogui.exe --tf2v
    `--tolerance` between the two loads fails.
 4. It writes `cold_load.json`, which names the zip by its sha256.
 
+`--repeat N` alternates the two maps N times after the cold load. Each load's entry has the game's private
+memory in `memory_mb` if Python has `psutil`.
+
 It needs the ARES harness (`--ares` if it is not in a sibling checkout) and a signed-in EA app. It does not install
 the mod's other dependencies from Thunderstore.

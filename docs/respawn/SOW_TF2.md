@@ -231,14 +231,12 @@ retail selector fully.
 
 Patch grids emit headers of at most 300 triangles with the retail vertex
 encoding. Thirteen sampled displacement floors collided at their surface height
-in game. Flat-triangle tie handling is covered by compiler regressions; all but
-15 triangles in six TF2 maps match the rule.
+in game. Flat-triangle tie handling is covered by compiler regressions. Backfaces, turned and
+moving entities, moving props, projectiles and titan hulls were checked in Northstar on
+26 December 2026 ([results](RESPAWN_TRICOLL_PORTALS.md#tf2-collision-breadth-26-december-2026)).
 
-**Missing:** the near-tie exceptions, broad backface/transform coverage, water
-collision, moving props and projectile/titan sweeps.
-
-**Acceptance:** retain and explain the 15 exceptions; paired native sweeps for
-all patch orientations and entity transforms; explicit projectile/titan checks.
+**Remaining:** some of retail's 229 height-flag exceptions in 8.4 million triangles are
+unexplained ([notes](RESPAWN_TRICOLL_PORTALS.md#height-flag-exceptions-26-december-2026)).
 
 ### TF2-COL-03 — water and displacement-like geometry — Partial (`B`/`N`)
 

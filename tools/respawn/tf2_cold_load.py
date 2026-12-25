@@ -6,7 +6,8 @@ Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 Unpacks the zip into a new folder, records every asset the map needs and does not
 have as a failure (tf2_dependencies.py), then starts Northstar in a new profile that
 holds only Northstar's own mods and this one, and loads the map, another map, and the
-map again. OUTPUT/cold_load.json names the zip by its sha256, so the result belongs
+map again (--repeat N goes back and forth N times and records the game's memory after
+each load). OUTPUT/cold_load.json names the zip by its sha256, so the result belongs
 to that file and no other.
 
 Needs the ARES harness (harnesses/adapters/northstar_harness.py) and a signed-in EA app.
@@ -73,13 +74,25 @@ def finish(result):
     return result
 
 
+def memory_mb(session):
+    """Private memory of the game in MB, or None without psutil."""
+    try:
+        import psutil
+        return round(psutil.Process(session.process.pid).memory_info().private / 2 ** 20)
+    except Exception:  # only a measurement: it must not fail the run
+        return None
+
+
 def play(harness, args, mods, checks, result):
-    """Load the map cold, another map, and the map again, in one launch of a new profile."""
+    """Load the map cold, then another map and the map again, `repeat` times, in one launch of a new profile."""
     profile = args.game / PROFILE
     if profile.exists():
         raise FileExistsError(f'{profile} exists; a clean load needs a new profile, so remove it first')
     session = harness.Session(args.game, args.output, profile=PROFILE, mods=mods, map_name=args.map, hostport=args.hostport)
-    plan = [('cold', args.map, checks), ('other', args.other, {'settle': 10}), ('again', args.map, checks)]
+    plan = [('cold', args.map, checks)]
+    for i in range(args.repeat):
+        number = str(i + 1) if i else ''
+        plan += [('other' + number, args.other, {'settle': 10}), ('again' + number, args.map, checks)]
     try:
         with session:
             for label, name, wanted in plan:
@@ -93,6 +106,7 @@ def play(harness, args, mods, checks, result):
                     harness.run_checks(session, wanted, args.mode, run, args.timeout)
                 finally:
                     run['seconds'] = round(time.monotonic() - started, 1)
+                    run['memory_mb'] = memory_mb(session)
                     result['checks'].append({'name': f'{label}: {name} loaded', 'passed': run['loaded'] and run['finished']})
                     result['checks'] += [{**c, 'name': f'{label}: {c["name"]}'} for c in run['checks']]
                 run['errors'] += harness.expectation_errors(run['events'], wanted.get('expect', {}))
@@ -107,10 +121,11 @@ def play(harness, args, mods, checks, result):
         result['checks'].append({'name': 'no crash dumps', 'passed': not session.crash_dumps})
         if (profile / harness.PROFILE_MARKER).is_file():
             shutil.rmtree(profile)
-    for name in result['loads']['cold']['screenshots']:
-        value = difference(args.output / 'cold' / name, args.output / 'again' / name)
-        result['checks'].append({'name': f'{name} looks the same after another map', 'passed': value <= args.tolerance,
-                                 'difference': round(value, 4)})
+    for label in (label for label in result['loads'] if label.startswith('again')):
+        for name in result['loads']['cold']['screenshots']:
+            value = difference(args.output / 'cold' / name, args.output / label / name)
+            result['checks'].append({'name': f'{label}: {name} looks the same after another map',
+                                     'passed': value <= args.tolerance, 'difference': round(value, 4)})
 
 
 def main(argv=None):
@@ -123,6 +138,7 @@ def main(argv=None):
     parser.add_argument('--ares', type=Path, default=ARES, help='folder with northstar_harness.py')
     parser.add_argument('--checks', type=Path, help='harness checks.json for both loads of the map')
     parser.add_argument('--other', default='mp_coliseum', help='map loaded in between')
+    parser.add_argument('--repeat', type=int, default=1, help='times to load the other map and this map again (default 1)')
     parser.add_argument('--mode', default='tdm')
     parser.add_argument('--timeout', type=int, default=300, help='seconds for one map load')
     parser.add_argument('--hostport', type=int, default=37041)
@@ -130,6 +146,8 @@ def main(argv=None):
     parser.add_argument('--load-anyway', action='store_true', help='start the game even when assets are missing')
     parser.add_argument('--output', type=Path, required=True, help='new folder for the evidence')
     args = parser.parse_args(argv)
+    if args.repeat < 1:
+        parser.error('--repeat must be at least 1')
     args.output = args.output.resolve()
     args.output.mkdir(parents=True)
     result = {'zip': args.zip.name, 'sha256': hashlib.sha256(args.zip.read_bytes()).hexdigest(), 'map': args.map,

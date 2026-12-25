@@ -262,9 +262,10 @@ void Titanfall::EndModel() {
     for (std::size_t i = model.firstMesh; i < model.firstMesh + model.meshCount; ++i) {
         model.minmax.extend(Titanfall::Bsp::meshBoxes.at(i));
     }
-    // A brush entity with no drawn surface (a nodraw trigger) still needs real
-    // bounds: the engine rejects the inverted empty box ("backwards mins/maxs").
-    if (!model.meshCount && modelEntity) {
+    // The engine finds a brush entity by these bounds before it looks at its collision, so they
+    // hold all of its brushes: nodraw sides make no mesh. A trigger with no drawn side at all
+    // would otherwise have an inverted box, which the engine rejects ("backwards mins/maxs").
+    if (modelEntity && (!model.meshCount || modelEntity->mapEntityNum != 0)) {
         for (const brush_t &brush : modelEntity->brushes)
             if (brush.minmax.mins.x() <= brush.minmax.maxs.x()) model.minmax.extend(brush.minmax);
         for (const parseMesh_t *patch = modelEntity->patches; patch; patch = patch->next)

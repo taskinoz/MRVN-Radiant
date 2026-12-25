@@ -72,6 +72,16 @@ namespace Shared {
     // outward normal. Meshes merge only with others of the same cubemap.
     inline std::function<int(const shaderInfo_t &shader, const Vector3 &centre, const Vector3 &normal)> sideCubemap;
 
+    // Where an entity stands: its brushes are kept around its "origin" and turned by its "angles".
+    // Lighting needs them where the game shows them. The world and an entity without keys stay put.
+    struct Placement_t {
+        Vector3  origin = Vector3(0, 0, 0);
+        Vector3  axes[3] = {Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)};
+
+        Vector3 direction(const Vector3 &v) const { return axes[0] * v.x() + axes[1] * v.y() + axes[2] * v.z(); }
+        Vector3 point(const Vector3 &v) const { return origin + direction(v); }
+    };
+
     struct Island_t {
         MinMax2D  bounds;
         int       mesh;
@@ -104,6 +114,8 @@ namespace Shared {
     inline Respawn::LightmapAtlas  lightmapAtlas;
     /* Functions */
     void MakeMeshes(const entity_t &e);
+    Placement_t EntityPlacement(const entity_t &e);
+    void PlaceMeshes(const Placement_t &placement);
     void MakeVisReferences();
     visNode_t MakeVisTree(std::vector<Shared::visRef_t> refs, float parentCost);
     void MergeVisTree(Shared::visNode_t &node);

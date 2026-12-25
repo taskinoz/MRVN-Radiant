@@ -142,8 +142,8 @@ two is highest. The writer now breaks minimum ties toward the first vertex and
 maximum ties toward the last; horizontal triangles therefore encode 4 in bits
 28-31, rather than 0. This rule matches all 591,144 Angel City triangles and all
 16,632 Coliseum triangles. A wider check of 17 maps (11 mounted TF1 maps and six
-TF2 samples) matched 6,828,065 of 6,828,080 triangles. The 15 exceptions are in
-Colony02/Glitch around tied or nearly tied heights; their cause is unresolved.
+TF2 samples) matched 6,828,065 of 6,828,080 triangles. A wider count and the cause of most
+exceptions are [below](#height-flag-exceptions-26-december-2026).
 Bit 31 and geometric bevel selection remain only partly understood.
 
 Native triangle collision is one-sided. A TFO flat-patch fixture originally faced
@@ -156,9 +156,60 @@ physics-object drops at z=65.2188..65.3125. A repeat passed both rays and ten
 isolated drops at five positions and two heights (z=70/100), resting at
 z=65.2188..65.3438. These are distinct native triangle and
 IVP collision paths; one passing does not prove the other. The sweep study
-below covers a limited set of front-facing world patches; backfaces, transformed
-patch entities, other orientations and general swept-clearance parity remain
-unproven.
+below covers a limited set of front-facing world patches. This is TF1/TFO: Titanfall 2's
+triangles are two-sided ([measured](#tf2-collision-breadth-26-december-2026)).
+
+### Height-flag exceptions (26 December 2026)
+
+On 19 retail maps (TF1 and TF2), 229 of 8,363,100 triangles have height flags that the rule
+above does not give: Angel City 82, Relic02 72, Colony02 20, Colony (TF1) 14, Stacks 14, Rise 9,
+Glitch 6, Switchback 6, Zone 18 6.
+
+- **Flags computed with the wrong vertex base.** Many are runs near the end of a header. Their
+  flags fit the same indices read from a *later header's* first vertex: 14 of 14 in Colony's
+  header 471, where it is the only fit among 9,000 shifts tried, and runs of 2 to 5 in Rise,
+  Switchback and Zone 18. The stored triangles themselves are right, as they lie inside their
+  header's box. So this is a fault in Respawn's compiler, and nothing to copy.
+- **Near ties.** Others have two heights within about 0.1 units. A vertex moved after its flags
+  were computed would explain them; this is a guess.
+- **The rest is unexplained.** Elsewhere retail respects height differences down to 1e-5, so a
+  wider tie tolerance is not the answer.
+
+remap keeps its rule. Evidence: `F:/mrvn-light-ab/tie/`.
+
+### TF2 collision breadth (26 December 2026)
+
+A Northstar fixture with cubes and patches in the world, in brush entities (yaw only, and with
+pitch and roll), on a script mover and as props. Compared with geometry computed outside the game:
+
+- **Lines:** 1,260 traces on standing objects and 135 on a moving, turning brush. All are within
+  0.5 units except one of the 45 lines on the moving brush, 0.6 off.
+- **Triangles are two-sided** for lines, hulls and projectiles, in the world and in turned entities.
+- **Hulls:** no pilot or titan hull goes through anything. The hull behaves as an upright capsule
+  with extra flat faces: it touches at the capsule's contact or before it, never later. With only
+  yaw it stays upright in the entity's frame. With pitch or roll the engine uses a larger box
+  around the turned hull, so it stops early, by up to about 100 units for a titan.
+- **Projectiles:** sniper bolts, EPG and softball shots stop at or bounce off all six objects,
+  from both sides.
+- **Moving props:** a prop on a mover is hit at the same place on it after a move and a turn.
+- **Riding:** a player rides a brush or prop on a script mover only after `SetPusher( true )`.
+  Without it the player falls through as it moves. Retail levels use a `script_mover` with
+  `leveledplaced 1`, `parent_linked_ents 1` and `player_collides 1`.
+
+This found a fault in remap. A brush entity with its own `origin` (also from an origin brush) was
+cut by the visibility cells around the *map's* origin. Faces inside world solids there were
+dropped and the model's bounds shrank, so 17 of 140 lines, and bolts at two cubes, went through.
+Its lightmaps and cubemaps were taken at the wrong place as well. TF1, TF2 and Apex now use where
+the entity stands; `brush_entity_origin_fixture` in the compiler regression covers all three.
+
+In TFO, a cube in a `func_brush` with an origin was compared with the same cube in the world, under
+the same lights and with a solid block at the map's origin. The old build did not draw the entity
+cube at all, though traces hit it. The new one draws it lit like its twin, and all 12 pairs of
+traces agree. The entity cube casts no baked shadow on the floor; the world cube does.
+Apex is checked in the compiled files only.
+
+Evidence: `F:/mrvn-light-ab/coll10/` (`r4` before the fix, `r5` after it, `r7` riding);
+`F:/mrvn-light-ab/ent10/` (`run-old.png`, `run-new.png`).
 
 
 ## Swept patch comparison (4-5 November 2026)

@@ -307,6 +307,7 @@ void CompileR5BSPFile() {
         const bool separateLayout = !noLightmaps && models.size() > 1;
         for (std::size_t i = 0; separateLayout && i < models.size(); i++) {
             Shared::MakeMeshes(*models[i]);
+            if (i) Shared::PlaceMeshes(Shared::EntityPlacement(*models[i]));  // light it where it stands
             ApexLegends::SetupSurfaceLightmaps(i == 0, i + 1 == models.size());
         }
         for (entity_t &entity : entities) {

@@ -767,6 +767,52 @@ def rotated_bounds_fixture(folder, command, reports, game):
     reports.append({'game': game, 'fixture': 'rotated-bounds', 'issues': []})
 
 
+def brush_entity_origin_fixture(folder, command, reports, game):
+    """A brush entity with an "origin" is whole, has bounds around all of its sides, and is lit where it stands.
+
+    Its brush lies around the map's origin, half inside the world's floor. The same brush written at its place
+    without an "origin" must get the same lightmap.
+    """
+    place = (512, 256, 512)
+    room = [((-1024, -1024, -32), (1024, 1024, 0), 'bump'), ((-1024, -1024, 1024), (1024, 1024, 1056), 'sky_shell'),
+            ((-1056, -1024, 0), (-1024, 1024, 1024), 'bump'), ((1024, -1024, 0), (1056, 1024, 1024), 'bump'),
+            ((-1024, -1056, 0), (1024, -1024, 1024), 'bump'), ((-1024, 1024, 0), (1024, 1056, 1024), 'bump')]
+    nodraw = folder.parent / 'assets/shaders/brush_entity.shader'
+    nodraw.write_text('textures/compat/brush_entity_nodraw\n{\n $compileflag nodraw\n $contentflag solid\n}\n')
+    lightmaps = {}
+    for name in ('origin', 'absolute', 'nodraw'):
+        shift = place if name == 'absolute' else (0, 0, 0)
+        cube = box(tuple(v - 64 for v in shift), tuple(v + 64 for v in shift), 'bump').split('\n')
+        if name == 'nodraw':  # the underside makes no mesh
+            cube[1] = cube[1].replace('compat/bump', 'compat/brush_entity_nodraw')
+        keys = '' if name == 'absolute' else '"origin" "%d %d %d"\n' % place
+        path = folder / f'brush-entity-{name}.map'
+        path.write_text('{\n"classname" "worldspawn"\n"_viewportals" "1"\n"_bouncescale" "0"\n'
+                        + '\n'.join(box(*b) for b in room) + '\n}\n'
+                        + '{\n"classname" "func_brush"\n' + keys + '\n'.join(cube) + '\n}\n'
+                        + entity(classname='info_player_start', origin='-512 0 8')
+                        + entity(classname='light_environment', origin='0 0 900', pitch='-60', angles='60 30 0',
+                                 _light='255 240 220 600', _ambient='150 180 255 100'), encoding='utf-8')
+        extra = ['-singlelightprobe'] if game == 'apexlegends' else []
+        with path.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + extra + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        bsp = path.with_suffix('.bsp')
+        inventory = inspect(bsp)
+        bounds = struct.unpack_from('<6f', inventory_payload(bsp, inventory, 14), 64 if game == 'apexlegends' else 32)
+        want = tuple(v - 64 for v in shift) + tuple(v + 64 for v in shift)
+        if game == 'apexlegends':  # remap moves the absolute one to its centre and writes the "origin"
+            want = (-64,) * 3 + (64,) * 3
+        issues = validate(bsp)['issues']
+        if issues or any(abs(a - b) > 1.01 for a, b in zip(bounds, want)):
+            raise RuntimeError(f'{game} brush entity {name}: bounds {bounds}, expected {want}; {issues}')
+        lightmaps[name] = inventory_payload(bsp, inventory, 98)
+    a, b = lightmaps['origin'], lightmaps['absolute']
+    different = sum(abs(x - y) > 2 for x, y in zip(a, b))
+    if not a or len(a) != len(b) or different > len(a) // 1000:
+        raise RuntimeError(f'{game}: a brush entity with an origin is lit elsewhere: {different} of {len(a)} bytes differ')
+    reports.append({'game': game, 'fixture': 'brush-entity-origin', 'issues': []})
+
+
 def material_flags_fixture(folder, command, reports, game):
     """Texture data, meshes and patch headers share a material's flags: 0x800 $bumpmap, 0x10 $translucent, 0x20 vertex colour.
 
@@ -2597,6 +2643,7 @@ textures/compat/trigger
             apex_surface_type_fixture(folder, command, reports, game)
             apex_contents_fixture(folder, command, reports, game)
             apex_prop_solid_fixture(folder, command, reports, game)
+            brush_entity_origin_fixture(folder, command, reports, game)
             apex_record_checks(folder, reports, game)
         if game != "apexlegends":
             tangent_checks(bsp, game == "titanfallonline")
@@ -3049,6 +3096,7 @@ textures/compat/trigger
             rotated_bounds_fixture(folder, command, reports, game)
             many_textures_fixture(folder, command, reports, game)
             material_flags_fixture(folder, command, reports, game)
+            brush_entity_origin_fixture(folder, command, reports, game)
             if game == 'titanfallonline':
                 tf1_lump_coverage(folder, reports)
             from decompile_bsp import decompile, rebuild, compile_scene

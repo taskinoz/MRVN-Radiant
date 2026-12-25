@@ -74,6 +74,12 @@ class ColdLoad(unittest.TestCase):
         self.assertEqual(self.loads, [('cold', 'mp_x'), ('other', 'mp_coliseum'), ('again', 'mp_x')])
         self.assertFalse((self.root / cold.PROFILE).exists())
 
+    def test_repeat(self):
+        code, result = self.run_tool((), '--repeat', '2')
+        self.assertEqual(code, 0)
+        self.assertEqual([label for label, _ in self.loads], ['cold', 'other', 'again', 'other2', 'again2'])
+        self.assertIsNone(result['loads']['again2']['memory_mb'])
+
     def test_missing_asset_is_a_failure_and_stops_before_the_game(self):
         code, result = self.run_tool([{'kind': 'model', 'name': 'models/a.mdl', 'needed_by': 'mp_x', 'hint': 'in no retail VPK'}])
         self.assertEqual(code, 1)

@@ -478,6 +478,8 @@ void Titanfall::EmitMeshes(const entity_t &e) {
     // NOTE: we don't actually build meshes from const entity_t &e
     // -- Shared::meshes has every mesh from brushes & patches built & merged before EmitMeshes get called
 
+    const Shared::Placement_t placement = Shared::EntityPlacement(e);  // light entities where they stand
+
     // Emit Bsp::meshes
     for (const Shared::Mesh_t &mesh : Shared::meshes) {
         if (mesh.vertices.empty() || mesh.vertices.size() > 65536 || mesh.triangles.size() / 3 > 65535)
@@ -528,8 +530,8 @@ void Titanfall::EmitMeshes(const entity_t &e) {
         if (g_game->bspVersion == 29 && Shared::lightmapsEnabled && Titanfall2::UsesCubemapTF1(*mesh.shaderInfo)) {
             cubemap = mesh.cubemap;
             if (cubemap < 0)  // curved, or no authored cubemap: EmitCubemapsTF1 places one
-                cubemap = Shared::sideCubemap ? Shared::sideCubemap(*mesh.shaderInfo, (mesh.minmax.mins + mesh.minmax.maxs) * 0.5f
-                                                                    + e.originbrush_origin, Vector3(0, 0, 0)) : 0;
+                cubemap = Shared::sideCubemap ? Shared::sideCubemap(*mesh.shaderInfo, placement.point(
+                                                    (mesh.minmax.mins + mesh.minmax.maxs) * 0.5f), Vector3(0, 0, 0)) : 0;
         }
         m.materialOffset = Titanfall::EmitMaterialSort(textureIndex, vertexOffset, mesh.vertices.size(),
                                                        baked ? mesh.lightmapPage : -1, cubemap);
@@ -624,8 +626,9 @@ void Titanfall::EmitMeshes(const entity_t &e) {
                 chart.albedo = {0.1, 0.1, 0.1};
             }
             for (const Shared::Vertex_t &vertex : mesh.vertices) {
-                chart.positions.push_back({vertex.xyz.x(), vertex.xyz.y(), vertex.xyz.z()});
-                chart.normals.push_back({vertex.normal.x(), vertex.normal.y(), vertex.normal.z()});
+                const Vector3 point = placement.point(vertex.xyz), normal = placement.direction(vertex.normal);
+                chart.positions.push_back({point.x(), point.y(), point.z()});
+                chart.normals.push_back({normal.x(), normal.y(), normal.z()});
                 chart.luxels.push_back({vertex.lightmapUV.x(), vertex.lightmapUV.y()});
             }
             chart.triangles.assign(mesh.triangles.begin(), mesh.triangles.end());

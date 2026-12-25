@@ -70,6 +70,30 @@ def brush_triangles(data, block, count):
     return out
 
 
+def brush_pieces(data):
+    """The map-collision brushes of a v53 model as phy_pieces gives a PHY's: (points,
+    outward planes, edges) in model space. [] when it has none (see tree_triangles). The
+    planes are the stored ones: faces first, then the bevels a hull trace needs."""
+    if unpack(data, '4si', 0) != (b'IDST', 53):
+        raise FormatError('not a Titanfall 2 model')
+    block, count = unpack(data, '2i', PHY_BLOCK)
+    out = []
+    for i in range(count if block else 0):
+        at = block + 20 * i
+        faces, planes, edges, points, offset = unpack(data, '5i', at)
+        if not (0 < faces <= planes <= 256 and 0 < edges <= 256 and 0 < points <= 256):
+            raise FormatError('unsupported map-collision piece')
+        at += offset
+        sides = [unpack(data, '4f', at + 16 * k) for k in range(planes)]
+        at += 16 * planes
+        links = [unpack(data, '6f4B', at + 28 * k)[8:] for k in range(edges)]
+        verts = [unpack(data, '3f', at + 28 * edges + 12 * k) for k in range(points)]
+        if any(max(link) >= points for link in links):
+            raise FormatError('map-collision vertex outside its piece')
+        out.append((verts, [(p[:3], p[3]) for p in sides], sorted(tuple(sorted(e)) for e in links)))
+    return out
+
+
 def tree_triangles(data, at, nodes, leaves, points):
     """Triangles of the per-triangle tree (stored clockwise from outside)."""
     version, *bounds = unpack(data, 'i6f', at)

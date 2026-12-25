@@ -200,7 +200,7 @@ class Collision:
             self._native = tf1coll.Native(self)
         return self._native is not None
 
-    def __init__(self, records):
+    def __init__(self, records, version=29):
         base = records[85][0][6] if records.get(85) else 0
         contents = [c[0] for c in records.get(91, [])]
         flags = [t[8] for t in records.get(2, [])]
@@ -292,7 +292,7 @@ class Collision:
         def corners(h, k):
             header = headers[h]
             return [tuple(vertices[header[6] + v]) for v in triangle_indices(words[header[7] + k][0])]
-        bevel_lists = decode_bevel_lists(records, 29) if records.get(96) else {}
+        bevel_lists = decode_bevel_lists(records, version) if records.get(96) else {}
         for h, content in sorted(triangle_contents.items()):
             if not content & BLOCKING or h >= len(headers):
                 continue
@@ -403,6 +403,21 @@ class Collision:
         self.sky.append([False] * len(bevels) + (list(sky) if sky else [False] * len(faces)))
         for cell in self._cells(lo, hi):
             self.grid.setdefault(cell, []).append(index)
+
+    def add_brush(self, points, planes, contents, primitive):
+        """Add a world brush (Titanfall 2 traces its props' collision as brushes). Only
+        before any add_convex: world brushes come first."""
+        assert len(self.brushes) == self.world_brushes
+        lo = tuple(min(q[k] for q in points) for k in range(3))
+        hi = tuple(max(q[k] for q in points) for k in range(3))
+        self.brushes.append((lo, hi, planes))
+        self.contents.append(contents)
+        self.sky.append([False] * len(planes))
+        self.nodraw.append([False] * len(planes))
+        self.primitives.insert(self.world_brushes, primitive)
+        self.world_brushes += 1
+        for cell in self._cells(lo, hi):
+            self.grid.setdefault(cell, []).append(self.world_brushes - 1)
 
     def _cells(self, lo, hi):
         c = self.CELL
@@ -1873,6 +1888,16 @@ def serialize(revision, crc, graph):
 
 def read_graph(data):
     """Parse a v54 AIN completely; raises ValueError unless every byte is consumed."""
+    if len(data) >= 4 and struct.unpack_from('<I', data)[0] != VERSION:
+        raise ValueError(f'AIN version {struct.unpack_from("<I", data)[0]}, expected {VERSION}')
+    graph, offset = parse_graph(data)
+    if offset != len(data):
+        raise ValueError(f'{len(data) - offset} bytes after the AIN trailer')
+    return graph
+
+
+def parse_graph(data):
+    """The part versions 54 (TF1) and 57 (TF2, build_tf2_ain) share, and where it ends."""
     offset = 0
 
     def take(fmt):
@@ -1882,8 +1907,6 @@ def read_graph(data):
         return values
     try:
         version, revision, crc, count = take('4I')
-        if version != VERSION:
-            raise ValueError(f'AIN version {version}, expected {VERSION}')
         nodes = [take(NODE_TAIL[1:].replace('B', '9fB', 1)) for _ in range(count)]
         links = [take('hhB5B') for _ in range(take('I')[0])]
         per_node = take('%di' % count)
@@ -1903,11 +1926,9 @@ def read_graph(data):
         trailer, = take('i')
     except struct.error as exc:
         raise ValueError(f'truncated AIN: {exc}') from exc
-    if offset != len(data):
-        raise ValueError(f'{len(data) - offset} bytes after the AIN trailer')
     return {'version': version, 'revision': revision, 'crc': crc, 'nodes': nodes, 'links': links,
             'per_node': per_node, 'hints': hints, 'hull_zones': hull_zones, 'clusters': groups,
-            'cluster_links': cluster_links, 'trailer': trailer}
+            'cluster_links': cluster_links, 'trailer': trailer}, offset
 
 
 def is_standing_entity(ent):

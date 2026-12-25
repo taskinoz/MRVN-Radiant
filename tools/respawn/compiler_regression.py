@@ -2259,7 +2259,7 @@ def apex_alpha_shadow_fixture(folder, command, reports, game):
 
 
 def apex_viewportals_fixture(folder, command, reports, game):
-    """Opt-in Apex multi-cell visibility: the Titanfall 2 cell graph, one root per
+    """Apex multi-cell visibility: the Titanfall 2 cell graph, one root per
     cell, world meshes split so each lies in exactly one cell (retail S3: 92-99%)."""
     path = folder / 'apex-viewportals.map'
     path.write_text(portal_fixture(sky=True), encoding='utf-8')
@@ -2305,6 +2305,19 @@ def apex_viewportals_fixture(folder, command, reports, game):
     meshes = {obj: owners for obj, owners in holders.items() if obj < mesh_count}
     if len(meshes) != mesh_count or any(len(owners) != 1 for owners in meshes.values()):
         raise RuntimeError(f'Apex world meshes are not one per cell: {meshes} of {mesh_count}')
+    # Without the key the map gets the same cells; "0" keeps one.
+    counts = {}
+    for name, key in (('auto', ''), ('one', '"_viewportals" "0"\n')):
+        variant = folder / f'apex-viewportals-{name}.map'
+        variant.write_text(portal_fixture(sky=True).replace('"_viewportals" "1"\n', key), encoding='utf-8')
+        with variant.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + [str(variant)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        inventory = inspect(variant.with_suffix('.bsp'))
+        if inventory['issues']:
+            raise RuntimeError(f'Apex {name} cells inventory: {inventory["issues"]}')
+        counts[name] = inventory['lumps'][0x6B]['length'] // 8
+    if counts != {'auto': len(cells), 'one': 1}:
+        raise RuntimeError(f'Apex cells without and against the key: {counts}, with it {len(cells)}')
     reports.append({'game': game, 'fixture': 'apex-viewportals', 'cells': len(cells),
                     'meshes': mesh_count, 'issues': []})
 
@@ -2320,7 +2333,7 @@ def apex_levelinfo_fixtures(folder, command, reports, game):
         'v 0 0 0\nv 8 0 0\nv 0 0 4\nv 0 2 0\nf 1 2 3\nf 1 3 4\n', encoding='ascii')
     for count in (1, 70):
         path = folder / f'level-info-{count}.map'
-        world = '{\n"classname" "worldspawn"\n' + '\n'.join(
+        world = '{\n"classname" "worldspawn"\n"_viewportals" "0"\n' + '\n'.join(
             box((i * 128, 0, 0), (i * 128 + 64, 64, 64), f'limit_{i:03}')
             for i in range(count)) + '\n}\n'
         path.write_text(world + ''.join(entity(classname='prop_static',

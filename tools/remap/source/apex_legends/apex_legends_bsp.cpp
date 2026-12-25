@@ -281,11 +281,8 @@ void CompileR5BSPFile() {
     // Multi-cell maps keep each world mesh inside one visibility cell, so cells
     // can cull them: build the cell graph first and split faces along it.
     // Phase 2 builds the same graph again for the final lumps.
-    if (entities[0].intForKey("_viewportals") && !entities[0].intForKey("_vis_nosplit")) {
-        std::vector<std::vector<std::size_t>> cellObjects;
-        std::vector<MinMax> cellBounds;
-        const std::size_t planeCount = Titanfall::Bsp::planes.size();
-        Titanfall2::BuildVisibilityCells(entities[0], {}, cellObjects, cellBounds);
+    const std::size_t planeCount = Titanfall::Bsp::planes.size();
+    if (Titanfall2::PrepareVisibilityCells(entities[0])) {
         Shared::splitFaceByCells = Titanfall2::CellFaceSplitter();  // keeps its own plane copies
         // Drop the portal planes again so the plane lump keeps its usual order
         // (collision planes first): with them here, Northstar created none of
@@ -391,15 +388,15 @@ void CompileR5BSPFile() {
     /* Regenerate worldspawn meshes for vis/lighting passes */
     Shared::MakeMeshes(entities[0]);
 
+    bool cells;  // false: one cell, written in phase 7
     Sys_PhaseBegin( 2 );
     {
         auto t0 = std::chrono::steady_clock::now();
         Shared::MakeVisReferences();
         Shared::visRoot = Shared::MakeVisTree(Shared::visRefs, 1e30f);
         Shared::MergeVisTree(Shared::visRoot);
-        if (entities[0].intForKey("_viewportals"))
-            ApexLegends::EmitVisibilityCells(entities[0]);  // cells, portals and per-cell trees
-        else
+        cells = ApexLegends::EmitVisibilityCells(entities[0]);  // cells, portals and per-cell trees
+        if (!cells)
             ApexLegends::EmitVisTree();
         auto dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         Sys_Printf("  Vis tree built (%.2fs)\n", dt);
@@ -471,7 +468,7 @@ void CompileR5BSPFile() {
     HIPRTTrace::Shutdown();
 
     Sys_PhaseBegin( 7 );
-    if (!entities[0].intForKey("_viewportals")) {  // otherwise written in phase 2
+    if (!cells) {  // otherwise written in phase 2
         ApexLegends::EmitPortals();
         ApexLegends::EmitCells();
     }

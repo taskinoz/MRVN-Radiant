@@ -119,6 +119,10 @@ mod id.
   example because it calls a function that does not exist (`GetEntByName`; use `GetEnt`).
   Read `engine-output.log` for the script error before suspecting the map.
 
+- **An R5Reloaded client that is in a level ignores `launchplaylist`, `map` and `changelevel`**, without a
+  message. Send `disconnect` first. The ARES harness does (since `e03bc31`); the older copy in
+  `tools/respawn` does not, so there every second load in a client session times out.
+
 - **`+use` in the R5Reloaded console does nothing.** Post the key to the game's own window
   (`PostMessageW` with `WM_KEYDOWN` and `WM_KEYUP`); that works without focus.
 

@@ -253,21 +253,21 @@ void ApexLegends::EmitVisTree() {
 
 /*
     EmitVisibilityCells
-    Opt-in ("_viewportals" "1") multi-cell visibility, as in retail S3 maps
+    Multi-cell visibility (Titanfall2::PrepareVisibilityCells decides), as in retail S3 maps
     (World's Edge: 265 cells, one visibility root each). The cell BSP, cells
     and portal records are byte-identical to Titanfall 2's (checked on World's
     Edge and Colony: 8/8/12/12/16/8-byte records, sky portals to cell count + 1,
     the same cell flags), so the Titanfall 2 graph is reused; each cell then
     gets its own root over the objects that overlap it. Replaces EmitPortals,
-    EmitCells and EmitVisTree.
+    EmitCells and EmitVisTree. False: the map gets one cell and nothing was written.
 */
-void ApexLegends::EmitVisibilityCells(const entity_t &world) {
+bool ApexLegends::EmitVisibilityCells(const entity_t &world) {
     std::vector<uint32_t> ids;
     std::vector<MinMax> bounds;
     CollectVisObjects(ids, bounds);
     std::vector<std::vector<std::size_t>> cellObjects;
     std::vector<MinMax> cellBounds;
-    Titanfall2::BuildVisibilityCells(world, bounds, cellObjects, cellBounds);
+    if (!Titanfall2::BuildChosenCells(world, bounds, cellObjects, cellBounds)) return false;
 
     static_assert(sizeof(Titanfall::CellBspNode_t) == 8 && sizeof(Titanfall::Cell_t) == 8 &&
                   sizeof(Titanfall::Portal_t) == 12 && sizeof(Titanfall::IndexSet_t) == 16 &&
@@ -303,6 +303,7 @@ void ApexLegends::EmitVisibilityCells(const entity_t &world) {
         if (const int cell = ownCell(o); cell >= 0) roots[cell].objects.push_back(static_cast<uint32_t>(o));
     for (VisRoot &root : roots) std::sort(root.objects.begin(), root.objects.end());
     WriteVisTrees(ids, bounds, roots);
+    return true;
 }
 
 /*

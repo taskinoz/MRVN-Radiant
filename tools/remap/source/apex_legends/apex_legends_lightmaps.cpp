@@ -3765,6 +3765,18 @@ static void GenerateProbePositionsVoronoi(const MinMax &worldBounds,
                 Sys_FPrintf(SYS_VRB, "    Dropped %zu probe positions outside the sealed map\n", voidCount);
             }
         }
+        // Inside a wall, or on its outer face: the wall itself blocks every ray, so the
+        // void test above does not see it. A pushed or averaged position can end there.
+        if (g_occluders) {
+            size_t buried = 0;
+            for (size_t i = 0; i < P; i++) {
+                if (inVoid[i]) continue;
+                bool inside = OccludersInside(validCentroids[i]);
+                for (int d = 0; d < 6 && !inside; d++) inside = OccludersInside(validCentroids[i] + cardinalDirs[d]);
+                if (inside) { inVoid[i] = 1; buried++; }
+            }
+            if (buried) Sys_FPrintf(SYS_VRB, "    Dropped %zu probe positions inside walls\n", buried);
+        }
         // Probes in hollow ground are black and would light nearby models.
         if (!g_hiddenSides.empty() && g_occluders) {
             const float reach = vector3_length(worldBounds.maxs - worldBounds.mins);

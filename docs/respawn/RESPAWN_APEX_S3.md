@@ -392,11 +392,38 @@ Fitted to surface names on five maps:
 1. **Lightmap quality.** Patch and prop occlusion, bounce light, and filtering
    of the 32-ray sky term (jagged bands show on some walls).
 2. **Brush entities.** `func_brush`, doors and movers work (see above).
-3. **Cells and portals.** The object tree is retail-shaped with one cell;
-   measure culling with several cells on a large map. Trees allow 22-bit
-   (4,194,303) node and reference indices.
+3. **Cells and portals.** Maps get several cells by default
+   ([below](#automatic-visibility-cells-26-december-2026)); how much they cull is
+   not measured. Trees allow 22-bit (4,194,303) node and reference indices.
 4. **Cubemaps.** Bake cubemaps and write `cubemaps.hdr.vtf` into the
    PAKFILE in the S3 format above.
 5. **Navigation.** R5 maps use separate navmesh files; see [RESPAWN_NAVMESH.md](RESPAWN_NAVMESH.md).
 6. **GPU baking.** The fork's HIPRT path is built only when its SDK is in
    `windeps/hiprt`; the CPU path is used otherwise.
+
+## Automatic visibility cells (26 December 2026)
+
+Apex maps now choose their visibility cells as TF1 and TF2 maps do
+([rules](RESPAWN_TRICOLL_PORTALS.md#automatic-cells-23-december-2026)): without a
+`_viewportals` key a brush-built map gets cells, and falls back to one, with the reason
+in the log, when it cannot have them. Before, a map without the key had one cell.
+
+Checked in the R5Reloaded client, same cameras, against a `"_viewportals" "0"` build
+(share of pixels more than 40 levels apart, 640x360):
+
+| Map | Cells | World meshes, one cell and automatic | Views | Largest difference |
+| --- | --- | --- | --- | --- |
+| Test town of retail size (`town46.py`) | 214 | 232, 1,073 | 60 | 0.15% |
+| Gallery of 48 retail props and 24 materials | 31 | 25, 150 | 14 | 0.00% |
+| Lockdown port | 99 | 260, 510 | 12 | 0.04% |
+
+The town in the Season 30 client (Flowstate): no difference in 12 views. The room of the
+five-game check, now 21 cells, passes its 14 traces in R5Reloaded and Flowstate.
+
+**Light probes inside walls.** Cell splits add vertices, and with them one probe of a test
+room landed on the outer face of a wall. The wall blocks every ray from such a point, so the
+test for probes outside the map did not see it. remap now drops probe positions inside or
+within one unit of an opaque brush. This also applies to maps with one cell.
+
+The town's first ground, `world/concrete/concrete_floor_01_cracked_bm`, was not drawn in either
+build; `world/concrete/dam_concrete_02` was. The cause was not looked into.

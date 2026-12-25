@@ -31,7 +31,8 @@ python tools/respawn/r5_harnessctl.py --connection .local/respawn/apex-port/harn
 python tools/respawn/r5_harnessctl.py --connection .local/respawn/apex-port/harness/connection.json stop
 ```
 
-`boot` also accepts `"mode":"client"` for the rendered executable. Dedicated
+`boot` also accepts `"mode":"client"` for the rendered executable. A client in a level
+ignores a second `launchplaylist`; the ARES harness sends `disconnect` first. Dedicated
 mode is the unattended path verified here; booting the rendered executable
 does not itself prove that its title-screen connection gate was passed.
 

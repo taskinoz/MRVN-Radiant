@@ -1637,7 +1637,7 @@ shadows and trigger touch also work.
 
 ### Geometry and visibility
 
-- [ ] **APEX-05 Multi-cell visibility** `[missing]`: `EmitCells` writes exactly
+- [x] **APEX-05 Multi-cell visibility** `[missing]`: `EmitCells` writes exactly
   one cell and `EmitPortals` only sky portals. Retail World's Edge has 265 cells.
   - Progress 27 November 2026: worldspawn `"_viewportals" "1"` now builds the
     TF2 cell and portal graph for Apex (the cell, cell BSP and portal records
@@ -1646,9 +1646,13 @@ shadows and trigger touch also work.
       aperture.
     - It renders like the single-cell build in the S3 client
       (`.local/respawn/apex-cells-20261127/cells-contact.png`).
-  - Still open:
-    - Culling isn't measured (APEX-06).
-    - It's still opt-in.
+  - Done 26 December 2026: cells are the default, chosen as for TF1 and TF2, with one
+    cell as the fallback.
+    - A town of 214 cells, a prop gallery and Lockdown look the same as with one cell in
+      the R5Reloaded client (86 views), the town also in Flowstate (12 views). Traces pass in
+      both, and levels load after each other (`F:/mrvn-light-ab/apex05`: `cells05.py`, `fs.py`, `seq.py`).
+    - Light probes no longer land inside walls.
+    - How much is culled is APEX-06.
 - [ ] **APEX-06 Authored portal graphs and culling** `[missing]`: measure
   culling on a large multi-cell map.
   - Progress 27 November 2026: world meshes now split along the cells, so

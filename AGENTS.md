@@ -291,7 +291,8 @@ The full list, with the error text each one prints, is
 ### What every map needs
 
 1. **A sealed shell.** Enclose the playable space in sky brushes. Nothing outside is drawn
-   and death cameras or grapples must not reach the void. Stay inside ±16384 units.
+   and death cameras or grapples must not reach the void. Stay inside ±16384 units. Leave space between
+   buildings and the shell: a room whose walls are the map's edge shows sunlight along its corners in TF1.
 2. **Player spawns** for both teams, on clear floor (TFO removes a spawn with no ground), facing in: `info_spawnpoint_human_start`
    (first spawn) and `info_spawnpoint_human` (respawn) with `teamnum` 2 and 3, plus
    `info_player_start`. Titans need `info_spawnpoint_titan`, `info_spawnpoint_titan_start` (match

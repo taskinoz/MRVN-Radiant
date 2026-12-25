@@ -94,6 +94,11 @@ mod id.
 
 - **Northstar crashes at `client.dll + 0x3cba7` when a map loads:** the player was a Titan when
   the old map closed. Retail Glitch does it too; use a new launch per Titan test.
+- **Thin bright lines along the corners of a shaded room in TF1:** its walls or roof are the edge of
+  the map, so they have no outside faces to cast a shadow past the corner. Build the room inside the
+  sky box, with space around it. Casting from every triangle does not help
+  (TFO, `F:/mrvn-light-ab/sun02/variants.png`).
+- **A roof is lit from below in TF1:** the sun points up. See `light_environment` in AGENTS.md.
 - **Geometry missing from some views** (a hole that shows bright terrain can look like a
   lighting fault: look at the frames before measuring them). Check the compile log for more
   than 2,048 draw batches, and run `validate_records.py`: "subtree references are not one run"

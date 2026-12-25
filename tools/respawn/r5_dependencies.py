@@ -129,7 +129,11 @@ def text(raw):
 
 
 def drawn_materials(bsp):
-    meshes, sorts, textures, names = (lump(bsp, i) for i in (0x50, 0x52, 0x02, 0x0F))
+    return mesh_materials(*(lump(bsp, i) for i in (0x50, 0x52, 0x02, 0x0F)))
+
+
+def mesh_materials(meshes, sorts, textures, names):
+    """Materials that a mesh uses. The name lump also holds nodraw surfaces, which need no material."""
     found = set()
     for sort in {struct.unpack_from('<H', meshes, at + 22)[0] for at in range(0, len(meshes), 28)}:
         texture = struct.unpack_from('<H', sorts, sort * 12)[0]

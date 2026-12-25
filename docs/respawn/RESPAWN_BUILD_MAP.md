@@ -103,7 +103,10 @@ leaves them.
 - All five targets build from the release layout (`install/` with `tools/`). The Northstar build was also started
   from the editor's menu (`ed3.png`).
 - Staging and unstaging in the real R1Delta, TFO and R5Reloaded installs and a Northstar profile left every other
-  file as it was (`stagetest.py`). Staging for Flowstate was only tested on a made-up folder.
+  file as it was (`stagetest.py`). For Flowstate it was done in an isolated copy of the game. Flowstate
+  refuses a mod with a file outside its namespace, so the script's marker there is `<mod id>__build.json`.
 - The Northstar zip passed `tf2_cold_load.py` (`cold1/cold_load.json`). The TFO package loaded and drew with
   correct traces (`tfo1/`). The staged R5Reloaded level loaded, with the same traces on server and client
-  (`r5run.py`). The R1Delta and Flowstate packages from this script were not loaded in game.
+  (`r5run.py`).
+- One room built for all five targets passed the same 14 line and hull checks in all five games
+  (`F:/mrvn-light-ab/all02/`). For Flowstate and R5Reloaded that was the staged mod.

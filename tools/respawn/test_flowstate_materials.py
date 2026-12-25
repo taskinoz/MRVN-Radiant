@@ -176,14 +176,24 @@ class FlowstateMaterials(unittest.TestCase):
             with self.assertRaises(FormatError):
                 self.build({'world/x': {'albedo': 'a.dds'}}, {'a.dds': data})
 
-    def test_map_needs_every_material(self):
+    @staticmethod
+    def lumps(names, drawn):
+        """Meshes, material sorts, texture data and names of a map that draws the first DRAWN of NAMES."""
+        at = [sum(len(n) + 1 for n in names[:i]) for i in range(len(names))]
+        return {0x50: b''.join(bytes(22) + struct.pack('<HI', i, 0) for i in range(drawn)),
+                0x52: b''.join(struct.pack('<H', i) + bytes(10) for i in range(len(names))),
+                0x02: b''.join(struct.pack('<I', a) + bytes(12) for a in at),
+                fs.SURFACE_NAMES: b''.join(n + b'\0' for n in names)}
+
+    def test_map_needs_every_material_it_draws(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'materials.json'
             path.write_text('{"world/x": {"albedo": "a.dds"}}')
             (path.parent / 'a.dds').write_bytes(dds())
-            self.assertTrue(fs.material_pak(path, 'mp_test', {fs.SURFACE_NAMES: b'world\\x\0WORLD\\X\0'})[0])
+            self.assertTrue(fs.material_pak(path, 'mp_test', self.lumps([b'world\\x', b'WORLD\\X'], 2))[0])
+            self.assertTrue(fs.material_pak(path, 'mp_test', self.lumps([b'world\\x', b'tools\\nodraw'], 1))[0])
             with self.assertRaises(FormatError):
-                fs.material_pak(path, 'mp_test', {fs.SURFACE_NAMES: b'world\\x\0world\\y\0'})
+                fs.material_pak(path, 'mp_test', self.lumps([b'world\\x', b'world\\y'], 2))
 
 
 if __name__ == '__main__':

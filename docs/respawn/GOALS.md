@@ -47,8 +47,14 @@ because a retail-complete map needs AI and titan navigation.
   the docs are uncommitted on `main`.
   - Done 27 November 2026: committed. The Quake-port and TF1→TF2 asset tools
     the first audit called untracked are already tracked.
-- [ ] **ALL-02 One compiler build, all runtimes** `[partial]`: one hash must
+- [x] **ALL-02 One compiler build, all runtimes** `[partial]`: one hash must
   pass the native fixture set for every target.
+  - Closed 26 December 2026: CI's Windows build of `da93b90` (remap `c9d81e1f...`), with
+    `build_map.py`, built one room for all five games. The 14 line and hull checks of
+    `apex_native_regression.py` pass in each: R1Delta, TFO, Northstar, R5Reloaded (server and client)
+    and Flowstate, 14 of 14 (`F:/mrvn-light-ab/all02/`: `run.py`, one `.json` per game). Lamps draw
+    in the views of R1Delta, TFO, Northstar and Flowstate. This is collision, brush entities, spawns
+    and loading; the lighting fixtures have goals of their own.
   - 2 December 2026: compiler `ff8b52b4ce54bd89bb5063e455a8b0fe81976e5737e4f01db18a6173bf50c476`
     passed 78 compiler regression reports (37 v29, 31 v37, 10 v47) with zero
     issues. Fresh targeted-spot BSPs passed native floor/hull checks in R1Delta,
@@ -100,8 +106,9 @@ because a retail-complete map needs AI and titan navigation.
   - Done 26 December 2026: `build_map.py`, two entries per game in the editor's build menu, and the
     scripts in the release ([notes](RESPAWN_BUILD_MAP.md)). Started from the editor for Northstar.
     The packages it made loaded in Northstar (twice in one launch), TFO and R5Reloaded with the right
-    traces (`F:/mrvn-light-ab/bm/`: `cold1`, `tfo1`, `r5run.py`). The R1Delta and Flowstate packages were
-    built but not loaded.
+    traces (`F:/mrvn-light-ab/bm/`: `cold1`, `tfo1`, `r5run.py`). R1Delta and Flowstate followed with
+    ALL-02. That found two faults, both fixed: Flowstate refused a staged mod because of the
+    script's marker file, and its packager wanted textures for `nodraw` surfaces.
 
 ### Editor and entity definitions
 

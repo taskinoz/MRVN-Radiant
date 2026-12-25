@@ -139,6 +139,31 @@ client-side and removed on the server in TFO's code
 (`sv_pushaway_clientside_size` 30, volume test at 0x1cfb7e), which is why
 `crate.mdl` and other small models never spawn from the harness.
 
+## Entities
+
+Checked on 25 December 2026 against the 17 retail TF1 maps in the TFO dump (68 classes).
+
+- **File of a class.** Each class has one file, but two classes are written under another name: an
+  `info_target_fx` becomes `info_target` with `"editorclass" "info_target_fx"` and stays in `_fx`. The same
+  holds for `info_target_fx_clientside` and `info_particle_system_clientside`. `info_node_spectre` becomes
+  `info_node` in `_script`. remap goes by `editorclass` when an entity has one, so entities taken
+  from a compiled map also land in retail's file.
+- **Spawns need a floor.** In a map without ground, TFO's server held no human, titan, drop pod, flag or replacement
+  titan spawn. With a slab under each, the counts were retail's. Dropship spawns don't need one.
+- **A mega turret needs a client script.** Without it the client stops with `the index 'TurretPanelChanged' does not
+  exist`. Retail maps include it from their level script; a custom map ships
+  `scripts/vscripts/client/levels/cl_<map>.nut` (packager: `--assets`):
+
+  ```
+  function main()
+  {
+      IncludeFileAllowMultipleLoads( "client/objects/cl_ai_turret" )
+  }
+  ```
+
+  `npc_turret_mega_bb` needs `client/objects/cl_ai_turret_bb`.
+- **Modes.** A spawn whose `gamemode_<mode>` key is `0` or empty is removed in that mode (`mp/spawn.nut`).
+
 ## Release packages
 
 `build_tf1_package.py` turns a compiled map into installable packages:

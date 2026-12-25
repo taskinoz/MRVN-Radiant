@@ -49,6 +49,10 @@ void Titanfall::EmitEntity(const entity_t &e) {
 
     int dest = ENT_BSP;  // deferred write
     const char *classname = e.classname();
+    // An entity from a compiled map already has its game class; the editor class
+    // it was placed as is what decides the file.
+    if (const char *editorclass = e.valueForKey("editorclass"); editorclass[0])
+        classname = editorclass;
     entity_t e2 = (entity_t)e;  // stripping const so we can make changes
 
     // NOTE: key string compares also exist as methods but we really need to unroll all those function calls

@@ -1185,7 +1185,10 @@ def tf1_editorclass_fixture(folder, command, reports, game):
     path.write_text('{\n"classname" "worldspawn"\n' + box((-256, -256, -16), (256, 256, 0), 'bump') + '\n}\n' +
                     entity(classname='info_particle_system_clientside', origin='0 0 64', effect_name='env_fire_tiny') +
                     entity(classname='info_target_fx_clientside', origin='64 0 64', effect_name='env_fire_tiny') +
-                    entity(classname='info_target_fx', origin='-64 0 64', effect_name='env_fire_tiny'),
+                    entity(classname='info_target_fx', origin='-64 0 64', effect_name='env_fire_tiny') +
+                    # as it comes out of a compiled map
+                    entity(classname='info_target', editorclass='info_target_fx', origin='-64 64 64') +
+                    entity(classname='info_target', origin='0 64 64'),
                     encoding='utf-8')
     with path.with_suffix('.log').open('wb') as log:
         subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
@@ -1195,6 +1198,7 @@ def tf1_editorclass_fixture(folder, command, reports, game):
         text = text.split('\n', 1)[1]
     found = sorted((e.get('classname'), e.get('editorclass')) for e in (dict(v) for v in parse_entities(text)))
     expected = [('info_particle_system', 'info_particle_system_clientside'), ('info_target', 'info_target_fx'),
+                ('info_target', 'info_target_fx'),
                 ('info_target_clientside', 'info_target_fx_clientside')]
     if found != expected:
         raise RuntimeError(f'TF1 editor classes in _fx.ent: {found}, expected {expected}')

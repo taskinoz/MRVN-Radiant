@@ -436,6 +436,10 @@ void Titanfall2::EmitEntity(const entity_t &e) {
 
     int dest = ENT_BSP;  // deferred write
     const char *classname = e.classname();
+    // An entity from a compiled map already has its game class; the editor class
+    // it was placed as is what decides the file.
+    if (const char *editorclass = e.valueForKey("editorclass"); editorclass[0])
+        classname = editorclass;
     entity_t e2 = (entity_t)e;  // stripping const so we can make changes
 
     // NOTE: key string compares also exist as methods but we really need to unroll all those function calls
@@ -488,7 +492,9 @@ void Titanfall2::EmitEntity(const entity_t &e) {
         else EDITORCLASS("info_target", "info_target_fx")
         else EDITORCLASS("info_target_clientside", "info_target_fx_clientside")
     // snd
-    } else if (ENT_IS("ambient_generic")) {
+    // Every trigger_soundscape in 23 retail maps (462) is in _snd, unlike other triggers.
+    } else if (ENT_IS("ambient_generic")
+            || ENT_IS("trigger_soundscape")) {
         dest = ENT_SND;
     // spawn
     } else if (ENT_IS("info_frontline")

@@ -30,6 +30,7 @@
 
 /* dependencies */
 #include "remap.h"
+#include <unordered_map>
 
 
 
@@ -69,7 +70,8 @@ static void SelectSplitPlaneNum( const node_t *node, const facelist_t& list, int
 	/* pick one of the face planes */
 	int bestValue = -99999;
 	const face_t *bestSplit = nullptr;
-
+	/* faces on one plane score alike (but for their priority), so each plane is tested once */
+	std::unordered_map<int, int> planeValues;
 
 	// div0: this check causes detail/structural mixes
 	//for( face_t& split : list )
@@ -77,8 +79,15 @@ static void SelectSplitPlaneNum( const node_t *node, const facelist_t& list, int
 
 	for ( const face_t& split : list )
 	{
-		//if ( split->checked )
-		//	continue;
+		if ( !bspAlternateSplitWeights ) {
+			if ( const auto known = planeValues.find( split.planenum ); known != planeValues.end() ) {
+				if ( known->second + split.priority > bestValue ) {
+					bestValue = known->second + split.priority;
+					bestSplit = &split;
+				}
+				continue;
+			}
+		}
 
 		const plane_t& plane = mapplanes[ split.planenum ];
 		int splits = 0;
@@ -88,7 +97,6 @@ static void SelectSplitPlaneNum( const node_t *node, const facelist_t& list, int
 		for ( const face_t& check : list ) {
 			if ( check.planenum == split.planenum ) {
 				facing++;
-				//check->checked = true;	// won't need to test this plane again
 				continue;
 			}
 			const EPlaneSide side = WindingOnPlaneSide( check.w, plane.plane );
@@ -125,6 +133,7 @@ static void SelectSplitPlaneNum( const node_t *node, const facelist_t& list, int
 			}
 		}
 
+		planeValues.emplace( split.planenum, value );
 		value += split.priority;       // prioritize hints higher
 
 		if ( value > bestValue ) {

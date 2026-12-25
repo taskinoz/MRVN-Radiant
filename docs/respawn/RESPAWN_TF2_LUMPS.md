@@ -128,10 +128,11 @@ shader has `surfaceparm alphashadow`.
   13 sampled displacement floors collided at their surface height in game. TF1
   uses the same layouts and now gets patch collision too. Height ties now
   select the first minimum and last maximum vertex, so flat triangles encode
-  nibble 4. All sampled TF1 triangles, plus all but 15 triangles in six TF2 maps,
-  match this rule; see [collision research](RESPAWN_TRICOLL_PORTALS.md) for the
-  unresolved near-tie exceptions. This correction has compiler regression
-  coverage for TF1 and TF2; the new native flat-entity run was in TFO.
+  nibble 4. On 19 retail maps 229 of 8,363,100 triangles differ, and those look like faults
+  in retail's files rather than another rule; see
+  [the exceptions](RESPAWN_TRICOLL_PORTALS.md#height-flag-exceptions-26-december-2026).
+- **Brush entities, turned and moving ones, and hull shapes** are checked in Northstar:
+  [collision breadth](RESPAWN_TRICOLL_PORTALS.md#tf2-collision-breadth-26-december-2026).
 
 The portal generator now shares the native 1,022-cell budget with TF1. Its cells
 are whole BSP subtrees (since 6 November 2026; see

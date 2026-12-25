@@ -1013,9 +1013,12 @@ also work.
     engine's 2,048 draw batches; remap now groups meshes by material sort (11,009
     batches down to 505) and warns above the limit. See
     [compiler performance](RESPAWN_BUILD_PERFORMANCE.md#recovered-retail-maps-22-december-2026).
-- [ ] **TF2-04 Main Northstar profile** `[unproven]`: retest on the main
+- [x] **TF2-04 Main Northstar profile** `[unproven]`: retest on the main
   `R2Northstar` profile (labelled `1.31.16`). Evidence so far is from the
   `1.31.13` harness profile.
+  - Closed 26 December 2026: with every mod of the main profile (Northstar 1.31.16, six custom maps),
+    linked into a throwaway profile, all six custom maps and mp_glitch loaded four times in one launch
+    with no script error or crash dump. Evidence: `F:/mrvn-light-ab/sustain/main1/result.json`.
 
 ### Geometry and visibility
 
@@ -1078,10 +1081,20 @@ also work.
     them, and Respawn's compiler shipped with no game. The corpus studies
     (`.local/respawn/bevel-*`) found no selection rule. The superset is what the engine needs
     to collide and is checked in game; collision breadth stays under TF1-09 and TF2-10.
-- [ ] **TF2-09 Flat-triangle tie exceptions** `[research]`: 15 triangles in six
+- [x] **TF2-09 Flat-triangle tie exceptions** `[research]`: 15 triangles in six
   maps don't follow the tie rule. Explain or reproduce them.
-- [ ] **TF2-10 Collision breadth** `[unproven]`: backfaces, transforms, moving
+  - Closed 26 December 2026: 229 of 8,363,100 triangles on 19 maps differ. Many have flags computed
+    with a later header's vertex base, a fault in Respawn's compiler; others are near ties, and some
+    stay unexplained. remap's rule stays
+    ([notes](RESPAWN_TRICOLL_PORTALS.md#height-flag-exceptions-26-december-2026)).
+- [x] **TF2-10 Collision breadth** `[unproven]`: backfaces, transforms, moving
   props, and projectile and titan sweeps.
+  - Closed 26 December 2026 in Northstar
+    ([results](RESPAWN_TRICOLL_PORTALS.md#tf2-collision-breadth-26-december-2026)): lines are within
+    0.6 units of geometry, and no hull or projectile passes through turned, moving or back-facing
+    objects. It found that remap cut and lit brush entities with an `origin` as if they stood at the
+    map's origin, in TF1, TF2 and Apex; fixed, and checked by eye in TFO. Recompile maps that have them.
+    Evidence: `F:/mrvn-light-ab/coll10/`, `F:/mrvn-light-ab/ent10/`.
   - 1 December 2026: triangle collision is two-sided. Traced from behind, 272 of 300
     triangles of the Nuke port stop a line at their plane and none let one through.
 - [x] **TF2-11 Water** `[missing]`: authored water volumes with buoyancy and
@@ -1500,6 +1513,10 @@ also work.
     or a crash in the VM). Without it: 0 of 12.
   - Not covered: more than one player, and terrain other than flat ground on our own maps.
 - [ ] **TF2-28 Sustained multiplayer and repeated cold loads** `[missing]`.
+  - 26 December 2026, repeated loads done: 28 loads of seven maps in one launch, no errors and steady
+    load times. The game's private memory grew by about 160 MB a round after the first two
+    (`F:/mrvn-light-ab/sustain/main1/`). `tf2_cold_load.py --repeat N` repeats this for one mod.
+  - Multiplayer needs several players (see "Blocked on you").
 - [ ] **TF2-29 Retail gameplay entities** `[research]`: ziplines, titan spawns
   (`info_spawnpoint_titan`), dropship paths, minimap, loading screen and 3D
   sky, all checked in game.
@@ -2089,6 +2106,7 @@ otherwise.
 | HV-03 | Open each gamepack in MRVN-Radiant and check the generated `retail_entities.ent` loads | ALL-06 |
 | HV-04 | A RenderDoc/PIX draw-count capture of the Apex cell fixture, or a convar that locks visibility | APEX-06, making multi-cell the default |
 | TF1-24 | Several people to play a session on a custom TF1/TFO map together | TF1-24 |
+| TF2-28, APEX-26 | The same on a custom Northstar map and a custom Apex map, each player with their own account | Multiplayer half of TF2-28, APEX-26 |
 
 Agents: add new rows here when work waits on the user, and remove them when
 answered.

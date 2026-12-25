@@ -122,6 +122,40 @@ void ClusterMeshes(float size) {
 
 
 /*
+    EntityPlacement()
+    Where the game puts an entity's brushes, with Source's order of angles (pitch, yaw, roll)
+*/
+Shared::Placement_t Shared::EntityPlacement(const entity_t &e) {
+    Placement_t placement;
+    if (&e == &entities[0]) return placement;
+    Vector3 angles(0, 0, 0);
+    e.read_keyvalue(placement.origin, "origin");
+    if (!e.read_keyvalue(angles, "angles")) e.read_keyvalue(angles.y(), "angle");
+    const float pitch = degrees_to_radians(angles.x()), yaw = degrees_to_radians(angles.y()), roll = degrees_to_radians(angles.z());
+    const float sp = std::sin(pitch), cp = std::cos(pitch), sy = std::sin(yaw), cy = std::cos(yaw), sr = std::sin(roll), cr = std::cos(roll);
+    placement.axes[0] = Vector3(cp * cy, cp * sy, -sp);
+    placement.axes[1] = Vector3(sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, sr * cp);
+    placement.axes[2] = Vector3(cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp);
+    return placement;
+}
+
+/*
+    PlaceMeshes()
+    Moves the shared meshes to where the game shows them
+*/
+void Shared::PlaceMeshes(const Placement_t &placement) {
+    for (Shared::Mesh_t &mesh : Shared::meshes) {
+        mesh.minmax = MinMax();
+        for (Shared::Vertex_t &vertex : mesh.vertices) {
+            vertex.xyz = placement.point(vertex.xyz);
+            vertex.normal = placement.direction(vertex.normal);
+            mesh.minmax.extend(vertex.xyz);
+        }
+    }
+}
+
+
+/*
     MakeMeshes()
     Makes the initial shared meshes for a given entity
 */
@@ -170,6 +204,10 @@ void Shared::MakeMeshes(const entity_t &e) {
         brush_order++;
     }
     std::size_t hidden_faces = 0, split_faces = 0;
+    // The cells are the world's. A brush entity is drawn whole and stands elsewhere: cutting its
+    // faces by the cells around the map's origin removed those that lie in solid there.
+    const bool splitByCells = Shared::splitFaceByCells && &e == &entities[0];
+    const Shared::Placement_t placement = Shared::EntityPlacement(e);
 
     // Titanfall 1 draws a second face, turned over, under each water surface. A map that has its own
     // ("$shadertype WaterBeneath") keeps those instead.
@@ -218,7 +256,7 @@ void Shared::MakeMeshes(const entity_t &e) {
                 split_faces++;
             std::vector<std::pair<Respawn::Csg::Polygon, int>> fragments;
             for (const Respawn::Csg::Polygon &fragment : visible) {
-                if (Shared::splitFaceByCells) {
+                if (splitByCells) {
                     for (auto &piece : Shared::splitFaceByCells(fragment, facePlane.normal)) fragments.push_back(std::move(piece));
                 } else {
                     fragments.emplace_back(fragment, -1);
@@ -230,7 +268,7 @@ void Shared::MakeMeshes(const entity_t &e) {
                 const std::array<double, 3> down{-facePlane.normal[0], -facePlane.normal[1], -facePlane.normal[2]};
                 for (const Respawn::Csg::Polygon &fragment : visible) {
                     const Respawn::Csg::Polygon turned(fragment.rbegin(), fragment.rend());
-                    if (Shared::splitFaceByCells) {
+                    if (splitByCells) {
                         for (auto &piece : Shared::splitFaceByCells(turned, down)) fragments.push_back(std::move(piece));
                     } else {
                         fragments.emplace_back(turned, -1);
@@ -244,8 +282,8 @@ void Shared::MakeMeshes(const entity_t &e) {
             if (Shared::sideCubemap && !fragments.empty() && (side.shaderInfo->surfaceFlags & 0x600) != 0x400) {
                 Vector3 centre(0, 0, 0);
                 for (const Vector3 &vertex : side.winding) centre += vertex;
-                cubemap = Shared::sideCubemap(*side.shaderInfo, centre * (1.0f / side.winding.size()) + e.originbrush_origin,
-                                              side.plane.normal());
+                cubemap = Shared::sideCubemap(*side.shaderInfo, placement.point(centre * (1.0f / side.winding.size())),
+                                              placement.direction(side.plane.normal()));
             }
 
             for (std::size_t piece = 0; piece < fragments.size(); ++piece) {

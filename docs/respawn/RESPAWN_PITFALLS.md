@@ -85,6 +85,10 @@ mod id.
   the cmake inside Visual Studio, with `MSYS_NO_PATHCONV=1` under Git Bash:
   `.../2022/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe --build .local/respawn/remap-build --config Release --target remap`.
 - A running game holds its paks open: `PermissionError` when a build rewrites them.
+- **A brush entity misses faces, or shots pass through part of it:** the entity has an `origin`
+  (or an origin brush) and the BSP is from a remap build before 26 December 2026. Recompile it.
+- **A player falls through a moving `func_brush`** (TF2): its script mover needs
+  `SetPusher( true )`.
 
 ## Harnesses and games
 

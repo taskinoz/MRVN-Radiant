@@ -1556,9 +1556,16 @@ shadows and trigger touch also work.
 
 - [ ] **APEX-01 BSP reader** `[missing]`: `LoadR5BSPFile()` is unimplemented
   (`apex_legends_bsp.cpp:49-50`), and `EmitStubs()` has no Apex definition.
-- [ ] **APEX-02 Field semantics and lump versions** `[unproven]`: bounded
+- [x] **APEX-02 Field semantics and lump versions** `[unproven]`: bounded
   validators for every lump, and an explicit failure path for unsupported
   versions.
+  - Done 26 December 2026: `validate_records.py` checks v47 (`apex_records.py`). Twelve retail
+    Season 3 maps give no issue and no warning, seven of them unseen when the rules were
+    written; 0x2B is the one lump without a rule. Unknown versions, revisions and partial
+    records are errors. The regression run now validates every Apex map it compiles, and
+    LEVEL_INFO's model count follows retail
+    ([notes](RESPAWN_APEX_S3.md#validator-26-december-2026); retail lumps and probe scripts:
+    `F:/mrvn-light-ab/apex02`).
 - [ ] **APEX-03 Rendered-client replay on the current compiler** `[unproven]`:
   the 14-check fixture passes on a dedicated server under `b0a80649…`. The
   rendered-client run used an earlier binary, and the targeted-spot client run

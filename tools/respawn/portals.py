@@ -194,6 +194,8 @@ def check_portal_records(records, version=37):
     for i, p in enumerate(vertices):
         if not all(math.isfinite(v) for v in p):
             error(109, i, "nonfinite portal vertex")
+    if 119 not in records:  # v47: apex_records.py checks its object tree
+        return issues
     access, refs, bounds = (records[i] for i in (119, 120, 121))
     if len(access) < len(cells):
         error(119, None, "missing per-cell access roots")

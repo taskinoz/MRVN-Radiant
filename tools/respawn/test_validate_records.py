@@ -183,7 +183,7 @@ class RecordTests(unittest.TestCase):
     def test_unknown_schema_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "test.bsp"
-            path.write_bytes(struct.pack("<4s3I", b"rBSP", 47, 0, 127) + bytes(2048))
+            path.write_bytes(struct.pack("<4s3I", b"rBSP", 48, 0, 127) + bytes(2048))
             with self.assertRaises(FormatError):
                 validate(path)
 

@@ -105,7 +105,9 @@ supported lump versions, brush side/plane/texture references, parallel side
 records, model mesh ranges, material sorts, triangle vertex references,
 position/normal references and basic mesh bounds. Default sidecars override
 embedded payloads; client-only overrides are not selected. Unsupported targets
-are rejected rather than decoded with the R1/R2 schema.
+are rejected rather than decoded with the R1/R2 schema. v47 (Apex Season 3) goes
+through `apex_records.py`, which needs numpy
+([what it checks](RESPAWN_APEX_S3.md#validator-26-december-2026)).
 The validator also checks collision grid dimensions and cell counts, cell
 geo-set ranges, primitive ranges, brush/contents references and parallel
 collision bounds. Triangle and static-prop collision payloads remain unvalidated.
@@ -122,7 +124,8 @@ material names, then compiles R1/R2/R5 outputs. It verifies complete material
 identity and deduplication on all three profiles, conservative collision bounds
 on R1/R2, and compiles separate R1/R2 sky-only fixtures.
 R1/R2 outputs receive the selected record checks and an explicit axial material
-order check. R5 receives structural checks and vertex-pool presence checks only.
+order check. R5 receives structural checks, vertex-pool presence checks and the v47
+record checks on every map it compiles.
 This is not a playable-map test. Collision bevels, texture projections, lighting,
 tangents, visibility, assets and packaging still need separate verification.
 The standalone native tests include texture-name boundary cases and collision

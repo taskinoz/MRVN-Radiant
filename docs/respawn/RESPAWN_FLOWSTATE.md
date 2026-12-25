@@ -16,7 +16,7 @@ Copy the mod folder into Flowstate's `mods/` and list its id in `mods.vdf`. The 
 `mp_<author>_<mod>__<name>` and its playlist `<author>_<mod>`.
 
 - **Materials** come from `--materials`, a `flowstate_materials.py` manifest with an entry
-  for every material of the map ([below](#materials)). The result holds no retail data.
+  for every material the map draws ([below](#materials)). The result holds no retail data.
   For local tests `--map-rpak` copies an installed retail map's pak into the mod instead:
   name its materials in the `.map` (RSX lists them; `world/dev/dev_white_512_wldc` is
   `world/dev/dev_white_512`) and do not distribute it. Without a pak the client crashes.

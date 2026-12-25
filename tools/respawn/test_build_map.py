@@ -205,6 +205,7 @@ class BuildMapTest(unittest.TestCase):
                 b.stage(target, game, manifest, out)  # replaces its own
                 self.assertEqual((game / folder / 'file.txt').read_text(), '2')
                 self.assertIn(b'Me.Yard', (game / listing).read_bytes())
+                self.assertTrue((game / folder / ('me_yard__build.json' if target == 'flowstate' else b.MARKER)).is_file())
                 self.assertFalse((game / listing).read_bytes().startswith(b'\xef\xbb\xbf'))
                 b.stage(target, game, manifest, out, False)
                 self.assertFalse((game / folder).exists())

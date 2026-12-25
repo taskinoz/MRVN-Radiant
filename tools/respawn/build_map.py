@@ -562,17 +562,17 @@ class Build:
 
 # -- staging -------------------------------------------------------------------------------------
 
-def replace_folder(source, target):
+def replace_folder(source, target, marker=MARKER):
     """Copy a mod into the game. Only a folder that an earlier build put there is replaced."""
-    if target.exists() and not (target / MARKER).is_file():
+    if target.exists() and not (target / marker).is_file():
         raise BuildError(f'{target} exists and was not put there by this script; move it away or change "name"')
     fresh = target.with_name(target.name + '.new')
     if fresh.exists():
-        if not (fresh / MARKER).is_file():
+        if not (fresh / marker).is_file():
             raise BuildError(f'{fresh} is in the way')
         shutil.rmtree(fresh)
     fresh.mkdir(parents=True)
-    (fresh / MARKER).write_text(json.dumps({'by': 'build_map.py'}) + '\n')
+    (fresh / marker).write_text(json.dumps({'by': 'build_map.py'}) + '\n')
     shutil.copytree(source, fresh, dirs_exist_ok=True)
     if target.exists():
         shutil.rmtree(target)
@@ -637,6 +637,8 @@ def stage(target, game, manifest, out, on=True):
         folder, listing, change = places(target, game, manifest['name'], profile)
         if not folder.parent.is_dir():
             raise BuildError(f'{folder.parent} does not exist; is {game} the {target} folder?')
+        # Flowstate refuses a mod with a file outside its own namespace.
+        marker = f"{manifest['name'].lower().replace('.', '_')}__build.json" if target == 'flowstate' else MARKER
         if target == 'northstar':
             change = change({manifest['version']: True})
         if on:
@@ -644,9 +646,9 @@ def stage(target, game, manifest, out, on=True):
                       'northstar': out / 'package' / manifest['name']}.get(target, out / 'package' / folder.name)
             if target == 'tfo':
                 shaders(out / 'package/tfo-game', game)
-            replace_folder(source, folder)
+            replace_folder(source, folder, marker)
         elif folder.exists():
-            if not (folder / MARKER).is_file():
+            if not (folder / marker).is_file():
                 raise BuildError(f'{folder} was not put there by this script')
             shutil.rmtree(folder)
         edit_text(listing, lambda text: change(text, on))

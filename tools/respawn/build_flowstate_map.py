@@ -268,11 +268,12 @@ def entity_partitions(bsp, lumps):
 
 
 def material_pak(manifest_path, level, lumps):
-    """(map pak, starpak) from a flowstate_materials manifest that covers every material of the map."""
+    """(map pak, starpak) from a flowstate_materials manifest that covers every material the map draws."""
     import flowstate_materials
+    from r5_dependencies import mesh_materials
     manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
     models = manifest.pop('models', {})
-    names = {n.decode('ascii').replace('\\', '/').lower() for n in lumps.get(SURFACE_NAMES, b'').split(b'\0') if n}
+    names = mesh_materials(*(lumps.get(i, b'') for i in (0x50, 0x52, 0x02, SURFACE_NAMES)))
     missing = sorted(n for n in names if n not in manifest)
     if missing:  # the client crashes on a material it cannot find
         raise FormatError(f'{manifest_path.name} has no entry for {", ".join(missing)}')

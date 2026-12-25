@@ -45,6 +45,7 @@ These produce a Northstar mod folder and ZIP, an editable `.map`, and JSON repor
 | `stbsp.py` | STBSP v8.0 material catalogue (also reads) |
 | `tf1_level_script.py` | TF1/TFO level scripts (evac points, turret client script); `build_tf1_package.py` runs it |
 | `tf2_dependencies.py` | Report of what a Northstar map mod needs and does not have ([notes](../../docs/respawn/RESPAWN_NORTHSTAR_TEST.md#checking-that-nothing-is-missing)) |
+| `tf2_cold_load.py` | Test of a Northstar map mod's zip in a new profile: missing assets, a cold load and a second load ([notes](../../docs/respawn/RESPAWN_NORTHSTAR_TEST.md#checking-the-zip-from-a-clean-start)) |
 | `mod_readme.md` | Tester README shipped in the Quake test mod |
 
 ## Inspection and recovery

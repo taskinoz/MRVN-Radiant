@@ -444,7 +444,7 @@ def main():
                    "brushes_adapted": brush_count, "pilot_spawn_entities": spawn_count,
                    "conversion": conversion,
                    "baked_lighting": not conversion["removed_placeholder_lighting_bytes"],
-                   "level": LEVEL, "ingame_tested": False,
+                   "level": LEVEL, "ingame_test": "run tf2_cold_load.py on the zip",
                    "vpk_round_trip": "all members byte-identical via pg9182/tf2vpk",
                    "files": {p: {"bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()}
                              for p, b in files.items()}})

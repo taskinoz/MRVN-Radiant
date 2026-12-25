@@ -1306,7 +1306,7 @@ also work.
       it only in floor reflections; side by side the frames look the same.
     - No rule tried fits retail better, and where the fit is worst the result still looks
       like retail. The exact rule of Respawn's unshipped compiler stays unknown.
-- [ ] **TF2-35 Menu stage and fog physics** `[gap]`: in retail, the menu stage's
+- [x] **TF2-35 Menu stage and fog physics** `[gap]`: in retail, the menu stage's
   shadow environment owns one shadow mesh and one CSM node, and `fog_volume` brush models
   have PHYSICS_COLLIDE data (100 models on 13 maps). remap writes neither.
   - 6 December 2026: each environment now owns the shadow meshes inside its volume (TF2-32),
@@ -1320,6 +1320,13 @@ also work.
     retail's data is probably a by-product. In game the command printed nothing in
     Northstar's log, with or without `developer 1`
     (`.local/respawn/parity/mp_wargames/fog_check.py`), so this is not yet confirmed.
+  - Closed 26 December 2026:
+    - **Fog physics is not needed.** Read from `server.dll` (sha256 `a5ca3a25c8ae5695...`):
+      `CFogVolume::Spawn` (RVA 0x14c310) makes the volume `SOLID_BSP` and not solid, and the lookup by position
+      (0x14bbf0) clips a ray to each volume. That uses the brush model, not the physics data.
+    - **The menu stage's shadow mesh works.** In Northstar a pillar built into the menu stage casts a shadow
+      away from the menu's sun. The same map without the pillar has no such shadow
+      (`F:/mrvn-light-ab/iso22/pillar2.png`).
 - [x] **TF2-14 Switchable lights** `[research]`: entity I/O toggles or style
   strings, if any engine path exists. Feeds ALL-09.
   - Closed 19 December 2026. Map lights do not switch: the server keeps Source's `light` and
@@ -1415,8 +1422,15 @@ also work.
       (`.local/respawn/apex-cells-20261127/tf2-holes-contact.png`).
     - Cascade selection and resolution are the engine's. The compiler only
       supplies shadow meshes and the CSM tree, and these don't limit hole size.
-- [ ] **TF2-22 Menu and gameplay isolation** `[unproven]`: full menu-stage scene
+- [x] **TF2-22 Menu and gameplay isolation** `[unproven]`: full menu-stage scene
   parity beyond the structural environment ranges.
+  - Closed 26 December 2026 in Northstar: three builds of one map, with only the menu's lights or only the
+    gameplay sun changed, captured with the player standing in each area.
+    - Image change where the lights did not change: 0.001-0.002 in play and 0.004-0.014 at the menu stage. Two
+      captures of one build differ by 0.004 and 0.011. Where they did change: 0.17-0.22.
+    - It covers world surfaces, characters, their shadows and the menu stage's own pilot and titan.
+    - Parity with retail's stage was measured on Coliseum on 3 December 2026 (ALL-04).
+    - Evidence: `F:/mrvn-light-ab/iso22/` (`build.py`, `sheet.png`, `run_*/`).
 
 ### Materials, models and packaging
 
@@ -1452,10 +1466,18 @@ also work.
         it read every `sprp` as v12 and ignored the leaf table.
       - That reader is reached only through `-convert`, which is stubbed out
         at present (`g_game->load` is commented out).
-- [ ] **TF2-26 Clean cold load** `[unproven]`: a prop-heavy map with custom
+- [x] **TF2-26 Clean cold load** `[unproven]`: a prop-heavy map with custom
   assets loads from a clean deployment, with missing assets recorded as
   failures. `build_northstar_test_mod.py` still records
   `ingame_tested: false`.
+  - Closed 26 December 2026: `tf2_cold_load.py`
+    ([how it works](RESPAWN_NORTHSTAR_TEST.md#checking-the-zip-from-a-clean-start)).
+    - **Passes:** a remap build with 1,370 static props of 685 custom models, 903 custom model materials and
+      three custom world materials, from its zip alone in a new profile. It loaded cold, then Coliseum, then again;
+      seven views differ by at most 0.026 between the two loads.
+    - **Fails as it should:** the installed Lagoon mod, naming its four missing models.
+    - The result is written beside the zip with the zip's sha256, as a builder cannot know it beforehand.
+    - Evidence: `F:/mrvn-light-ab/cold26/` (`build.py`, `run1/cold_load.json`, `lagoon_strict/cold_load.json`).
 
 ### Entities, modes and gameplay
 

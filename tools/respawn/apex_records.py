@@ -251,6 +251,10 @@ def check_collision(l):
     l.every(0x12, mask < masks, 'contents mask does not exist')
     # 0 node, 1 none, 3 bundle, 4 to 7 triangles, 8 hull, 9 static prop, 10 height field
     l.every(0x12, kind <= 10, 'unknown child type')
+    # Retail fills an unused slot with the tree's bounds inside out, so that no ray enters it.
+    boxes = nodes['bounds'].reshape(-1, 3, 2, 4)
+    inverted = (boxes[:, :, 0] > boxes[:, :, 1]).any(axis=1)
+    l.every(0x12, (kind != 1) | inverted | (kind == 1).all(axis=1)[:, None], 'unused child slot has a box a ray can enter', 'warning')
     seen, done = np.zeros(len(nodes), bool), set()
     for m, model in enumerate(l[0x0E]):
         root, leaf = int(model['node']), int(model['leaf'])

@@ -338,11 +338,13 @@ void CompileR5BSPFile() {
             } else {
                 if (!entity.brushes.empty()) {
                     Sys_FPrintf(SYS_VRB, "--- Model %d: %s ---\n", modelIndex, pszClassname);
+                    ApexLegends::SetModelOrigin(entity);
                     ApexLegends::BeginModel(entity);
                     Shared::MakeMeshes(entity);
                     ApexLegends::EmitMeshes(entity);
                     ApexLegends::EmitBVHNode(entity);
                     ApexLegends::EndModel();
+                    ApexLegends::modelOrigin = Vector3(0, 0, 0);
                     modelIndex++;
                     brushEntityCount++;
 

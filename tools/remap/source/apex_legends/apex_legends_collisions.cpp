@@ -24,12 +24,14 @@
 
 #include "../remap.h"
 #include "../bspfile_abstract.h"
+#include "../respawn/apex_surface_types.h"
 #include <ctime>
 #include <algorithm>
 #include <numeric>
 #include <limits>
 #include <cstring>
 #include <map>
+#include <set>
 #include <tuple>
 #include <string>
 #include <cctype>
@@ -107,6 +109,7 @@ namespace {
 
     struct CollisionStaticProp_t {
         uint32_t propIndex;
+        uint8_t solid;
         MinMax bounds;
     };
 
@@ -137,18 +140,40 @@ namespace {
     std::vector<BVHBuildNode_t> g_bvhBuildNodes;
     Vector3 g_bvhOrigin = Vector3(0, 0, 0);
     float g_bvhScale = 1.0f / 65536.0f;
+    MinMax g_bvhEmptyBounds;  // for unused child slots: the tree's bounds inside out, so no ray enters
     uint32_t g_modelPackedVertexBase = 0;
     uint32_t g_modelCollisionVertexBase = 0;
     uint32_t g_modelBVHNodeBase = 0;
     uint32_t g_modelBVHLeafBase = 0;
 
-    // Map from (surfaceFlags, contentFlags, surfaceName) to surface property index
+    // Map from (surfaceFlags, contentFlags, surfaceName, surfaceType) to surface property index
     // This ensures we don't emit duplicate surface property entries
-    std::map<std::tuple<uint16_t, int, std::string>, int> g_surfacePropertyMap;
+    std::map<std::tuple<uint16_t, int, std::string, int>, int> g_surfacePropertyMap;
+
+    // Surface type of a material: its $surfaceprop, or retail's type for clip and sky surfaces
+    int SurfaceTypeOf(const shaderInfo_t &shader) {
+        if (!shader.surfaceProp.empty()) {
+            std::string name = shader.surfaceProp.c_str();
+            for (char &c : name) {
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            const int type = apexSurfaceType(name.c_str());
+            if (type >= 0) {
+                return type;
+            }
+            static std::set<std::string> warned;
+            if (warned.insert(name).second) {
+                Sys_Warning("Unknown Apex $surfaceprop \"%s\" (material %s); using default\n", name.c_str(), shader.shader.c_str());
+            }
+            return APEX_SURFACE_DEFAULT;
+        }
+        const bool clip = (shader.contentFlags & (CONTENTS_PLAYERCLIP | CONTENTS_MONSTERCLIP)) && !(shader.contentFlags & CONTENTS_SOLID);
+        return clip || (shader.surfaceFlags & S_SKY) ? APEX_SURFACE_DEFAULT_SILENT : APEX_SURFACE_DEFAULT;
+    }
 
     // Emits a surface property and returns its index (0-2047 range, 11-bit)
     // Surface properties link collision surfaces to material names, content masks, and surface flags
-    int EmitSurfaceProperty(int surfaceFlags, int contentFlags, const char* surfaceName) {
+    int EmitSurfaceProperty(int surfaceFlags, int contentFlags, const char* surfaceName, int surfaceType) {
         // Get or create contents mask index
         int contentsIdx = ApexLegends::EmitContentsMask(contentFlags);
         if (contentsIdx > 255) {
@@ -171,7 +196,7 @@ namespace {
         uint16_t surfFlags = static_cast<uint16_t>(surfaceFlags & 0xFFFF);
 
         // Check if we already have this surface property
-        auto key = std::make_tuple(surfFlags, contentFlags, name);
+        auto key = std::make_tuple(surfFlags, contentFlags, name, surfaceType);
         auto it = g_surfacePropertyMap.find(key);
         if (it != g_surfacePropertyMap.end()) {
             return it->second;
@@ -214,7 +239,7 @@ namespace {
         // Create the surface property entry
         ApexLegends::CollSurfProps_t prop;
         prop.surfFlags = surfFlags;
-        prop.surfTypeID = 0;  // Default surface type (could be extended to parse from surfaceproperties.txt)
+        prop.surfTypeID = static_cast<uint8_t>(surfaceType);
         prop.contentsIdx = static_cast<uint8_t>(contentsIdx);
         prop.nameOffset = static_cast<uint32_t>(nameOffset);
 
@@ -580,9 +605,11 @@ namespace {
         return EmitConvexHullLeaf(hull, 0);
     }
 
-    int EmitStaticPropLeaf(uint32_t propIndex) {
+    // Retail sets the top bit for props with "solid" 7, mostly large rocks, and for no others
+    // (fitted to five maps; what the engine does with it is not known)
+    int EmitStaticPropLeaf(const CollisionStaticProp_t &prop) {
         int leafIndex = ApexLegends::Bsp::bvhLeafDatas.size();
-        ApexLegends::Bsp::bvhLeafDatas.push_back(static_cast<int32_t>(propIndex));
+        ApexLegends::Bsp::bvhLeafDatas.push_back(static_cast<int32_t>(prop.propIndex | (prop.solid == 7 ? 0x80000000u : 0u)));
         return leafIndex;
     }
 
@@ -621,15 +648,21 @@ namespace {
         return leafIndex;
     }
 
-    // Get the most common surface property index from a set of triangles
+    // Surface property of a leaf's triangles; FitsOneLeaf keeps them all the same
     // Returns 0 if no triangles provided
     int GetLeafSurfPropIdx(const std::vector<int>& triIndices) {
         if (triIndices.empty()) {
             return 0;
         }
-        // Use the first triangle's surface property (they should all be the same material in a leaf)
-        // Could be extended to track per-poly surface properties if needed
         return g_collisionTris[triIndices[0]].surfPropIdx;
+    }
+
+    // A leaf stores one surface property, so all of its triangles must share it
+    bool FitsOneLeaf(const std::vector<int>& triIndices) {
+        return triIndices.size() <= MAX_TRIS_PER_LEAF
+            && std::all_of(triIndices.begin(), triIndices.end(), [&](int i) {
+                   return g_collisionTris[i].surfPropIdx == g_collisionTris[triIndices[0]].surfPropIdx;
+               });
     }
 
     int SelectBestLeafType(const std::vector<int>& triIndices, int preferredType = BVH4_TYPE_TRISTRIP) {
@@ -712,9 +745,25 @@ namespace {
 
     int PartitionTriangles(const std::vector<int>& triIndices, const MinMax& bounds,
                            std::vector<int> outPartitions[4]) {
-        if (triIndices.size() <= MAX_TRIS_PER_LEAF) {
+        if (FitsOneLeaf(triIndices)) {
             outPartitions[0] = triIndices;
             return 1;
+        }
+
+        if (triIndices.size() <= MAX_TRIS_PER_LEAF) {
+            // Few enough triangles, but of several surfaces: split by surface
+            std::map<int, std::vector<int>> bySurface;
+            for (int i : triIndices) {
+                bySurface[g_collisionTris[i].surfPropIdx].push_back(i);
+            }
+            const int surfaces = static_cast<int>(bySurface.size());
+            const int partitions = std::min(4, surfaces);
+            int surface = 0;
+            for (const auto &entry : bySurface) {
+                std::vector<int> &out = outPartitions[surface++ * partitions / surfaces];
+                out.insert(out.end(), entry.second.begin(), entry.second.end());
+            }
+            return partitions;
         }
 
         Vector3 size = bounds.maxs - bounds.mins;
@@ -782,7 +831,7 @@ namespace {
             g_bvhBuildNodes[nodeIndex].contentFlags = CONTENTS_SOLID;
         }
 
-        if (triIndices.size() <= MAX_TRIS_PER_LEAF || depth >= MAX_BVH_DEPTH) {
+        if (FitsOneLeaf(triIndices) || depth >= MAX_BVH_DEPTH) {
             g_bvhBuildNodes[nodeIndex].isLeaf = true;
             g_bvhBuildNodes[nodeIndex].triangleIndices = triIndices;
             return nodeIndex;
@@ -802,7 +851,7 @@ namespace {
         g_bvhBuildNodes[nodeIndex].isLeaf = false;
         for (int i = 0; i < 4; i++) {
             if (i < numPartitions && !partitions[i].empty()) {
-                if (partitions[i].size() <= MAX_TRIS_PER_LEAF) {
+                if (FitsOneLeaf(partitions[i])) {
                     int leafIndex = g_bvhBuildNodes.size();
                     g_bvhBuildNodes.emplace_back();
                     g_bvhBuildNodes[leafIndex].bounds = ComputeBoundsForTriangles(partitions[i]);
@@ -921,12 +970,12 @@ namespace {
                 int childTypes[4] = { BVH4_TYPE_NONE, BVH4_TYPE_NONE, BVH4_TYPE_NONE, BVH4_TYPE_NONE };
                 int childIndexes[4] = { 0, 0, 0, 0 };
                 MinMax childBounds[4];
-                childBounds[0] = childBounds[1] = childBounds[2] = childBounds[3] = buildNode.bounds;
+                childBounds[0] = childBounds[1] = childBounds[2] = childBounds[3] = g_bvhEmptyBounds;
 
                 for (size_t i = 0; i < buildNode.staticPropIndices.size() && i < 4; i++) {
                     int spIdx = buildNode.staticPropIndices[i];
                     childTypes[i] = BVH4_TYPE_STATICPROP;
-                    childIndexes[i] = EmitStaticPropLeaf(g_collisionStaticProps[spIdx].propIndex) - g_modelBVHLeafBase;
+                    childIndexes[i] = EmitStaticPropLeaf(g_collisionStaticProps[spIdx]) - g_modelBVHLeafBase;
                     childBounds[i] = g_collisionStaticProps[spIdx].bounds;
                 }
 
@@ -956,7 +1005,7 @@ namespace {
 
                 MinMax childBounds[4];
                 childBounds[0] = buildNode.bounds;
-                childBounds[1] = childBounds[2] = childBounds[3] = buildNode.bounds;
+                childBounds[1] = childBounds[2] = childBounds[3] = g_bvhEmptyBounds;
                 PackBoundsToInt16(childBounds, ApexLegends::Bsp::bvhNodes[bspNodeIndex].bounds);
             }
 
@@ -968,7 +1017,7 @@ namespace {
                     const BVHBuildNode_t& childBuild = g_bvhBuildNodes[buildNode.childIndices[i]];
                     childBounds[i] = childBuild.bounds;
                 } else {
-                    childBounds[i] = buildNode.bounds;
+                    childBounds[i] = g_bvhEmptyBounds;
                 }
             }
             
@@ -1012,9 +1061,9 @@ namespace {
     void AddCollisionTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c,
                               int contentFlags, int surfaceFlags, int surfPropIdx, int &skippedDegenerate) {
         CollisionTri_t tri;
-        tri.v0 = SnapVertexToGrid(a);
-        tri.v1 = SnapVertexToGrid(b);
-        tri.v2 = SnapVertexToGrid(c);
+        tri.v0 = SnapVertexToGrid(a - ApexLegends::modelOrigin);
+        tri.v1 = SnapVertexToGrid(b - ApexLegends::modelOrigin);
+        tri.v2 = SnapVertexToGrid(c - ApexLegends::modelOrigin);
 
         tri.normal = vector3_cross(tri.v1 - tri.v0, tri.v2 - tri.v0);
         float len = vector3_length(tri.normal);
@@ -1093,7 +1142,8 @@ namespace {
             }
 
             // Get or create surface property for this mesh
-            int surfPropIdx = EmitSurfaceProperty(surfaceFlags, contentFlags, surfaceName);
+            int surfPropIdx = EmitSurfaceProperty(surfaceFlags, contentFlags, surfaceName,
+                                                  mesh.shaderInfo ? SurfaceTypeOf(*mesh.shaderInfo) : APEX_SURFACE_DEFAULT);
 
             const std::vector<Shared::Vertex_t>& verts = mesh.vertices;
             const std::vector<uint16_t>& indices = mesh.triangles;
@@ -1125,7 +1175,8 @@ namespace {
                     continue;
                 }
                 const int surfaceFlags = side.shaderInfo->surfaceFlags;
-                const int surfPropIdx = EmitSurfaceProperty(surfaceFlags, contentFlags, side.shaderInfo->shader.c_str());
+                const int surfPropIdx = EmitSurfaceProperty(surfaceFlags, contentFlags, side.shaderInfo->shader.c_str(),
+                                                            SurfaceTypeOf(*side.shaderInfo));
                 // Same winding order as the render meshes of MakeMeshes.
                 for (std::size_t i = 2; i < side.winding.size(); i++) {
                     totalTris++;
@@ -1202,6 +1253,8 @@ void ApexLegends::EmitBVHNode(const entity_t &entity) {
 
     g_bvhOrigin = center;
     g_bvhScale = bvhScale;
+    g_bvhEmptyBounds.mins = overallBounds.maxs;
+    g_bvhEmptyBounds.maxs = overallBounds.mins;
 
     g_modelCollisionVertexBase = static_cast<uint32_t>(ApexLegends::Bsp::collisionVertices.size());
     g_modelPackedVertexBase = static_cast<uint32_t>(ApexLegends::Bsp::packedVertices.size());
@@ -1220,8 +1273,8 @@ void ApexLegends::EmitBVHNode(const entity_t &entity) {
     // Build triangle BVH
     int triRootIndex = -1;
     if (hasTris) {
-        // A leaf takes one triangle's surface property (GetLeafSurfPropIdx), so
-        // triangles of different contents (solid, clip, water) get their own trees.
+        // Triangles of different contents (solid, clip, water) get their own trees,
+        // so a trace skips the ones its mask does not touch.
         std::map<int, std::vector<int>> trisByContents;
         for (int i = 0; i < static_cast<int>(g_collisionTris.size()); i++) {
             trisByContents[g_collisionTris[i].contentFlags].push_back(i);
@@ -1310,9 +1363,10 @@ int ApexLegends::EmitContentsMask(int mask) {
     return static_cast<int>(ApexLegends::Bsp::contentsMasks.size() - 1);
 }
 
-void ApexLegends::AddCollisionStaticProp(uint32_t propIndex, const MinMax& worldBounds) {
+void ApexLegends::AddCollisionStaticProp(uint32_t propIndex, uint8_t solid, const MinMax& worldBounds) {
     CollisionStaticProp_t sp;
     sp.propIndex = propIndex;
+    sp.solid = solid;
     sp.bounds = worldBounds;
     g_collisionStaticProps.push_back(sp);
 }

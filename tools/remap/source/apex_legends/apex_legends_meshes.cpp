@@ -125,6 +125,8 @@ void ApexLegends::EmitMeshes(const entity_t &e) {
         // Save vertices and vertexnormals
         for (std::size_t i = 0; i < mesh.vertices.size(); i++) {
             Shared::Vertex_t vertex = mesh.vertices.at(i);
+            const Vector3 worldPosition = vertex.xyz;  // lightmaps are laid out and baked in the world
+            vertex.xyz -= modelOrigin;
 
             // Check against aabb
             aabb.extend(vertex.xyz);
@@ -134,7 +136,7 @@ void ApexLegends::EmitMeshes(const entity_t &e) {
             } else if (CHECK_FLAG(m.flags, S_VERTEX_LIT_BUMP)) {
                 // Get lightmap UV for this vertex
                 Vector2 lightmapUV(0, 0);
-                ApexLegends::GetLightmapUV(meshIndex, static_cast<int>(i), vertex.xyz, lightmapUV);
+                ApexLegends::GetLightmapUV(meshIndex, static_cast<int>(i), worldPosition, lightmapUV);
                 ApexLegends::EmitVertexLitBump(vertex, lightmapUV);
             } else if (CHECK_FLAG(m.flags, S_VERTEX_UNLIT)) {
                 ApexLegends::EmitVertexUnlit(vertex);
@@ -154,6 +156,7 @@ void ApexLegends::EmitMeshes(const entity_t &e) {
         Titanfall::MeshBounds_t &mb = ApexLegends::Bsp::meshBounds.emplace_back();
         mb.origin = (aabb.maxs + aabb.mins) / 2;
         mb.extents = (aabb.maxs - aabb.mins) / 2;
+        meshOrigins.push_back(e.mapEntityNum == 0 ? Vector3(0, 0, 0) : e.origin);
 
         meshIndex++;
     }

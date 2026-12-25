@@ -297,11 +297,43 @@ client (`r5apex.exe`) the loader stores the value (RVA 0x20FA7E) and compares it
 `.ent` headers (0x210350); the brush models themselves are created from the full lump
 (0x255920). No other reader was found, so older maps should not misbehave.
 
+## Collision tree and brush entities (26 December 2026)
+
+Our tree was compared field by field with Firing Range, Aqueduct, Kings Canyon, World's Edge
+and Arena Composite. The rules are fitted to those maps; no engine code was read for them.
+Scripts and logs: `F:/mrvn-light-ab/apex02`, `F:/mrvn-light-ab/apex07`.
+
+| Field | Retail | remap |
+| --- | --- | --- |
+| Unused child slot | The tree's bounds inside out, so no ray enters. Holds on 12 maps | Same now. It wrote the node's own box |
+| Surface type (0x11, byte 2) | The `id` from the game's `scripts/surfaceproperties.rson`: 22 metal, 15 concrete, 87 silent for clip and sky | From the material's `$surfaceprop`: a name retail world surfaces use, or any id. Clip and sky get 87 without one. It always wrote 0 |
+| Surface of a leaf | One surface property | Same now. Triangles of several materials shared a leaf and all got the first one's |
+| Top bit of a static prop word | Set exactly on props with `solid` 7, mostly large rocks. What the engine does with it is unknown | Same now |
+| Node mask, edge bits, box fit | Union of the children's masks; 7 for triangles; geometry inside the box | Already the same |
+| Leaf kinds | Strips of one or two triangles, quads, bundles, hulls, shared nodes | Strips of up to 16, props, nodes. Left as it is: traces agree |
+
+**`"solid" "0"` on a `prop_static`** was read as a missing key and became 6, so such props
+collided. About 40% of retail's props have it.
+
+**Brush entities had no collision on the client.** Retail writes a brush model around the
+entity's `origin`. remap left it in world coordinates without one. The server collides with
+both; the client's traces and movement prediction passed through ours, so a player standing
+on a `func_brush` was at z 160.06 on the server and 159.13 on the client. Retail brushes on
+Party Crasher and World's Edge are solid on both. remap now puts the origin at the centre of
+the brushes, on whole units, after lightmaps are laid out in the world. A script that used a
+brush entity's origin as an offset from 0 must add to `GetOrigin()` instead. An entity with an
+`origin` key of its own is written as before: its brushes are relative to it, and its
+lightmap is baked at the place the brushes have in the map file.
+
+Checked in R5Reloaded with `apex_native_regression.py`: 21 of 21 on a dedicated server, 41 of
+41 in the rendered client. `--mode client` runs every trace in both script VMs, including the
+barrels, the brush entity and `TraceResults.surfaceName`.
+
 ## Open work, in order
 
 1. **Lightmap quality.** Patch and prop occlusion, bounce light, and filtering
    of the 32-ray sky term (jagged bands show on some walls).
-2. **Brush entities.** `func_brush`, doors and other movers through the
+2. **Brush entities.** `func_brush` works; doors and other movers through the
    `*coll` entity collision path.
 3. **Cells and portals.** The object tree is retail-shaped with one cell;
    measure culling with several cells on a large map. Trees allow 22-bit

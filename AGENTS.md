@@ -164,7 +164,8 @@ which refuses a mod that ships files outside its own id.
 - **Source art:** PNG/TGA in the editor; DDS for paks (`texconv`). The editor's
   `assets/shaders/*.shader` gives each material its compile flags (`$shadertype`,
   `$surfaceflag`, `$compileflag`, `$contentflag`, `$surfaceprop`); it is not what the game
-  draws. remap writes only the material *name* into the BSP.
+  draws. remap writes only the material *name* into the BSP. For Apex, `$surfaceprop concrete`
+  sets footsteps and impact effects; without it a surface is `default`.
 - **TF1/TFO:** a VMT naming VTFs. Retail materials from any map work in a custom map
   without shipping them: R1Delta 5.0.10 indexes all 30 map VPKs, and TFO keeps everything
   in `Data/*.pkg` (checked in game, December 2026). Older R1Delta builds mounted only

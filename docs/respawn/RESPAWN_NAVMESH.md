@@ -39,7 +39,7 @@ Northstar loads the files from any mod's `mod/maps/navmesh/`. For Apex, put them
 | --- | --- |
 | [Mauler125/r5sdk](https://github.com/Mauler125/r5sdk/tree/p4sync/src/thirdparty/recast) `c49e0d2` (zlib) | Recast, Detour and the traverse link search (downloaded by CMake, Recast folder only). `navbake.cpp` adapts NavEditor's line of sight test and its Apex ranges and masks |
 | [r-ex/r2recast](https://github.com/r-ex/r2recast) `ec84526` | The first version of this baker; replaced because it has no jump links or Apex layout |
-| [R2Northstar/NorthstarNavs](https://github.com/R2Northstar/NorthstarNavs) `0d3c133` | Comparison only. Nothing is copied. Its maps were trimmed by hand, and it also ships `.ain` node graphs, which are not built here |
+| [R2Northstar/NorthstarNavs](https://github.com/R2Northstar/NorthstarNavs) `0d3c133` | Comparison only. Nothing is copied. Its maps were trimmed by hand, and it also ships `.ain` node graphs, the comparison for the AI graphs below |
 | [rerecast](https://github.com/janhohenheim/rerecast) `beda615` | Looked at, not used: a Rust port of stock Recast without Detour or Respawn's changes |
 | Retail campaign `.nm` files (11 maps, `tf2vpk`) | Titanfall 2 sizes, traverse ranges, masks and `polyMap` |
 
@@ -63,8 +63,7 @@ Northstar loads the files from any mod's `mod/maps/navmesh/`. For Apex, put them
 - Static props with collision (`prop_collision.py`). Their contents decide whom they
   block: Titanfall 2 retail solids carry the NPC clip and Titan clip bits rather than
   SOLID, and a prop's collision flags take bits away.
-- Not included: brush entities, off-mesh connections such as ziplines, and `.ain`
-  graphs.
+- Not included: brush entities and off-mesh connections such as ziplines.
 
 ## Format
 
@@ -140,6 +139,68 @@ With Glitch's 1,970 solid props (24 models):
 R5Reloaded, a gap filled with cargo containers but for one end, one run each: with the
 model, queries inside containers return nothing and a prowler goes over them. Without
 it the same prowler walks straight through a solid container at floor level.
+
+## Titanfall 2 AI graphs (`.ain` version 57, 26 December 2026)
+
+Titanfall 2 walks on navmeshes, but its scripts still want a graph. Attrition only starts
+its soldiers when `GetAINScriptVersion() == AIN_REV && GetNodeCount() != 0`, and drop pods,
+Titan drops and dropships choose from its nodes. A map without `maps/graphs/<map>.ain` has
+no soldiers in Attrition. `tools/respawn/build_tf2_ain.py` writes that file from the compiled
+BSP and the Titan navmesh:
+
+```
+python tools/respawn/build_tf2_ain.py --bsp maps/mp_name.bsp --navmesh maps/navmesh/mp_name_large.nm \
+    --output maps/graphs/mp_name.ain --models MODELS
+python tools/respawn/build_tf2_ain.py --mod MOD          # every map of a built mod
+```
+
+`build_navmesh.py --mod` and the port builders' `--navmesh-tools` run it too.
+
+**Format.** Version 57 is the TF1 layout (version 54, [notes](RESPAWN_TF1_NAVIGATION.md)) and
+then two lists. After the version 54 trailer, which holds the script version (21, `AIN_REV`):
+
+| Field | Meaning |
+| --- | --- |
+| `i32 count`, then per node `float position[3]`, `u64 bits` | script nodes |
+| `i32 count`, then `i16` each | hints |
+
+All 22 graphs that Northstar ships parse to the last byte with this. Six of them have no path
+nodes at all (Coliseum and five Live Fire maps), so script nodes alone are a valid graph.
+
+**The code.** Respawn's builder is still in Titanfall 2's `server.dll` (sha256
+`a5ca3a25c8ae56952a26141b0f6cdcb6c19086c8c39013f7cb345d5d723661af`):
+
+| RVA | What |
+| --- | --- |
+| `0x3d36e0` | `GetNodeCount()` reads the network's +0x1048: the script node count, not the path nodes |
+| `0x385e20` | the whole build; at its end the `CodeCallback_AINFileBuilt` script fills the bits |
+| `0x391040` | the script nodes: for each polygon of the Titan hull's navmesh without flag 2, trace a 120 unit wide box at its centre from 117.5 above to 352.5 below (mask 0x2400b). Kept when the trace starts clear and ends on the world; at most 4,000 nodes |
+| `0xb4be60` | the hull table, 64 bytes per hull |
+
+**The bits** are eight per analysis, one per 45 degrees of yaw (`sh_flightpath.gnut`): dropship
+strafe, dropship vertical, Titan drop, and two dogfight paths.
+
+**Against the shipped graphs**, from the shipped BSPs and navmeshes with static props
+(`F:/mrvn-light-ab/ain57/drop2.py`):
+
+| Map | Retail nodes | Ours | Same place | Titan drop bits equal |
+| --- | --- | --- | --- | --- |
+| Coliseum | 65 | 65 | 65 | all (none set) |
+| Stacks | 326 | 326 | 326 | all (none set) |
+| Township | 193 | 196 | 193 | all (none set) |
+| Uma | 268 | 271 | 268 | all (none set) |
+| Traffic | 234 | 234 | 234 | all (none set) |
+| Rise | 761 | 753 | 751 | 740 of 751 |
+| Angel City | 2,696 | 2,691 | 2,683 | 2,596 of 2,683 |
+
+**What it does not do**
+
+- Node heights are within 0.1 unit for 62 of 65 nodes on Coliseum and 2,166 of 2,683 on Angel
+  City, but only 90 of 234 on Traffic. The rest are on slopes and on some props. Cause not found.
+- Dropship bits are 0 and dogfight bits are 255 (what Coliseum and Stacks have). So script
+  dropships that look for a flight path by node do not find one. The evac needs none: it uses
+  the entities `escape_node1` to `escape_node<N>` and `spaceNode`.
+- No path nodes and no hints.
 
 ## Ports
 

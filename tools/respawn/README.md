@@ -43,6 +43,8 @@ These produce a Northstar mod folder and ZIP, an editable `.map`, and JSON repor
 | `pack_vpk.py` | Uncompressed Titanfall 2 VPK 2.3 |
 | `stbsp.py` | STBSP v8.0 material catalogue (also reads) |
 | `tf1_level_script.py` | TF1/TFO level scripts (evac points, turret client script); `build_tf1_package.py` runs it |
+| `r5_dependencies.py` | Report of what an installed R5Reloaded level needs and does not have, wrong asset versions and shared GUIDs ([notes](../../docs/respawn/RESPAWN_APEX_S3.md#tools)) |
+| `build_tf2_ain.py` | Titanfall 2 `.ain` (version 57) from a BSP and its Titan navmesh ([notes](../../docs/respawn/RESPAWN_NAVMESH.md#titanfall-2-ai-graphs-ain-version-57-26-december-2026)) |
 | `tf2_dependencies.py` | Report of what a Northstar map mod needs and does not have ([notes](../../docs/respawn/RESPAWN_NORTHSTAR_TEST.md#checking-that-nothing-is-missing)) |
 | `tf2_cold_load.py` | Test of a Northstar map mod's zip in a new profile: missing assets, a cold load and a second load ([notes](../../docs/respawn/RESPAWN_NORTHSTAR_TEST.md#checking-the-zip-from-a-clean-start)) |
 | `mod_readme.md` | Tester README shipped in the Quake test mod |

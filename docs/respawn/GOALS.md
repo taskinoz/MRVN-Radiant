@@ -1481,9 +1481,24 @@ also work.
 
 ### Entities, modes and gameplay
 
-- [ ] **TF2-27 All retail modes** `[unproven]`: Attrition, Bounty Hunt,
+- [x] **TF2-27 All retail modes** `[unproven]`: Attrition, Bounty Hunt,
   Hardpoint, CTF, LTS, Pilots vs Pilots, Frontier Defense, Coliseum, Live Fire
   and the rest, each with spawns and objectives.
+  - Closed 26 December 2026 in Northstar. Skirmish (`tdm`), `ps`, `aitdm`, `at`, `cp`, `ctf`, `lts`,
+    `ttdm`, `mfd`, `ffa`, `fra`, Coliseum and Live Fire (`speedball`) each run from spawn to
+    the end of the match on three authored flat maps, the same as on retail Angel City,
+    Coliseum and Stacks. A probe captures the hardpoints, takes and returns the flag,
+    calls a Titan, respawns, ends the match and boards the evac ship.
+    `F:/mrvn-light-ab/modes27/` (`ours.log`, `retail.log`, `quiet.log`).
+  - **Attrition had no soldiers** on a map without an AI graph. `build_tf2_ain.py` writes one
+    ([notes](RESPAWN_NAVMESH.md#titanfall-2-ai-graphs-ain-version-57-26-december-2026)): 23 soldiers after
+    30 seconds on our map, 22 to 25 on retail Angel City.
+  - **Frontier Defense** is only a stub in Northstar, so nothing of it can be tested there.
+  - **Script errors and a crash in the first runs were the harness's.** The ARES mod asked the
+    server's script VM for work four times a second. Attrition, Bounty Hunt and Hardpoint
+    then broke in 5 of 6 runs, on retail as on ours ("Network var ... was not registered",
+    or a crash in the VM). Without it: 0 of 12.
+  - Not covered: more than one player, and terrain other than flat ground on our own maps.
 - [ ] **TF2-28 Sustained multiplayer and repeated cold loads** `[missing]`.
 - [ ] **TF2-29 Retail gameplay entities** `[research]`: ziplines, titan spawns
   (`info_spawnpoint_titan`), dropship paths, minimap, loading screen and 3D
@@ -1523,7 +1538,10 @@ also work.
       `.navg` file between. Brush faces are cut in C++ (tf1coll). Retail sp_crashsite bakes
       in 54 s instead of 165 s; all 13 navmeshes of sp_crashsite and the two fixtures are
       byte-identical to the old executables' (not run in game again, as nothing changed).
-  - Still open: titan and reaper routes, Frontier Defense.
+    - **AI graphs, 26 December 2026:** `build_tf2_ain.py` writes the `.ain` that Attrition and
+      the drop scripts need; every script node of five shipped graphs is reproduced, 751 of 761
+      on Rise and 2,683 of 2,696 on Angel City. Heights on slopes and the dropship bits are not.
+  - Still open: titan and reaper routes, Frontier Defense, and the graph's gaps.
 
 ---
 
@@ -1800,11 +1818,28 @@ shadows and trigger touch also work.
 - [ ] **APEX-20 Custom assets** `[missing]`: custom textures, models and RPak
   assets with cold-load closure, plus texture streaming and STARPaks. Map
   materials currently have to be in an already loaded pak.
-- [ ] **APEX-21 RPak version coverage and GUID collision checks** `[missing]`.
-- [ ] **APEX-22 No missing-material checkerboard** `[unproven]`: an authored map
+- [x] **APEX-21 RPak version coverage and GUID collision checks** `[missing]`.
+  - Done 26 December 2026: `r5_dependencies.py LEVEL` checks an installed level. World materials,
+    static props and entity models must be in a loaded pak; every reference of a custom pak must
+    resolve; pak and asset versions must be Season 3's; GUIDs shared by two loaded paks are listed.
+  - Checked on two installed ports, two galleries (APEX-22) and four levels that R5Reloaded has:
+    nothing missing on ours, and two materials missing on `mp_rr_arena_composite`
+    (`F:/mrvn-light-ab/apex21/reports/`).
+  - Limits: RSX cannot list `effects.rpak`, compressed paks are not followed inside, and which of two
+    assets with the same GUID the engine uses was not tested.
+- [x] **APEX-22 No missing-material checkerboard** `[unproven]`: an authored map
   with arbitrary props.
-- [ ] **APEX-23 Repeatable stage cycle** `[unproven]`: compile, stage, load and
+  - Done 26 December 2026 in the R5Reloaded client. A room with 48 props and 24 world materials picked
+    at random from World's Edge, Kings Canyon and `common_mp` shows no checkerboard in 29 shots.
+    The same room with one made-up material shows it on that panel only, the one
+    `r5_dependencies.py` had named. (`F:/mrvn-light-ab/apex22/`: `gallery.py`, `shots/`.)
+- [x] **APEX-23 Repeatable stage cycle** `[unproven]`: compile, stage, load and
   uninstall from a fresh deployment, every time.
+  - Done 26 December 2026: `apex_native_regression.py` three times in a row, each with a new
+    dedicated server. All 18 checks pass every time, the game's `vpk`, `paks`, `maps` and
+    `platform/scripts` folders end with the same files, sizes and dates, and the three BSPs differ only in the compile
+    time in the header (`F:/mrvn-light-ab/apex22/cycle/`).
+  - Tested on the maintainer's install, not on a new download of the game.
 
 ### Entities, modes and gameplay
 

@@ -37,6 +37,7 @@ Changes made while porting (commits on branch `apex-s3-compiler`):
 | Tool | Use |
 | --- | --- |
 | `tools/respawn/stage_r5_map.py` | Package a compiled BSP for R5Reloaded (client and server VPKs, all five `.ent` partitions, level `.rson`/`.kv`, a bounds script) and install/uninstall it. Only `mp_mrvn_*` levels; refuses to overwrite files it did not install |
+| `tools/respawn/r5_dependencies.py` | Check an installed level: every world material, static prop and entity model is in a loaded pak, every reference of a custom pak resolves, its pak and asset versions are Season 3's, and which GUIDs two loaded paks share. `--strict` fails on a missing asset |
 | `tools/respawn/cast_to_obj.py` | Convert RSX Cast model exports into OBJ editor copies for props |
 | `tools/respawn/apex_native_regression.py` | Compile a fixture room, install it, load it on a dedicated R5 server through `r5_harness.py` and check traces against the fixture geometry |
 | `tools/respawn/r5_harness.py` | The existing headless R5 controller ([RESPAWN_R5_HARNESS.md](RESPAWN_R5_HARNESS.md)) |

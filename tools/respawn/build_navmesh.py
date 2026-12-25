@@ -211,7 +211,8 @@ def build(bsp, tools, output, hulls=None, extra_seeds=(), reach=6000.0, models=(
 
 
 def add_to_mod(mod, tools, models=()):
-    """Bake navmeshes for the maps of a Northstar mod folder (the one with mod.json), in place.
+    """Bake navmeshes, and the AIN graph made from them, for the maps of a Northstar mod
+    folder (the one with mod.json), in place.
 
     A hull without room to stand at a spawn point is reported and left out.
     """
@@ -225,6 +226,10 @@ def add_to_mod(mod, tools, models=()):
             print(f"{bsp.stem} {r['hull']} navmesh: {r.get('error') or str(r['reachable']) + ' polygons'}", file=sys.stderr)
         if all('error' in r for r in reports[bsp.stem]):
             raise FormatError(f'no navmesh of {bsp.stem} could be baked')
+    # The scripts look for Titan and drop pod spots in the AIN, which is made from the Titan navmesh.
+    import build_tf2_ain
+    for name, graph in build_tf2_ain.add_to_mod(mod, models).items():
+        print(f"{name} graph: {graph.get('skipped') or str(graph['script_nodes']) + ' script nodes'}", file=sys.stderr)
     return reports
 
 

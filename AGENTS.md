@@ -139,7 +139,7 @@ read them from the user's own install at build time.
 | World materials | VMT + VTF | VMT + VTF | RPak v7 (`matl`, `txtr`) | RPak v8 | RPak v8, Season 30 asset versions |
 | Models | MDL v52 | MDL v52 | MDL v53 | RMDL in RPak | RMDL in RPak (`mdl_` 20) |
 | Cubemaps | VTF in the BSP pakfile | same | same, BC6H | same, BC6H | `cube` assets in a starpak |
-| AI | `graphs/<map>.ain` | `.ain` | `.nm` navmesh (set 5) | `.nm` (set 8) | `.nm` (set 8) |
+| AI | `graphs/<map>.ain` | `.ain` | `.nm` navmesh (set 5) and `graphs/<map>.ain` (v57) | `.nm` (set 8) | `.nm` (set 8) |
 
 Entities other than the ones the engine needs at load go to `<map>_env.ent`, `_fx.ent`,
 `_script.ent`, `_snd.ent` and `_spawn.ent`. remap sorts them; keep all of them beside the
@@ -200,8 +200,8 @@ which refuses a mod that ships files outside its own id.
 | Model compilers | Season 3 RMDL: r5-model-compiler (`r5studiomdl`). MDL v53: r2-model-compiler (`r2studiomdl`); `tf1_models.py` uses it to port TF1 props. Season 30: `flowstate_props.py` converts S3 static props |
 | TF1/TFO shaders | `build_tf1_shader.py` (your HLSL to `.vcs`, through `fxc`); materials use `screenspace_general` |
 | Source 1 / Source 2 content | `source_engine.py`; Source2Viewer-CLI |
-| Navmesh | `build_navmesh.py` with the `r2navbake`/`r5navbake` libraries from `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_ain.py` (offline AIN; the packager runs it), its traces in C++ through `tools/respawn/tf1coll` |
-| Missing assets | TF2: `tf2_dependencies.py MOD MAP --rsx ... --strict`, for any Northstar map mod; TF1: `build_tf1_package.py --strict` |
+| Navmesh | `build_navmesh.py` with the `r2navbake`/`r5navbake` libraries from `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_ain.py` (offline AIN; the packager runs it), its traces in C++ through `tools/respawn/tf1coll`; TF2: `build_tf2_ain.py` (script nodes from the Titan navmesh; `build_navmesh.py --mod` runs it) |
+| Missing assets | TF2: `tf2_dependencies.py MOD MAP --rsx ... --strict`, for any Northstar map mod; Apex S3: `r5_dependencies.py LEVEL --rsx ... --tf2vpk ... --strict`; TF1: `build_tf1_package.py --strict` |
 | Test a finished zip | TF2: `tf2_cold_load.py MOD.zip MAP --rsx ... --output NEW` (new profile, two loads) |
 | Package | `build_northstar_test_mod.py` and the port builders (TF2), `build_tf1_package.py`, `stage_r5_map.py` (R5R), `build_flowstate_map.py` |
 | Check in game | ARES `harnesses/adapters/*` (R1Delta, TFO, Northstar, Flowstate), `r5_harness.py`. Use their isolated runtimes; leave the user's installs alone |
@@ -311,7 +311,7 @@ The full list, with the error text each one prints, is
 7. **A level script and settings.** TF1/TFO: `mp/<map>.nut` naming the evac points, or the match ends in a
    script error; `build_tf1_package.py` writes it from `escape_node<N>` and `spec_cam<N>` entities. TF2: `CodeCallback_MapInit` with
    `ClassicMP_SetLevelIntro( ClassicMP_DefaultNoIntro_Setup, ... )` unless the map has a
-   dropship intro, and the evac epilogue off. R5R: `.rson` and `.kv`. Flowstate: playlist.
+   dropship intro, and the evac epilogue off or `escape_node<N>` and `spaceNode` entities for it. R5R: `.rson` and `.kv`. Flowstate: playlist.
 8. **Mode entities**, per mode that should run: hardpoints, flag spawns, `info_frontline`,
    loot zones and so on. `gamemode_*` keys decide which spawns a mode sees.
    `entity_corpus.py` and `entity_partitions.h` list what retail maps use.
@@ -319,6 +319,7 @@ The full list, with the error text each one prints, is
    (`$contentflag playerclip` with `nodraw`) at the roof and edges. A `trigger_hurt` brush
    alone did not hurt in TF2.
 10. **Navmesh or AIN** for anything that walks. A hull that fits no spawn is left out.
+    TF2 needs both: without `maps/graphs/<map>.ain` Attrition has no soldiers.
 11. **Visibility.** TF1/TF2 maps built from brushes get cells by default; the log says when a
     map gets only one. Apex needs `_viewportals "1"` for anything bigger than one room, and
     `"0"` turns cells off. TF2 draws at most
@@ -333,7 +334,7 @@ The full list, with the error text each one prints, is
 
 - Compile log has no leak, no missing model and no lightmap overflow;
   `validate_records.py` passes (v29, v37).
-- Nothing is missing (`--strict` of the packager, or `tf2_dependencies.py` for TF2).
+- Nothing is missing (`--strict` of the packager, `tf2_dependencies.py` for TF2, or `r5_dependencies.py` for Apex S3).
 - It loads twice in one session, and another map loads after it (`tf2_cold_load.py` does this for TF2).
 - Traces hit the floor, walls and props; both teams spawn; a pilot can't leave the map.
 - Looked at from several places: no holes, no checkerboard, no black or white props.

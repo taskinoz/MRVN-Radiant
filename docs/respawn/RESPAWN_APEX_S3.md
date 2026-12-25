@@ -260,6 +260,43 @@ and World's Edge 11 masks with water, beside clip-only masks (`0x10000`,
 its top and lets solid, player and NPC traces through; a player-clip box stops
 player traces only (GOALS APEX-11).
 
+## Validator (26 December 2026)
+
+`validate_records.py` accepts v47 files, with embedded lumps (remap) or `.bsp_lump`
+files beside the BSP (extract a retail map's client VPK first). `apex_records.py` holds
+the rules. Twelve retail maps pass with no issue and no warning: Kings Canyon (Season 0
+and both `mu1` versions), World's Edge (three versions), Firing Range, both Aqueducts,
+Party Crasher, Skygarden and Arena Composite. The rules were fitted on five of them; the
+other seven were run once, afterwards. Every reference field set out of range on our own
+map is reported.
+
+An unknown lump version, a compressed lump, a partial record and a map revision other than
+30 are errors. A lump without a rule is listed under `unchecked`, and a lump missing
+from the archive is a warning.
+
+What the rules say, beyond bounds (all fitted to the maps, unless noted):
+
+| Data | Rule in retail |
+| --- | --- |
+| LEVEL_INFO (0x7B) | First decal mesh, first translucent mesh, first sky mesh; first prop object = sky mesh count rounded up to 64; prop count; sun; model count |
+| Model count | One past the last model with meshes or collision. Trigger models come after it and have neither in the BSP: their collision is the entity's `*coll`. Each `.ent` header repeats it (`ENTITIES02 num_models=N`) |
+| Object references (0x64, 0x78) | A world mesh, or first prop object + prop index; never in the gap between |
+| Object trees (0x63, 0x77) | A subtree's references are one run, the node's own first. A node encloses its references |
+| Subtree totals (0x25, 0x26) | Exactly the references below each node. The lump ends with the last node that has children, or a few leaves later |
+| Collision tree (0x12) | About one node in twelve has two parents, never in a cycle |
+| Shadow meshes (0x7F) | Opaque ones have material 0xFFFF. Type 2 occurs only on four empty meshes (Kings Canyon `mu1`) |
+| Lightmaps | 0x62 8 bytes per texel, 0x69 6.5 (6 in `.bsp_lump` files), 0x61 2, present exactly when a page header has flag 8 |
+| WORLD_LIGHT_PARENT_INFOS (0x37) | Lights that move with a brush model, 76 bytes: view matrix (3x4, rows right, up, back) and origin relative to the model, direction, u16 model, u16 light. Holds for all 157 records of Kings Canyon and World's Edge; the direction equals the light's normal. remap does not write it |
+
+0x2B is not understood: 28 zero bytes on the arena maps, which have seven cubemaps, and
+empty elsewhere.
+
+**Found in remap.** LEVEL_INFO counted the models that have meshes, so a meshed brush
+entity behind a trigger lay outside the count. It now follows retail. In the Season 3
+client (`r5apex.exe`) the loader stores the value (RVA 0x20FA7E) and compares it with the
+`.ent` headers (0x210350); the brush models themselves are created from the full lump
+(0x255920). No other reader was found, so older maps should not misbehave.
+
 ## Open work, in order
 
 1. **Lightmap quality.** Patch and prop occlusion, bounce light, and filtering

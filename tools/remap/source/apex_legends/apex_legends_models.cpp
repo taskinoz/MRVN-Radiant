@@ -148,8 +148,11 @@ void ApexLegends::EmitLevelInfo() {
     li.unk5[2] = sunDir.z();
 
     li.modelCount = 0;
-    for( Model_t &model : ApexLegends::Bsp::models ) {
-        if( model.meshCount )
-            li.modelCount++;
+    // Retail counts up to the last model with meshes or collision; the trigger
+    // models after it have neither (five Season 3 maps).
+    for( std::size_t i = 0; i < ApexLegends::Bsp::models.size(); i++ ) {
+        const Model_t &model = ApexLegends::Bsp::models[i];
+        if( i == 0 || model.meshCount || model.bvhNodeIndex )
+            li.modelCount = static_cast<int32_t>( i + 1 );
     }
 }

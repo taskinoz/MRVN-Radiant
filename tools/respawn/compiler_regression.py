@@ -2312,6 +2312,33 @@ def apex_levelinfo_fixtures(folder, command, reports, game):
         reports.append({'game': game, 'fixture': f'level-info-{count}', 'issues': []})
 
 
+def apex_model_count_fixture(folder, command, reports, game):
+    """LEVEL_INFO and the .ent headers count up to the last model with meshes, also behind a trigger without any."""
+    path = folder / 'apex-model-count.map'
+    path.write_text('{\n"classname" "worldspawn"\n' + box((0, 0, 0), (256, 256, 16), 'floor') + '\n}\n' +
+                    '{\n"classname" "trigger_multiple"\n' + box((0, 0, 16), (64, 64, 64), 'trigger') + '\n}\n' +
+                    '{\n"classname" "func_brush"\n' + box((128, 0, 16), (192, 64, 64), 'crate') + '\n}\n')
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    bsp = path.with_suffix('.bsp')
+    entry = inspect(bsp)['lumps'][123]
+    count = struct.unpack_from('<I', bsp.read_bytes(), entry['offset'] + 32)[0]
+    headers = {p.read_bytes().split(b'\n')[0] for p in folder.glob('apex-model-count_*.ent')}
+    if count != 3 or headers - {b'ENTITIES02 num_models=3'}:
+        raise RuntimeError(f'Apex model count {count}, partition headers {headers}')
+    reports.append({'game': game, 'fixture': 'apex-model-count', 'issues': []})
+
+
+def apex_record_checks(folder, reports, game):
+    """Every map compiled so far passes the v47 validator, without the warnings retail does not give either."""
+    maps = sorted(folder.glob('*.bsp'))
+    for bsp in maps:
+        report = validate(bsp)
+        if report['issues'] or report['warnings'] or report['unchecked']:
+            raise RuntimeError(f'{bsp.name}: {report["issues"] + report["warnings"]}, unchecked {report["unchecked"]}')
+    reports.append({'game': game, 'fixture': 'apex-records', 'maps': len(maps), 'issues': []})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--remap", required=True, type=Path)
@@ -2335,6 +2362,13 @@ def main():
                 for name, fluid in (('water', 'water'), ('water_alt', 'water'), ('slime', 'slime'))), encoding="utf-8")
     with (shaders / "compat.shader").open('a', encoding='utf-8') as stream:
         stream.write('\ntextures/compat/refract\n{\n $shadertype Refract\n}\n')
+        stream.write('''
+textures/compat/trigger
+{
+ $contentflag nonsolid
+ $compileflag nodraw
+}
+''')
         for kind in ('hint', 'skip', 'areaportal'):
             stream.write(f'\ntextures/compat/{kind}\n{{\n $shadertype LitBumpGeneric\n'
                          f' $contentflag nonsolid\n $compileflag nodraw\n $compileflag {kind}\n}}\n')
@@ -2434,6 +2468,8 @@ def main():
             apex_shadow_environments_fixture(folder, command, reports, game)
             apex_bake_fixture(folder, command, reports, game)
             spot_cone_fixture(folder, command, reports, game)
+            apex_model_count_fixture(folder, command, reports, game)
+            apex_record_checks(folder, reports, game)
         if game != "apexlegends":
             tangent_checks(bsp, game == "titanfallonline")
             if game == "titanfallonline":

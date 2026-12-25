@@ -47,9 +47,10 @@ def parse_entities(text):
 
 
 
-def parse_partition(data):
-    """Read the native ENTITIES01 text format; other headers fail explicitly."""
+def parse_partition(data, models=None):
+    """Read the native ENTITIES01 text format, or Apex's ENTITIES02 when its LEVEL_INFO model count MODELS is given."""
     header, newline, body = data.partition(b'\n')
-    if not newline or header.rstrip(b'\r') != b'ENTITIES01':
-        raise FormatError('Expected terminated ENTITIES01 partition header')
+    expected = 'ENTITIES01' if models is None else f'ENTITIES02 num_models={models}'
+    if not newline or header.rstrip(b'\r') != expected.encode():
+        raise FormatError(f'Expected terminated {expected} partition header')
     return parse_entities(body.decode('utf-8', errors='surrogateescape'))

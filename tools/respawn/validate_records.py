@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Selected R1/R2 cross-lump checks, not an engine compatibility certificate.
+"""Selected cross-lump checks for rBSP 29, 37 and 47, not an engine compatibility certificate.
 
 Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 Binary format research credited in docs/respawn/RESPAWN_SOURCES.md; original code.
@@ -337,7 +337,7 @@ def load_raw_payload(path, inventory, index):
     return data
 
 
-def check_tf1_entities(path, inventory):
+def check_tf1_entities(path, inventory, models=None):
     """Validate embedded text and required 01* partition syntax, not gameplay."""
     issues, counts = [], {}
     def error(message):
@@ -384,7 +384,7 @@ def check_tf1_entities(path, inventory):
                 error(f'missing, empty, linked or oversized entity partition: {sidecar.name}')
                 continue
             try:
-                counts[name] = len(parse_partition(sidecar.read_bytes()))
+                counts[name] = len(parse_partition(sidecar.read_bytes(), models))
             except FormatError as exc:
                 error(f'{sidecar.name}: {exc}')
     except (UnicodeError, ValueError) as exc:
@@ -919,13 +919,38 @@ def check_tf1_records(records, inventory):
     return issues
 
 
+def validate_apex(path, inventory):
+    """v47: numpy checks in apex_records.py, and the entity, zip and portal checks shared with v29."""
+    try:
+        import apex_records
+    except ImportError as exc:
+        raise FormatError(f'record validation of a v47 BSP needs numpy ({exc})')
+    issues, counts, unchecked, records, models = apex_records.check(path, inventory)
+    report = {'path': str(Path(path).resolve()), 'version': 47, 'counts': counts, 'issues': issues,
+              'unchecked': unchecked}
+    entity_issues, report['entity_counts'] = check_tf1_entities(path, inventory, models)
+    issues.extend(entity_issues)
+    issues.extend(check_tf1_pakfile(load_raw_payload(path, inventory, 40)))
+    issues.extend(check_portal_records(records, 47))
+    return report
+
+
+def split_warnings(report):
+    """Warnings note retail differences the engine tolerates; callers gate on issues."""
+    report["warnings"] = [i for i in report["issues"] if i["severity"] == "warning"]
+    report["issues"] = [i for i in report["issues"] if i["severity"] != "warning"]
+    return report
+
+
 def validate(path):
     inventory = inspect(path)
-    if inventory["version_raw"] not in (29, 37) or inventory["byte_order"] != "little":
-        raise FormatError("record validation currently supports little-endian BSP v29/v37 only")
+    if inventory["version_raw"] not in (29, 37, 47) or inventory["byte_order"] != "little":
+        raise FormatError("record validation supports little-endian BSP v29, v37 and v47 only")
     structural = [i for i in inventory["issues"] if i["severity"] == "error"]
     if structural:
         raise FormatError("structural inventory failed; run inspect_bsp.py for details")
+    if inventory["version_raw"] == 47:
+        return split_warnings(validate_apex(path, inventory))
     records = load_records(path, inventory)
     report = {"path": str(Path(path).resolve()), "version": inventory["version_raw"],
             "counts": {str(i): len(v) for i, v in records.items()},
@@ -961,10 +986,7 @@ def validate(path):
             prop_count = sum(e.get('placement_count',0) for e in report['game_lump']['entries'])
             report['issues'].extend(check_tf2_object_references(records,prop_count))
     report["issues"].extend(check_portal_records(records, inventory["version_raw"]))
-    # Warnings note retail differences the engine tolerates; callers gate on issues.
-    report["warnings"] = [i for i in report["issues"] if i["severity"] == "warning"]
-    report["issues"] = [i for i in report["issues"] if i["severity"] != "warning"]
-    return report
+    return split_warnings(report)
 
 
 def main(argv=None):

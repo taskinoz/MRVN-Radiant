@@ -61,7 +61,7 @@ commands, environment and limits of the resulting evidence.
 | Tool | Does |
 | --- | --- |
 | `inspect_bsp.py` | Lists an rBSP's lumps and counts (read only) |
-| `validate_records.py` | Cross-lump consistency checks for R1/R2 BSPs |
+| `validate_records.py` | Cross-lump consistency checks for R1/R2 BSPs and Apex Season 3 (v47, through `apex_records.py`; needs numpy) |
 | `static_prop_classes.py` | Reads which models retail maps store as partly or wholly translucent static props; writes `static_prop_classes.h` |
 | `audit_tf2_budget.py` | World index budget against the engine's capacity |
 | `game_lump.py` | GAME_LUMP inspection and relocation |

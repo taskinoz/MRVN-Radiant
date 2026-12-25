@@ -333,7 +333,7 @@ The full list, with the error text each one prints, is
 ### Before calling a map done
 
 - Compile log has no leak, no missing model and no lightmap overflow;
-  `validate_records.py` passes (v29, v37).
+  `validate_records.py` passes (v29, v37, v47).
 - Nothing is missing (`--strict` of the packager, `tf2_dependencies.py` for TF2, or `r5_dependencies.py` for Apex S3).
 - It loads twice in one session, and another map loads after it (`tf2_cold_load.py` does this for TF2).
 - Traces hit the floor, walls and props; both teams spawn; a pilot can't leave the map.

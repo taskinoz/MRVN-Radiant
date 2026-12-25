@@ -240,5 +240,28 @@ hull is cut to the spawn area (9,467 reachable polygons). `--outside 100000` kee
 the file is 505 MB, mostly reachability tables, which grow with the square of the areas.
 Not practical; not run in game.
 
-Open: off-mesh connections, Titan and Reaper routes, Frontier
-Defense, voxel terrain, and an Apex rendered-client check.
+## Titans, reapers and grunts, 26 December 2026
+
+Ten of each, sent to the nearest spawn more than 1,200 units away (Titan spawns for the first two), 60 seconds, in
+Northstar on two retail maps, with the current baker and with the community navmesh. One run each. Arrived means
+within 350 units of the goal.
+
+| Map | Navmesh | Titans | Reapers | Grunts |
+| --- | --- | --- | --- | --- |
+| Angel City | ours | 10 | 10 | 10 |
+| Angel City | community | 10 | 10 | 9 |
+| Rise | ours | 10 | 9 | 8 |
+| Rise | community | 9 | 10 | 8 |
+
+The two grunts on Rise fail on both. Our reaper that failed came within 440 units.
+
+- **Extract the `.ent` files too** when baking a retail map: its spawns are in `<map>_spawn.ent`. From the
+  BSP alone the baker found two start points and stopped at the Titan hull ("no seed point is on the navmesh").
+- **Frontier Defense** cannot be tested in Northstar: `_gamemode_fd.nut` and the level scripts are stubs.
+
+Evidence: `F:/mrvn-light-ab/nav30/` (`probe.nut`, `run.py`, `run-*/nslog.txt`).
+
+An Apex prowler was also followed in the rendered R5Reloaded client: it climbs a 128-unit block and reaches its goal, where the
+client and the server show it (`F:/mrvn-light-ab/all02/nav.py`).
+
+Open: voxel terrain.

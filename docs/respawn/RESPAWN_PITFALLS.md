@@ -99,6 +99,9 @@ mod id.
   sky box, with space around it. Casting from every triangle does not help
   (TFO, `F:/mrvn-light-ab/sun02/variants.png`).
 - **A roof is lit from below in TF1:** the sun points up. See `light_environment` in AGENTS.md.
+- **An R5Reloaded `script` line with several statements stops after the first:** the ARES harness sends each part between
+  `;` as a console command of its own. Send one statement at a time and find the entity again
+  (`GetNPCArray()[0]`).
 - **Geometry missing from some views** (a hole that shows bright terrain can look like a
   lighting fault: look at the frames before measuring them). Check the compile log for more
   than 2,048 draw batches, and run `validate_records.py`: "subtree references are not one run"

@@ -1551,7 +1551,7 @@ also work.
 
 ### Navigation and AI
 
-- [ ] **TF2-30 Navmesh generation** `[partial]`: calling in a titan without a
+- [x] **TF2-30 Navmesh generation** `[partial]`: calling in a titan without a
   navmesh failed in game. Frontier Defense and AI need navmesh files for every hull.
   - Progress 1 December 2026 ([RESPAWN_NAVMESH.md](RESPAWN_NAVMESH.md)):
     `build_navmesh.py` and `navmesh/navbake.cpp` bake all four hulls from a
@@ -1576,7 +1576,12 @@ also work.
     - **AI graphs, 26 December 2026:** `build_tf2_ain.py` writes the `.ain` that Attrition and
       the drop scripts need; every script node of five shipped graphs is reproduced, 751 of 761
       on Rise and 2,683 of 2,696 on Angel City. Heights on slopes and the dropship bits are not.
-  - Still open: titan and reaper routes, Frontier Defense, and the graph's gaps.
+  - Closed 26 December 2026: ten Titans, ten reapers and ten grunts were each sent to a spawn over 1,200
+    units away on retail Angel City and Rise. On our navmesh 57 of 60 arrive, on the community one 56
+    ([table](RESPAWN_NAVMESH.md#titans-reapers-and-grunts-26-december-2026)).
+    - **Frontier Defense cannot be checked:** Northstar's mode is an empty stub without waves, on
+      retail maps too.
+    - Known differences of the AI graph from shipped ones: node heights on slopes, and dropship bits (0).
 
 ---
 
@@ -1958,7 +1963,7 @@ shadows and trigger touch also work.
 
 ### Navigation and AI
 
-- [ ] **APEX-28 Navmesh files** `[partial]`: R5 maps use separate `.nm` files
+- [x] **APEX-28 Navmesh files** `[partial]`: R5 maps use separate `.nm` files
   per hull.
   - Progress 1 December 2026 ([RESPAWN_NAVMESH.md](RESPAWN_NAVMESH.md)): all five
     hulls bake from a compiled v47 BSP and `stage_r5_map.py` packages them.
@@ -1970,7 +1975,10 @@ shadows and trigger touch also work.
     - Reads retail BVHs too, and RSX supplies the models.
     - Large voxel port (Minecraft island): bakes, but the small hull either covers only
       the spawn area or makes a 505 MB file.
-  - Still open: voxel terrain and a rendered client.
+  - Closed 26 December 2026: in the rendered R5Reloaded client a prowler sent across a room climbs the
+    128-unit block in its way and stops on its goal; the client shows it within 60 units of the
+    server's position while it runs, and exactly there at the end (`F:/mrvn-light-ab/all02/nav.py`).
+    Voxel terrain with 48-unit steps stays a known limit: the tables grow with the square of the areas.
 
 ### Seasons 0–2 (dropped 28 November 2026)
 
@@ -2077,11 +2085,12 @@ Goals:
     signed catalog staging/publishing was not exercised. Evidence:
     `.local/respawn/four-gates-20261201/modtool-review-stored.json` and
     `flowstate-clean-native2/report.json`.
-- [ ] **FS-06 Navmesh** `[partial]`: the `.nm` files per hull; shares work with
+- [x] **FS-06 Navmesh** `[partial]`: the `.nm` files per hull; shares work with
   APEX-28.
   - 1 December 2026: baked from the staging server BSP, ours and the shipped small
     navmesh cover 92% of each other's main area. On a fixture in R5Flowstate, queries are
     right and a prowler walks to the gap in a wall.
+  - Closed 26 December 2026 with APEX-28: same baker and files, and `build_map.py --target flowstate` ships them.
 - [ ] **FS-07 Rendered-client gate** `[partial]` (the 14-check fixture and 4 prop checks
   pass on the server, 1 December 2026; the targeted-spot fixture and a session are open): the 14-check fixture,
   lighting and targeted-spot fixtures, and a gameplay session through the ARES

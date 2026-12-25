@@ -222,8 +222,8 @@ void ApexLegends::EmitStaticProp(entity_t &e) {
 
     prop.modelName = pathIdx;
 
-    int solid = e.intForKey("solid");
-    if (solid == 0) solid = 6;  // Default: SOLID_VPHYSICS
+    // An explicit "solid" "0" is a prop without collision, as 40% of the retail ones are
+    const int solid = e.valueForKey("solid")[0] ? e.intForKey("solid") : 6;  // Default: SOLID_VPHYSICS
     prop.solid = (uint8_t)solid;
 
     prop.flags = (uint8_t)e.intForKey("staticPropFlags") | 0x04;  // Bit 2 always set (engine requires for staticPropFlags 0x40)
@@ -331,7 +331,7 @@ void ApexLegends::EmitStaticProp(entity_t &e) {
             }
 
             uint32_t propIndex = static_cast<uint32_t>(ApexLegends::Bsp::gameLumpProps.size() - 1);
-            if (prop.solid != 0) ApexLegends::AddCollisionStaticProp(propIndex, worldBounds);
+            if (prop.solid != 0) ApexLegends::AddCollisionStaticProp(propIndex, prop.solid, worldBounds);
             ApexLegends::Bsp::staticPropShadowBounds.emplace_back(propIndex, worldBounds);
         }
     }

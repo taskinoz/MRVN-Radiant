@@ -119,9 +119,10 @@ void LoadBSPFile(const char *filename) {
         Error("LoadBSPFile: unsupported BSP file format");
     }
 
-    /* load it, then byte swap the in-memory version */
-    //g_game->load(filename);
-    //SwapBSPFile();
+    // No game's loader feeds the modes that call this. They used to go on with an
+    // empty map: -exportents and -json reported success, and -vis goes on to write a BSP.
+    Error("Reading %s back is not supported. Use tools/respawn/inspect_bsp.py, validate_records.py "
+          "or decompile_bsp.py", filename);
 }
 
 

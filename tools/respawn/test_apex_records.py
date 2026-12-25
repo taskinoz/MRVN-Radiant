@@ -33,6 +33,7 @@ def fixture():
              struct.pack('<7fH2BHh28x', 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0) + struct.pack('<I', 0))
     bounds = {'mins': (0, 0, 0), 'maxs': (64, 64, 64)}
     light = {'type': 2, 'normal': (0, 0, -1), 'origin': (8, 8, 8)}
+    inside_out = ((1,) * 4 + (-1,) * 4) * 3  # boxes of unused child slots
     return {
         0x00: b'{\n"classname" "worldspawn"\n}\n\0',
         0x01: rows(0x01, {'plane': (0, 0, 1, 0)}),
@@ -45,8 +46,8 @@ def fixture():
         0x10: rows(0x10, {'mask': 1}),
         0x11: rows(0x11, {}),
         # Two nodes that share a third, and the brush model's own.
-        0x12: rows(0x12, {'meta': (1 << 8, 2 << 8, 0x00, 0x11)}, {'meta': (2 << 8, 0, 0x40, 0x11)},
-                   {'meta': (0, 0, 0x14, 0x11)}, {'meta': (0, 0, 0x14, 0x11)}),
+        0x12: rows(0x12, *({'bounds': inside_out, 'meta': meta} for meta in
+                          ((1 << 8, 2 << 8, 0x00, 0x11), (2 << 8, 0, 0x40, 0x11), (0, 0, 0x14, 0x11), (0, 0, 0x14, 0x11)))),
         0x13: rows(0x13, {}),
         0x1E: rows(0x1E, {'n': (0, 0, 1)}),
         0x23: props,
@@ -137,6 +138,9 @@ class ApexRecordTests(unittest.TestCase):
 
     def test_shared_collision_node_passes_and_a_cycle_does_not(self):
         self.assertReported('its own descendant', lambda l: l[0x12]['meta'].__setitem__((2, 2), 0x10))
+
+    def test_unused_child_slots_are_inside_out(self):
+        self.assertReported('a ray can enter', lambda l: l[0x12]['bounds'].__setitem__(2, 0), 'warnings')
 
     def test_cyclic(self):
         def edges(*pairs):

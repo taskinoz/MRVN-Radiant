@@ -239,7 +239,6 @@ struct CSMAABBNode_t {
 static_assert(sizeof(CSMAABBNode_t) == 32, "CSMAABBNode_t must be exactly 32 bytes");
 
 namespace ApexLegends {
-    void        EmitStubs();
     void        EmitPortals();
     void        EmitCells();
 
@@ -255,7 +254,13 @@ namespace ApexLegends {
     void        EmitBVHNode( const entity_t &entity );
     int         EmitBVHDataleaf();
     int         EmitContentsMask( int mask );
-    void        AddCollisionStaticProp( uint32_t propIndex, const MinMax& worldBounds );
+    // Where the model being emitted has its origin: brush entities are written around their own
+    // centre, with that point as the entity's "origin". The world and trigger models keep 0.
+    inline Vector3 modelOrigin = Vector3(0, 0, 0);
+    // World position of each mesh's model, for what is chosen by place (cubemaps)
+    inline std::vector<Vector3> meshOrigins;
+    void        SetModelOrigin( entity_t &entity );
+    void        AddCollisionStaticProp( uint32_t propIndex, uint8_t solid, const MinMax& worldBounds );
     void        SerializeCollisionToEntity( entity_t &entity );
     void        EmitMeshes(const entity_t &e);
     uint32_t    EmitTextureData(shaderInfo_t shader);

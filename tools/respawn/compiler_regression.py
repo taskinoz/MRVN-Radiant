@@ -2313,7 +2313,10 @@ def apex_levelinfo_fixtures(folder, command, reports, game):
 
 
 def apex_model_count_fixture(folder, command, reports, game):
-    """LEVEL_INFO and the .ent headers count up to the last model with meshes, also behind a trigger without any."""
+    """LEVEL_INFO and the .ent headers count up to the last model with meshes, also behind a trigger without any.
+
+    The brush entity's model lies around its centre, which becomes the entity's origin: the client needs that.
+    """
     path = folder / 'apex-model-count.map'
     path.write_text('{\n"classname" "worldspawn"\n' + box((0, 0, 0), (256, 256, 16), 'floor') + '\n}\n' +
                     '{\n"classname" "trigger_multiple"\n' + box((0, 0, 16), (64, 64, 64), 'trigger') + '\n}\n' +
@@ -2326,7 +2329,85 @@ def apex_model_count_fixture(folder, command, reports, game):
     headers = {p.read_bytes().split(b'\n')[0] for p in folder.glob('apex-model-count_*.ent')}
     if count != 3 or headers - {b'ENTITIES02 num_models=3'}:
         raise RuntimeError(f'Apex model count {count}, partition headers {headers}')
+    models = inspect(bsp)['lumps'][14]
+    bounds = struct.unpack_from('<6f', bsp.read_bytes(), models['offset'] + 2 * 64)
+    script = (folder / 'apex-model-count_script.ent').read_text()
+    if bounds != (-32, -32, -24, 32, 32, 24) or '"origin" "160 32 40"' not in script:
+        raise RuntimeError(f'Apex brush entity: model bounds {bounds}, partition {script}')
     reports.append({'game': game, 'fixture': 'apex-model-count', 'issues': []})
+
+
+def apex_surface_leaves(bsp, props=None):
+    """(surface name, surface type, points) of each triangle strip in the world's collision tree.
+
+    The words of static prop leaves are added to the list PROPS.
+    """
+    data, lumps = bsp.read_bytes(), inspect(bsp)['lumps']
+
+    def lump(index):
+        return data[lumps[index]['offset']:][:lumps[index]['length']]
+
+    names, vertices, surfaces, nodes, leaves, out = *(lump(i) for i in (15, 3, 17, 18, 19)), []
+    base = struct.unpack_from('<i', lump(14), 40)[0]  # the world's first collision vertex
+
+    def visit(index):
+        meta = struct.unpack_from('<4I', nodes, index * 64 + 48)
+        kinds = [meta[2] & 15, meta[2] >> 4 & 15, meta[3] & 15, meta[3] >> 4 & 15]
+        for kind, child in zip(kinds, (m >> 8 for m in meta)):
+            if kind == 0:
+                visit(child)
+            elif kind == 4:
+                head = struct.unpack_from('<I', leaves, child * 4)[0]
+                at, points = head >> 16 << 10, []
+                for word in struct.unpack_from(f'<{(head >> 12 & 15) + 1}I', leaves, child * 4 + 4):
+                    at += word & 0x7FF
+                    for corner in (at, at + 1 + (word >> 11 & 511), at + 1 + (word >> 20 & 511)):
+                        points.append(struct.unpack_from('<3f', vertices, (base + corner) * 12))
+                _, surface, _, name = struct.unpack_from('<HBBI', surfaces, (head & 0xFFF) * 8)
+                out.append((names[name:names.index(b'\0', name)].decode(), surface, points))
+            elif kind == 9 and props is not None:
+                props.append(struct.unpack_from('<I', leaves, child * 4)[0])
+    visit(0)
+    return out
+
+
+def apex_surface_type_fixture(folder, command, reports, game):
+    """$surfaceprop sets the collision surface type, and neighbours of other surfaces keep their own."""
+    expected = {'SURFACE_CONCRETE': 15, 'SURFACE_METAL': 22, 'SURFACE_BY_ID': 48, 'SURFACE_NONE': 0,
+                'SURFACE_UNKNOWN': 0, 'SURFACE_CLIP': 87}
+    path = folder / 'apex-surface-types.map'
+    # Two triangles a box face: a pair of small solids of different surfaces would fit one leaf.
+    path.write_text('{\n"classname" "worldspawn"\n' + '\n'.join(
+        box((i * 64, 0, 0), (i * 64 + 32, 32, 32), name.lower()) for i, name in enumerate(expected)) + '\n}\n')
+    log = path.with_suffix('.log')
+    with log.open('wb') as stream:
+        subprocess.run(command[:-1] + [str(path)], stdout=stream, stderr=subprocess.STDOUT, check=True)
+    triangles = dict.fromkeys(expected, 0)
+    for name, surface, points in apex_surface_leaves(path.with_suffix('.bsp')):
+        name = name.rsplit('\\', 1)[-1]
+        x = list(expected).index(name) * 64
+        if surface != expected[name] or any(not x - 0.1 <= p[0] <= x + 32.1 for p in points):
+            raise RuntimeError(f'Apex surface {name}: type {surface}, points {points}')
+        triangles[name] += len(points) // 3
+    if set(triangles.values()) != {12} or b'"no_such_surface"' not in log.read_bytes():
+        raise RuntimeError(f'Apex surface triangles {triangles}')
+    reports.append({'game': game, 'fixture': 'apex-surface-types', 'issues': []})
+
+
+def apex_prop_solid_fixture(folder, command, reports, game):
+    """A prop collides unless "solid" is 0, and "solid" 7 sets the top bit of its collision leaf."""
+    path = folder / 'apex-prop-solid.map'
+    solids = (None, 0, 6, 7)
+    path.write_text('{\n"classname" "worldspawn"\n' + box((0, 0, -16), (1024, 256, 0), 'floor') + '\n}\n' + ''.join(
+        entity(classname='prop_static', model='models/compat/probe_box.obj', origin=f'{128 + 256 * i} 128 0',
+               **({} if solid is None else {'solid': str(solid)})) for i, solid in enumerate(solids)))
+    with path.with_suffix('.log').open('wb') as stream:
+        subprocess.run(command[:-1] + [str(path)], stdout=stream, stderr=subprocess.STDOUT, check=True)
+    leaves = []
+    apex_surface_leaves(path.with_suffix('.bsp'), leaves)
+    if sorted(word >> 31 for word in leaves) != [0, 0, 1] or len({word & 0x7FFFFFFF for word in leaves}) != 3:
+        raise RuntimeError(f'Apex prop leaves {[hex(word) for word in leaves]}')
+    reports.append({'game': game, 'fixture': 'apex-prop-solid', 'issues': []})
 
 
 def apex_record_checks(folder, reports, game):
@@ -2377,6 +2458,10 @@ textures/compat/trigger
         stream.write('\ntextures/compat/alpha_caster\n{\n $shadertype LitBumpGeneric\n $compileflag alphashadow\n}\n')
         stream.write('\ntextures/compat/glass_pane\n{\n $shadertype LitBumpGeneric\n $compileflag trans\n}\n')
         stream.write('\ntextures/compat/sky_alpha\n{\n $shadertype LitBumpGeneric\n $compileflag sky\n $compileflag alphashadow\n}\n')
+        for name, line in (('concrete', '$surfaceprop concrete'), ('metal', '$surfaceprop Metal'), ('by_id', '$surfaceprop 48'),
+                           ('none', ''), ('unknown', '$surfaceprop no_such_surface'),
+                           ('clip', '$contentflag nonsolid\n $contentflag playerclip\n $compileflag nodraw')):
+            stream.write(f'\ntextures/compat/surface_{name}\n{{\n $shadertype LitBumpGeneric\n {line}\n}}\n')
         stream.write('\ntextures/compat/playerclip\n{\n $shadertype LitBumpGeneric\n $contentflag playerclip\n}\n')
         stream.write('\ntextures/compat/bulletclip\n{\n $shadertype LitBumpGeneric\n $contentflag bulletclip\n $contentflag blocklosclip\n}\n')
         for name, flags in (('grate', ('grate',)), ('two', ('playerclip', 'titanclip')), ('sight', ('nonsolid', 'opaque'))):
@@ -2469,6 +2554,8 @@ textures/compat/trigger
             apex_bake_fixture(folder, command, reports, game)
             spot_cone_fixture(folder, command, reports, game)
             apex_model_count_fixture(folder, command, reports, game)
+            apex_surface_type_fixture(folder, command, reports, game)
+            apex_prop_solid_fixture(folder, command, reports, game)
             apex_record_checks(folder, reports, game)
         if game != "apexlegends":
             tangent_checks(bsp, game == "titanfallonline")

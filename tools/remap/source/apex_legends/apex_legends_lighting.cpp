@@ -857,11 +857,12 @@ void ApexLegends::AssignMeshCubemaps() {
         const uint16_t pool = mesh.unknown[2] & 0xFF;
         if (pool == 0 || pool == 3) continue;  // unlit pools keep 0xFF
         uint16_t index = 0xFF;
-        const int volume = i < ApexLegends::Bsp::meshBounds.size() ? volumeCubemap(ApexLegends::Bsp::meshBounds[i].origin) : -1;
+        const Vector3 centre = i < ApexLegends::Bsp::meshBounds.size() ? Vector3(ApexLegends::Bsp::meshBounds[i].origin + meshOrigins[i])
+                                                                       : Vector3(0, 0, 0);
+        const int volume = i < ApexLegends::Bsp::meshBounds.size() ? volumeCubemap(centre) : -1;
         if (volume >= 0) {
             index = static_cast<uint16_t>(volume);
         } else if (!ApexLegends::Bsp::cubemaps.empty() && i < ApexLegends::Bsp::meshBounds.size()) {
-            const Vector3 centre = ApexLegends::Bsp::meshBounds[i].origin;
             float best = FLT_MAX;
             for (std::size_t c = 0; c < ApexLegends::Bsp::cubemaps.size() && c < 0xFF; c++) {
                 const CubemapSample_t &cube = ApexLegends::Bsp::cubemaps[c];

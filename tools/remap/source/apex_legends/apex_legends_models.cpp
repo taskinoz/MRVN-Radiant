@@ -72,6 +72,38 @@ void ApexLegends::BeginModel(entity_t &entity) {
 }
 
 /*
+    SetModelOrigin
+    Gives a brush entity without an "origin" one at its centre, on whole units
+
+    Retail writes brush models around the entity's origin. The server also collides with a model
+    left in world coordinates, but the client does not: its traces and movement prediction
+    pass through (measured in R5Reloaded, 26 December 2026).
+*/
+void ApexLegends::SetModelOrigin(entity_t &entity) {
+    if (entity.valueForKey("origin")[0] || EntityNeedsInlineCollision(entity)) {
+        return;
+    }
+    MinMax bounds;
+    for (const brush_t &brush : entity.brushes) {
+        for (const side_t &side : brush.sides) {
+            for (const Vector3 &point : side.winding) {
+                bounds.extend(point);
+            }
+        }
+    }
+    if (!bounds.valid()) {
+        return;
+    }
+    const Vector3 centre = bounds.origin();
+    modelOrigin = Vector3(std::round(centre.x()), std::round(centre.y()), std::round(centre.z()));
+    char value[64];
+    snprintf(value, sizeof(value), "%d %d %d", static_cast<int>(modelOrigin.x()), static_cast<int>(modelOrigin.y()),
+             static_cast<int>(modelOrigin.z()));
+    entity.setKeyValue("origin", value);
+    entity.origin = modelOrigin;
+}
+
+/*
     EndModel
     Ends emitting a model into the BSP
     

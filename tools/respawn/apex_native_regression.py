@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -44,7 +45,12 @@ TOOLS_SHADER = """textures/tools/toolstrigger
 {
     $compileflag nodraw
 }
-"""
+""" + "".join(f"""textures/tools/regress_{name}
+{{
+    $compileflag nodraw
+    $surfaceprop {name}
+}}
+""" for name in ("metal", "wood_panel"))
 
 
 def face(a, b, c, material):
@@ -96,6 +102,7 @@ def sky_backdrop(centre=(0, 0, -8192), size=256, brightness=200):
 
 
 ROOM, WALL, HEIGHT = 1024, 64, 512
+SURFACES = {200: "metal", 264: "wood_panel"}
 BARRELS = ((400, 0, 0), (400, 300, 30), (600, -300, 60))
 
 
@@ -104,6 +111,8 @@ def fixture(with_props):
              box(-ROOM - WALL, -ROOM, 0, -ROOM, ROOM, HEIGHT), box(ROOM, -ROOM, 0, ROOM + WALL, ROOM, HEIGHT),
              box(-ROOM, -ROOM - WALL, 0, ROOM, -ROOM, HEIGHT), box(-ROOM, ROOM, 0, ROOM, ROOM + WALL, HEIGHT),
              box(-128, -128, 0, 128, 128, 128), ramp(-900, -900, -500, -500, 200)]
+    # Collision-only blocks of other surfaces, few enough triangles to have shared a leaf with the ones above.
+    world += [box(x, -900, 0, x + 64, -836, 64, f"tools/regress_{name}") for x, name in SURFACES.items()]
     ents = [entity("worldspawn", "\n".join(world)),
             entity("info_player_start", origin="-512 0 16", angles="0 0 0"),
             entity("light_environment", angles="-60 45 0", _light="255 250 240 300", _ambient="60 70 90 40"),
@@ -153,11 +162,21 @@ def checks(with_props):
     return out
 
 
-def query(connection, name, expression):
-    result = call(connection, "command", dict(text=f'script print("MRVN_REGRESS_{name} " + {expression})', timeout=10))
-    text = "\n".join(e["text"] for e in result.get("events", []))
-    match = re.search(rf"MRVN_REGRESS_{name} (.*)", text)
-    return match[1].strip() if match else None
+def query(connection, name, expression, console="script"):
+    """What EXPRESSION prints. The client's output is only in the engine log, which the harness keeps beside CONNECTION."""
+    marker = f"MRVN_REGRESS_{uuid.uuid4().hex[:8]}_{name} "
+    events = call(connection, "command", dict(text=f'{console} print("{marker}" + {expression})', timeout=10)).get("events", [])
+    for _ in range(25 if console == "script_client" else 1):
+        for event in events:
+            # The console may echo the command itself, where a quote follows the marker.
+            match = re.search(marker + r'([^"].*)', event["text"])
+            if match:
+                return match[1].strip()
+        if console == "script_client":
+            time.sleep(0.2)
+            log = Path(connection).with_name("engine-output.log").read_text(encoding="utf-8", errors="replace")
+            events = [dict(text=line) for line in log[-100000:].replace("[", chr(10)).splitlines()]
+    return None
 
 
 def vec(v):
@@ -182,6 +201,9 @@ def run(args):
     with_props = False
     if args.assets:
         shutil.copytree(args.assets, base / "assets", dirs_exist_ok=True)
+        listing = base / "assets/shaders/shaderlist.txt"  # with one, remap reads only the files it names
+        if listing.is_file():
+            listing.write_text(listing.read_text().rstrip() + "\nregress_tools\n")
         with_props = (base / "assets/models" / BARREL.replace(".rmdl", ".obj")).is_file()
     level = "mp_mrvn_regress_" + args.suffix
     source = work / f"{level}.map"
@@ -195,38 +217,50 @@ def run(args):
     stage_r5_map.build_package(source.with_suffix(".bsp"), package, level)
     stage_r5_map.install(package, args.game)
     try:
-        # A rendered client ignores launchplaylist while in a map, so always
-        # use a dedicated server for these checks.
+        # A rendered client ignores launchplaylist while in a map, so it gets a
+        # new process; a dedicated server can be reused.
         state = call(args.connection, "state")
-        if state.get("running") and state.get("mode") != "dedicated":
+        if state.get("running") and (args.mode == "client" or state.get("mode") != args.mode):
             call(args.connection, "stop", {})
             state = call(args.connection, "state")
         if not state.get("running"):
-            call(args.connection, "boot", dict(mode="dedicated", playlist_file=args.playlist_file, timeout=90))
-        loaded = call(args.connection, "load", dict(map=level, playlist=args.playlist, gamemode=args.gamemode, timeout=90))
+            call(args.connection, "boot", dict(mode=args.mode, playlist_file=args.playlist_file, timeout=120))
+        loaded = call(args.connection, "load", dict(map=level, playlist=args.playlist, gamemode=args.gamemode, timeout=120))
         report["load"] = loaded.get("last_load")
         if report["load"].get("state") != "loaded":
             report["passed"] = False
             return report
-        for name, kind, start, end, expected in checks(with_props):
-            raw = query(args.connection, name, trace_expression(kind, start, end))
-            actual = float(raw) if raw and re.fullmatch(r"[-0-9.e]+", raw) else None
-            length = sum((a - b) ** 2 for a, b in zip(start, end)) ** 0.5
-            tolerance = 0.05 / length + 1e-4
-            report["checks"].append(dict(name=name, kind=kind, expected=round(expected, 6), actual=actual,
-                                         passed=actual is not None and abs(actual - expected) <= tolerance))
+        if args.mode == "client":
+            time.sleep(args.settle)  # the client connects after the server has the map
+        # The client traces against its own copy of the collision, for movement prediction.
+        for console, prefix in (("script", ""), ("script_client", "client_"))[:2 if args.mode == "client" else 1]:
+            for name, kind, start, end, expected in checks(with_props):
+                raw = query(args.connection, prefix + name, trace_expression(kind, start, end), console)
+                actual = float(raw) if raw and re.fullmatch(r"[-0-9.e]+", raw) else None
+                length = sum((a - b) ** 2 for a, b in zip(start, end)) ** 0.5
+                tolerance = 0.05 / length + 1e-4
+                report["checks"].append(dict(name=prefix + name, kind=kind, expected=round(expected, 6), actual=actual,
+                                             passed=actual is not None and abs(actual - expected) <= tolerance))
+            for x, name in {0: "default", **{x + 32: name for x, name in SURFACES.items()}}.items():
+                y = -868 if x else 0
+                actual = query(args.connection, f"{prefix}surface_{name}", f"TraceLine(<{x},{y},256>,<{x},{y},-10>,null,"
+                               "TRACE_MASK_PLAYERSOLID,TRACE_COLLISION_GROUP_NONE).surfaceName", console)
+                report["checks"].append(dict(name=f"{prefix}surface_{name}", expected=name, actual=actual, passed=actual == name))
         trigger = query(args.connection, "trigger", 'GetEntArrayByClass_Expensive("trigger_multiple").len() + " " + '
                         'GetEntArrayByClass_Expensive("trigger_multiple")[0].GetBoundingMaxs()')
         report["checks"].append(dict(name="trigger_entity", expected="1 <150, 150, 100>", actual=trigger,
                                      passed=bool(trigger) and trigger.startswith("1 <150, 150, 100")))
         brush = query(args.connection, "brush", 'GetEntArrayByClass_Expensive("func_brush").len() + " " + '
                       'GetEntArrayByClass_Expensive("func_brush")[0].GetBoundingMaxs()')
-        # A brush entity keeps origin 0, so its bounds are the model's world bounds
-        # (the box maxima 400, 700, 160 plus about one unit).
+        # remap puts the entity's origin at the box's centre, as retail does: without it
+        # client traces pass through the brush.
         numbers = [float(v) for v in re.findall(r"-?[0-9.]+", brush or "")]
-        report["checks"].append(dict(name="func_brush_entity", expected="1 <400, 700, 160> (+-1.5)", actual=brush,
+        report["checks"].append(dict(name="func_brush_entity", expected="1 <50, 50, 80> (+-1.5)", actual=brush,
                                      passed=len(numbers) == 4 and numbers[0] == 1 and all(
-                                         abs(a - b) <= 1.5 for a, b in zip(numbers[1:], (400, 700, 160)))))
+                                         abs(a - b) <= 1.5 for a, b in zip(numbers[1:], (50, 50, 80)))))
+        if args.mode == "client":
+            players = query(args.connection, "player", "IsValid(GetLocalClientPlayer())", "script_client")
+            report["checks"].append(dict(name="client_player", expected="true", actual=players, passed=players == "true"))
         report["passed"] = all(c["passed"] for c in report["checks"])
     finally:
         if not args.keep_installed:
@@ -246,6 +280,9 @@ def main():
     parser.add_argument("--playlist-file", default="playlists_mrvn_coliseum.txt")
     parser.add_argument("--playlist", default="mrvn_coliseum")
     parser.add_argument("--gamemode", default="tdm")
+    parser.add_argument("--mode", choices=("dedicated", "client"), default="dedicated",
+                        help="client: the rendered game with its own server, traces in both script VMs")
+    parser.add_argument("--settle", type=float, default=15, help="seconds the client gets to connect")
     parser.add_argument("--keep-installed", action="store_true")
     args = parser.parse_args()
     report = run(args)

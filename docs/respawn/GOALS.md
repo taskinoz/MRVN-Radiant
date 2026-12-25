@@ -1554,8 +1554,14 @@ shadows and trigger touch also work.
 
 ### Map format
 
-- [ ] **APEX-01 BSP reader** `[missing]`: `LoadR5BSPFile()` is unimplemented
+- [x] **APEX-01 BSP reader** `[missing]`: `LoadR5BSPFile()` is unimplemented
   (`apex_legends_bsp.cpp:49-50`), and `EmitStubs()` has no Apex definition.
+  - Closed 26 December 2026 without a reader. remap has none for any Respawn game, and the
+    modes that would use one (`-vis`, `-light`, `-export`, `-import`, `-json` and others) did
+    nothing with a compiled map and mostly returned 0. `-vis`, `-export`, `-exportents`,
+    `-import` and `-json` now stop with an error that names the Python tools, which do read
+    v47 (`inspect_bsp.py`, `validate_records.py`, `decompile_bsp.py`). The unused
+    `EmitStubs()` declaration is gone (`F:/mrvn-light-ab/apex01`).
 - [x] **APEX-02 Field semantics and lump versions** `[unproven]`: bounded
   validators for every lump, and an explicit failure path for unsupported
   versions.
@@ -1566,10 +1572,15 @@ shadows and trigger touch also work.
     LEVEL_INFO's model count follows retail
     ([notes](RESPAWN_APEX_S3.md#validator-26-december-2026); retail lumps and probe scripts:
     `F:/mrvn-light-ab/apex02`).
-- [ ] **APEX-03 Rendered-client replay on the current compiler** `[unproven]`:
+- [x] **APEX-03 Rendered-client replay on the current compiler** `[unproven]`:
   the 14-check fixture passes on a dedicated server under `b0a80649…`. The
   rendered-client run used an earlier binary, and the targeted-spot client run
   used `4d8f394d…`.
+  - Done 26 December 2026: `apex_native_regression.py --mode client` runs the fixture in the
+    rendered game and traces in the server's and the client's script. 41 of 41 pass, and 21
+    of 21 on a dedicated server (`F:/mrvn-light-ab/apex07/n4-client`, `n4-dedicated`). The
+    first run found that brush entities had no collision on the client; fixed
+    ([notes](RESPAWN_APEX_S3.md#collision-tree-and-brush-entities-26-december-2026)).
 - [x] **APEX-04 Retail-map audit flags** `[research]`: 31 retail inventory rows
   report "Lump range is outside the payload". They are classed as an extraction
   scope issue, not proven.
@@ -1604,8 +1615,13 @@ shadows and trigger touch also work.
   - Still open: measuring culling in game. `cl_updatevisibility 0` freezes
     nothing visible in the S3 client, so this needs a draw-call capture
     (see HV-04).
-- [ ] **APEX-07 BVH field parity** `[unproven]`: the tree encoding has the
+- [x] **APEX-07 BVH field parity** `[unproven]`: the tree encoding has the
   retail shape, but exact field parity isn't checked.
+  - Done 26 December 2026: compared with five retail maps. Unused slots, surface types
+    (`$surfaceprop`), one surface per leaf and the bit for `solid` 7 props now follow retail,
+    and a prop with `solid` 0 no longer collides. Retail's quads, bundles and hulls are a
+    different way to store the same surfaces and are not copied
+    ([notes](RESPAWN_APEX_S3.md#collision-tree-and-brush-entities-26-december-2026)).
 
 ### Collision
 

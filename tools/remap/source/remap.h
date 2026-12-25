@@ -437,7 +437,7 @@ enum class EImplicitMap {
 
 struct shaderInfo_t {
     String512                  shader;
-    std::string                surfaceProp;           /* $surfaceprop, for TF1 VPhysics */
+    std::string                surfaceProp;           /* $surfaceprop, for TF1 VPhysics and Apex collision */
     int                        surfaceFlags;
     int                        contentFlags;
     int                        compileFlags;

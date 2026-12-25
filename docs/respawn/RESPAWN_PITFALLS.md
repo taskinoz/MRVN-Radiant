@@ -94,6 +94,13 @@ mod id.
   means the engine draws the wrong objects when a visibility node is wholly in view. BSPs
   from remap builds before 22 December 2026 have both faults; recompile them.
 
+- **A Northstar match dies with a script error on the server** that names no cause ("Comparison
+  between entity and string"), only under the harness. Each HTTP answer probably leaves one
+  slot on the script VM's stack: `ProcessMessageBuffer` in Northstar's `squirrel.cpp` pushes
+  the callback, calls it and does not pop it (read in the source, not proven). At four polls a
+  second five of six matches died, at one a second three of eight, with a held request none of
+  eight (ARES `893a531`). A mod that polls over HTTP should ask rarely.
+
 The ARES harnesses (`../ARES/harnesses/adapters/`) are the ones to run. MRVN-Radiant's
 `tools/respawn/r1_harness.py`, `tfo_harness.py`, `r5_harness.py` and `r5_harnessctl.py`
 are older forks that drifted, and agents kept fixing the wrong copy. ARES commit `ab503c6`

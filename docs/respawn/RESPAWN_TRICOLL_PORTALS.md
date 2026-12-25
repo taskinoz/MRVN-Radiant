@@ -15,9 +15,9 @@ This does not add Bezier tessellation: the existing render path uses the importe
 patch grid. Non-content and sky patches do not generate ordinary collision;
 recovered sky collision with explicit contents stays in the world model cell.
 
-TF1 and TF2 maps built from brushes get visibility cells by default since 23 December 2026;
-see [Automatic cells](#automatic-cells-23-december-2026). Worldspawn **`_viewportals "1"`**
-requires them, and is still needed on Apex. The compiler generates a brush-derived visibility BSP,
+TF1 and TF2 maps built from brushes get visibility cells by default since 23 December 2026, and
+Apex maps since 26 December 2026; see [Automatic cells](#automatic-cells-23-december-2026).
+Worldspawn **`_viewportals "1"`** requires them. The compiler generates a brush-derived visibility BSP,
 directed cell portals, sky apertures, edge incidence/intersection tables and
 per-cell object-access trees. It reuses this project's inherited NetRadiant
 structural BSP and portal builder. Respawn parsing bypasses Q3 brush-content
@@ -859,7 +859,7 @@ at `client.dll+0x2e8281`.
 
 ### Automatic cells (23 December 2026)
 
-Without a `_viewportals` key, TF1 and TF2 maps get cells if they can. `"0"` keeps one cell.
+Without a `_viewportals` key, maps get cells if they can (Apex too, since 26 December 2026). `"0"` keeps one cell.
 `"1"` requires cells: a native limit stops the compile. In automatic mode the map falls back
 to one cell and the log says why:
 
@@ -870,7 +870,8 @@ to one cell and the log says why:
   did not fit in 1,022 cells until 25 December 2026; they now do.
 - **Maps without opaque structural brushes.**
 
-Lockdown (Northstar and TFO) and E1M1 (TFO) lose no geometry against one cell. The culling
+Lockdown (Northstar and TFO) and E1M1 (TFO) lose no geometry against one cell. For Apex the
+same check is in [RESPAWN_APEX_S3.md](RESPAWN_APEX_S3.md#automatic-visibility-cells-26-december-2026). The culling
 gain is not measured. Invisible solid brushes still count as walls, as caulk does in Quake 3:
 make a collision brush with visible geometry inside it detail, or set `"_viewportals" "0"`.
 

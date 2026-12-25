@@ -980,7 +980,7 @@ static void OneCell(const CellLimit &limit, std::size_t planeCount) {
 
 /*
     PrepareVisibilityCells()
-    Retail maps have many visibility cells, so Titanfall 1 and 2 maps get them whenever
+    Retail maps have many visibility cells, so maps (Apex too) get them whenever
     their structural brushes allow it. Worldspawn "_viewportals" "0" keeps one cell; "1"
     requires cells and stops the compile when they can't be built. Without the key, maps
     that can't have them (no brushes, or a graph over a native limit, as blocky voxel maps
@@ -1030,6 +1030,22 @@ bool Titanfall2::PrepareVisibilityCells(const entity_t &world) {
     g_cellsOptional = false;
     if (!split) B::planes.resize(planeCount);
     return split;
+}
+
+bool Titanfall2::BuildChosenCells(const entity_t &world, const std::vector<MinMax> &objects,
+                                  std::vector<std::vector<std::size_t>> &cellObjects, std::vector<MinMax> &cellBounds) {
+    if (!g_multiCell) return false;
+    const std::size_t planeCount = B::planes.size();
+    g_cellsOptional = !world.valueForKey("_viewportals")[0];
+    try {
+        BuildVisibilityCells(world, objects, cellObjects, cellBounds);
+    }
+    catch (const CellLimit &limit) {
+        OneCell(limit, planeCount);
+        return false;
+    }
+    g_cellsOptional = false;
+    return true;
 }
 
 static void EmitCells(const entity_t &world);

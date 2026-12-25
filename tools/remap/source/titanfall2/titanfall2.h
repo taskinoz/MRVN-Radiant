@@ -63,6 +63,9 @@ namespace Titanfall2 {
     void EmitVisibility(const entity_t &world);
     // Chooses single- or multi-cell visibility; true when world faces should be split by cell.
     bool PrepareVisibilityCells(const entity_t &world);
+    // BuildVisibilityCells with the choice PrepareVisibilityCells made. False: one cell, nothing built.
+    bool BuildChosenCells(const entity_t &world, const std::vector<MinMax> &objects,
+                          std::vector<std::vector<std::size_t>> &cellObjects, std::vector<MinMax> &cellBounds);
     // Splits faces along the cell BSP last built by BuildVisibilityCells.
     std::function<std::vector<std::pair<std::vector<std::array<double, 3>>, int>>(
         const std::vector<std::array<double, 3>> &, const std::array<double, 3> &)> CellFaceSplitter();

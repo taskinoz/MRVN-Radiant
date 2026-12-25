@@ -92,6 +92,8 @@ mod id.
 
 ## Harnesses and games
 
+- **Northstar crashes at `client.dll + 0x3cba7` when a map loads:** the player was a Titan when
+  the old map closed. Retail Glitch does it too; use a new launch per Titan test.
 - **Geometry missing from some views** (a hole that shows bright terrain can look like a
   lighting fault: look at the frames before measuring them). Check the compile log for more
   than 2,048 draw batches, and run `validate_records.py`: "subtree references are not one run"

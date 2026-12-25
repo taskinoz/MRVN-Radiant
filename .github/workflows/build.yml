@@ -57,6 +57,13 @@ jobs:
     - name: Deploy Qt6 DLLs
       run: windeployqt --release install/radiant.exe
 
+    - name: Add the map build scripts
+      shell: bash
+      run: |
+        cp -r tools/respawn install/tools/respawn
+        mkdir -p install/tools/remap/source
+        cp tools/remap/source/lump_names.h install/tools/remap/source/
+
     - name: Generate Artifact Name
       shell: bash
       run: |
@@ -92,6 +99,12 @@ jobs:
 
     - name: Build
       run: cmake --build .
+
+    - name: Add the map build scripts
+      run: |
+        cp -r tools/respawn install/tools/respawn
+        mkdir -p install/tools/remap/source
+        cp tools/remap/source/lump_names.h install/tools/remap/source/
 
     - name: Generate Artifact Name
       run: |

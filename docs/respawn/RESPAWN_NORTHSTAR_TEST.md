@@ -230,6 +230,29 @@ python tools/respawn/tf2_dependencies.py MOD_FOLDER mp_name --game C:/Games/Tita
 - Tool triggers are in the BSP's meshes (flag `0x40000`) but are never drawn, so they need no material.
 - **Not covered:** sounds, particles, models named only in scripts, and a skinned model that has only `_fix`.
 
+## Dropship intros and Titan match starts
+
+26 December 2026, checked in Northstar on a test map with nothing but remap's entities, a navmesh and a level script.
+
+- **Dropship intro:** Northstar's default for team modes. Place two `info_spawnpoint_dropship_start` per team
+  with `teamnum` 2 or 3; the point's angle turns the ship. Each ship carries four players.
+  - For points 16 units above the floor, the ships came in at about 1,750 units and stopped at about 1,100, some
+    480 units behind the point. Keep that space clear, and keep the floor in front of it clear, as players drop
+    straight down (from about 820 units, unhurt).
+  - Retail puts the points anywhere from floor height to 2,000 units above nearby spawns, so the height is free.
+  - With no such point on the map the intro ends in a script error: use `ClassicMP_DefaultNoIntro_Setup` instead.
+- **Titan match starts** (`lts`, `ttdm`): the player starts as a Titan within 5 units of an
+  `info_spawnpoint_titan_start` of their team. These modes bring their own intro, whatever the level script says.
+- `gamemode_<mode>` set to `0` takes a point out of a mode, as for pilot spawns.
+- **`path_track`** is only in retail Angel City, for fighters flying over (`fighters_path1`). None of
+  Northstar's scripts follow it, so a map does not need it.
+
+**Loading another map while the player is a Titan usually crashes the client** (`client.dll + 0x3cba7`): 3 of 4 runs
+on the test map and 2 of 3 on retail Glitch; the two runs that did not crash lost the connection. So the map is not at
+fault. End such a test there, or start a new launch.
+
+Evidence: `F:/mrvn-light-ab/start29/` (`r1/rows.txt`, `l1.log`, `l1.png`).
+
 ## Checking the zip from a clean start
 
 26 December 2026. `tf2_cold_load.py` tests the file you would publish:
@@ -249,6 +272,11 @@ python tools/respawn/tf2_cold_load.py MOD.zip mp_name --rsx rsx_nogui.exe --tf2v
 
 `--repeat N` alternates the two maps N times after the cold load. Each load's entry has the game's private
 memory in `memory_mb` if Python has `psutil`.
+
+**Loading retail maps back to back can freeze Northstar on this machine.** Six sessions with only retail maps all
+stopped, on their 2nd to 17th load, with no error and no crash dump. Waiting 25 seconds on each map did not help, and
+the cause is unknown. So a freeze in a `--repeat` run with a retail `--other` map does not by itself show a fault
+in the mod (`F:/mrvn-light-ab/sustain/retail1` to `retail6`).
 
 It needs the ARES harness (`--ares` if it is not in a sibling checkout) and a signed-in EA app. It does not install
 the mod's other dependencies from Thunderstore.

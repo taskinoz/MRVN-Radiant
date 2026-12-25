@@ -322,7 +322,7 @@ void CompileR5BSPFile() {
                 }
                 ApexLegends::EmitMeshes(entity);
                 ApexLegends::EmitBVHNode(entity);
-                ApexLegends::EndModel();
+                ApexLegends::EndModel(entity);
                 modelIndex++;
             } else if (ENT_IS("prop_static")) {
                 continue; // Already processed in Phase 1
@@ -342,7 +342,7 @@ void CompileR5BSPFile() {
                     Shared::MakeMeshes(entity);
                     ApexLegends::EmitMeshes(entity);
                     ApexLegends::EmitBVHNode(entity);
-                    ApexLegends::EndModel();
+                    ApexLegends::EndModel(entity);
                     ApexLegends::modelOrigin = Vector3(0, 0, 0);
                     modelIndex++;
                     brushEntityCount++;

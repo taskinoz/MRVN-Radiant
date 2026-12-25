@@ -1632,7 +1632,7 @@ shadows and trigger touch also work.
       and collides through its BSP model.
     - `apex_native_regression.py` gained side, top and hull traces and a
       bounds check: 18/18 pass on a fresh S3 dedicated server.
-- [ ] **APEX-09 Movers** `[missing]`: `func_brush`, doors, platforms and
+- [x] **APEX-09 Movers** `[missing]`: `func_brush`, doors, platforms and
   rotating brushes.
   - Progress 27 November 2026:
     - Retail S3 has no brush doors: doors are `prop_door` models, and
@@ -1641,8 +1641,11 @@ shadows and trigger touch also work.
       it (traces checked).
   - 1 December 2026: brush entities get lightmap charts of their own, as retail ones do.
     They had reused world mesh 0's and were flat white in R5Reloaded and Flowstate.
-  - Still open: `prop_door` and `script_mover` setups.
-- [ ] **APEX-10 Collision breadth** `[unproven]`: broad authored geometry,
+  - Closed 26 December 2026 in R5Reloaded: a `func_brush` parented to a script mover and one linked
+    from a `script_mover_lightweight` in the map move and turn with their collision, and a
+    `prop_door` opens, closes and collides, all the same in the server's and client's traces.
+    [Notes](RESPAWN_APEX_S3.md#contents-and-movers-26-december-2026); `F:/mrvn-light-ab/apex07/probe-r1`.
+- [x] **APEX-10 Collision breadth** `[unproven]`: broad authored geometry,
   projectile traces, moving props and every contents value.
   - 19 December 2026: nodraw brushes had no collision at all. The writer built the
     BVH from render meshes only, and `Shared::MakeMeshes` makes none for nodraw faces,
@@ -1654,6 +1657,12 @@ shadows and trigger touch also work.
     under APEX-11. Compiler regression (Apex part) passes; its TFO sky-only fixture
     fails with both the old and new build ("invalid cell access bounds", lump 119), so
     that is not from this change.
+  - Closed 26 December 2026. Retail never uses the solid bit (0 of 14 maps); remap used it for
+    everything, so glass blocked sight and chain link stopped bullets. It now writes retail's masks and
+    surface flags. Sky brushes had no collision at all, and brushes with only a sight, bullet,
+    sound or airdrop bit were left out; both are in. 912 of 912 traces (24 contents, 38 masks), Wingman
+    bullets and grenades agree in R5Reloaded.
+    [Notes](RESPAWN_APEX_S3.md#contents-and-movers-26-december-2026).
 - [x] **APEX-11 Water** `[missing]`.
   - Done 19 December 2026. Retail Apex marks water in collision contents, as TF2 does:
     Kings Canyon has a pure `0x20` mask among its 36 and World's Edge has 11 masks with
@@ -1866,7 +1875,7 @@ shadows and trigger touch also work.
 
 ### Entities, modes and gameplay
 
-- [ ] **APEX-24 Trigger classes** `[partial]`: only `trigger_multiple` is
+- [x] **APEX-24 Trigger classes** `[partial]`: only `trigger_multiple` is
   tested.
   - 3 December 2026, on Flowstate's Season 3 server with a connected client: one brush of
     each class retail S0-S3 maps use, with retail keyvalues. `trigger_multiple`, `_hurt`
@@ -1879,6 +1888,10 @@ shadows and trigger touch also work.
     probably blocks placing ziplines, which is untested. remap sorts all
     seven into the same `.ent` files as retail. Evidence: `.local/respawn/flowstate-map/
     triggers/checks.json` (`build_trigger_test.py`, `trigger_checks.py`).
+  - Closed 26 December 2026 in R5Reloaded with the same results. `trigger_no_grapple` had no effect:
+    its model had no bounds and no hull. It now refuses a grapple as retail's does
+    (`F:/mrvn-light-ab/apex07/probe-p9`). What `trigger_no_zipline` blocks stays unproven: the
+    placement test fails on the retail Firing Range too. Its record matches retail's.
 - [ ] **APEX-25 Modes and playlists** `[unproven]`: survival (ring/deathfield,
   loot, drop path) plus every playlist beyond the tested Flowstate-script setup,
   with full mode discovery recorded.
@@ -1894,8 +1907,10 @@ shadows and trigger touch also work.
     Flowstate's `CreateZipline` makes), a 3.8% sag, and a real desertlands curve all
     ride. remap therefore passes `_zipline_rest_point_N` through and does not
     generate them. Details and the retail point-count rule:
-    [RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md#december-3-ziplines). Not yet covered: R5Reloaded, vertical
-    lines, and a player using the use key from the client.
+    [RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md#december-3-ziplines).
+  - 26 December 2026, R5Reloaded: a sloped and a vertical line carry a player to the end, also when
+    mounted with the use key, and the use key opens and closes a `prop_door` (`probe-p6`).
+    Left: the minimap, the loading screen and what a level RPak must hold.
 
 ### Navigation and AI
 

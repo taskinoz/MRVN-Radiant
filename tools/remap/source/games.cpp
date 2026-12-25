@@ -314,7 +314,7 @@ struct game_apexlegends : game_t {
             {"opaque",                               CONTENTS_OPAQUE,                  0},
             {"fogvolume",                     CONTENTS_TESTFOGVOLUME,                  0},
             {"physicsclip",                     CONTENTS_PHYSICSCLIP,     CONTENTS_SOLID},
-            {"blocklight",                       CONTENTS_BLOCKLIGHT,                  0},
+            {"blocklight",                       CONTENTS_OPAQUE,                     0},  /* retail toolsblocklight; 0x400 is the sound trigger */
             {"nograpple",                         CONTENTS_NOGRAPPLE,                  0},
             {"ignorenodrawopaque",     CONTENTS_IGNORE_NODRAW_OPAQUE,                  0},
             {"moveable",                           CONTENTS_MOVEABLE,                  0},

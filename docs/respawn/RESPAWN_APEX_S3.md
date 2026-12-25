@@ -322,19 +322,76 @@ on a `func_brush` was at z 160.06 on the server and 159.13 on the client. Retail
 Party Crasher and World's Edge are solid on both. remap now puts the origin at the centre of
 the brushes, on whole units, after lightmaps are laid out in the world. A script that used a
 brush entity's origin as an offset from 0 must add to `GetOrigin()` instead. An entity with an
-`origin` key of its own is written as before: its brushes are relative to it, and its
+`origin` key of its own is written as before (TF2 is not affected: its client collides with
+both forms, `F:/mrvn-light-ab/fb28`): its brushes are relative to it, and its
 lightmap is baked at the place the brushes have in the map file.
 
 Checked in R5Reloaded with `apex_native_regression.py`: 21 of 21 on a dedicated server, 41 of
 41 in the rendered client. `--mode client` runs every trace in both script VMs, including the
 barrels, the brush entity and `TraceResults.surfaceName`.
 
+## Contents and movers (26 December 2026)
+
+**No retail Apex map uses the solid bit.** A surface (0x11) names a contents mask (0x10) that
+lists what it stops. 0x1 is absent from 12 Season 0-3 maps and two Season 30 ones, and a trace
+with mask 0x1 passes through the Firing Range floor in game. remap wrote 0x1 for everything
+solid. Every script trace mask but water has that bit, so walls worked, but glass blocked
+sight, chain link stopped bullets, and code that tests a single bit missed our walls.
+Fitted to surface names on five maps:
+
+| Material | Contents | Written for |
+| --- | --- | --- |
+| Solid | `0xEB1280`: opaque, physics, sound, bullets, sight and the player, NPC, Titan and operator clips | `$contentflag solid` (the default) |
+| Glass, metal grate floors | `0xE31240`: the same without opaque and sight, with `0x40` | plus `$compileflag trans` or `alphashadow` |
+| Chain link | `0xA30248`: clips only; bullets and sight pass | plus `$contentflag grate` |
+| Sky | `0xFB1280`: solid and no climbing | `$compileflag sky` |
+| Clip `0xA30000`, player clip `0xB10000`, NPC clip `0x20000`, Titan clip `0x300000`, sight `0x80000`, bullets `0x400000`, no airdrop `0x1000000`, foliage sound `0x400`, blocklight `0x80`, water `0x20` | as named | `$contentflag nonsolid` and the bits by name |
+
+- **Sky brushes had no collision** in Apex: nothing stopped a player, grenade or bullet, and
+  `hitSky` was never true. They are now solid, as in retail.
+- Nodraw brushes with only a Titan clip, bullet, sight, sound, airdrop, ping, grapple or climb
+  bit were left out of the BSP. They are now in it.
+- Surface flags (0x11, first word): sky `0x404`, nodraw `0x680`, clip and sight blockers `0x480`,
+  translucent `0x210`, other drawn surfaces `0x200`.
+- A tree node holds the contents of everything below it (all 400,000 nodes checked). Nodes of
+  static props hold the models' own contents in retail; remap writes `0xEB12C0`, which covers them.
+  The root of a map with props had held only the solid bit.
+- **`trigger_no_grapple` did nothing.** It is the one trigger class that keeps its brush model
+  instead of `*coll` keys. Retail's model has bounds and one convex hull a brush; ours was a
+  shell of triangles with bounds inside out, because nodraw brushes make no mesh. Both are
+  now as in retail, and nodraw `func_brush` models have real bounds too.
+- Hulls, in the BSP and in `*coll` keys, now write a four-sided face as two triangles unless it
+  is a parallelogram: the quad record cannot hold any other shape.
+- `validate_records.py` warns about the solid bit and about nodes that hide contents.
+
+**In game** (R5Reloaded client, `F:/mrvn-light-ab/apex02/probe*.py`, results in
+`F:/mrvn-light-ab/apex07/probe-p6`, `-p9` and `-r1`):
+
+- 24 blocks, one per contents value, traced with 8 script masks and 30 single bits: all 912
+  traces hit exactly when contents and mask share a bit.
+- Wingman bullets and frag grenades stop at solid, glass, grate floors and bullet clip, and pass the
+  other clips, sight and sound blockers and water. Bullets pass chain link; grenades bounce off.
+- A `func_brush` parented to a script mover, moved 300 units and turned 90 degrees, is where it
+  should be in the server's and the client's traces. So is one that a `script_mover_lightweight`
+  in the map links to (`link_to_guid_0`, `parent_linked_ents` 1), with no script needed.
+- A `prop_door` in the map opens, closes and collides in both states on both sides. The door
+  is 60 units wide and hangs to one side of its origin.
+- Ziplines: a sloped and a vertical one (`ZiplineVertical` 1, end 60 units above the floor) draw
+  and carry a player to the end. Mounting with the use key works, and so does opening and
+  closing the door with it.
+- Triggers with retail's keys: `trigger_multiple`, `_slip`, `_hurt` (100 to 45 health in 5 s at
+  damage 10) and `_out_of_bounds` (dead within 18 s) report a touch inside and none outside.
+  A grapple aimed into `trigger_no_grapple` is refused, and pulls the player 400 units beside
+  it; on World's Edge, 6 of 8 hooks inside the triggers' boxes were refused and 7 of 8 outside
+  pulled. `trigger_no_zipline` is written as in retail, but its effect is not proven:
+  `ZiplineGrenadeHasValidSpot()` was false everywhere, also on the retail Firing Range.
+- Two Season 30 maps (Firing Range, Thunderdome) use the same masks, so Flowstate needs no other.
+
 ## Open work, in order
 
 1. **Lightmap quality.** Patch and prop occlusion, bounce light, and filtering
    of the 32-ray sky term (jagged bands show on some walls).
-2. **Brush entities.** `func_brush` works; doors and other movers through the
-   `*coll` entity collision path.
+2. **Brush entities.** `func_brush`, doors and movers work (see above).
 3. **Cells and portals.** The object tree is retail-shaped with one cell;
    measure culling with several cells on a large map. Trees allow 22-bit
    (4,194,303) node and reference indices.

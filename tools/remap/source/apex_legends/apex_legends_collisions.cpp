@@ -25,6 +25,7 @@
 #include "../remap.h"
 #include "../bspfile_abstract.h"
 #include "../respawn/apex_surface_types.h"
+#include <functional>
 #include <ctime>
 #include <algorithm>
 #include <numeric>
@@ -129,7 +130,7 @@ namespace {
         std::vector<int> staticPropIndices;
         std::vector<int> heightfieldIndices;
         bool isLeaf = false;
-        int contentFlags = CONTENTS_SOLID;
+        int contentFlags = 0;   // everything below the node, as in retail
         int preferredLeafType = BVH4_TYPE_TRISTRIP;
     };
 
@@ -149,6 +150,49 @@ namespace {
     // Map from (surfaceFlags, contentFlags, surfaceName, surfaceType) to surface property index
     // This ensures we don't emit duplicate surface property entries
     std::map<std::tuple<uint16_t, int, std::string, int>, int> g_surfacePropertyMap;
+
+    // No retail S3 map has CONTENTS_SOLID (0x1): solid surfaces list what they stop, bit by bit.
+    // Counted on five retail maps; 0x1 also matches every trace mask, so glass blocked sight.
+    constexpr int CLIPS = CONTENTS_PLAYERCLIP | CONTENTS_MONSTERCLIP | CONTENTS_TITANCLIP | CONTENTS_OPERATORCLIP;
+    constexpr int CONTENTS_APEX_SOLID = CLIPS | CONTENTS_BULLETCLIP | CONTENTS_PHYSICSCLIP | CONTENTS_OCCLUDESOUND
+                                      | CONTENTS_OPAQUE | CONTENTS_BLOCKLOS;                                         // 0xEB1280
+    constexpr int CONTENTS_APEX_CLEAR = CLIPS | CONTENTS_BULLETCLIP | CONTENTS_PHYSICSCLIP | CONTENTS_OCCLUDESOUND
+                                      | CONTENTS_WINDOW_NOCOLLIDE;                                                   // 0xE31240
+    constexpr int CONTENTS_APEX_FENCE = CLIPS | CONTENTS_PHYSICSCLIP | CONTENTS_WINDOW_NOCOLLIDE | CONTENTS_GRATE;   // 0xA30248
+
+    // Contents of a material as retail writes them
+    int CollisionContents(const shaderInfo_t &shader) {
+        int contents = shader.contentFlags;
+        if (!(contents & CONTENTS_SOLID)) {
+            return contents;
+        }
+        contents &= ~CONTENTS_SOLID;
+        if (contents & CONTENTS_GRATE) {
+            return contents | CONTENTS_APEX_FENCE;      // chain link: bullets and sight pass
+        }
+        if ((shader.compileFlags & (C_TRANSLUCENT | C_ALPHASHADOW)) && !(contents & CONTENTS_OPAQUE)) {
+            return contents | CONTENTS_APEX_CLEAR;      // glass, floor grates: sight passes
+        }
+        contents |= CONTENTS_APEX_SOLID;
+        return (shader.compileFlags & C_SKY) || (shader.surfaceFlags & S_SKY) ? contents | CONTENTS_NOCLIMB : contents;
+    }
+
+    // Collision surface flags of a material as retail writes them (five maps): the vertex type,
+    // sky 0x404 (what a trace's hitSky reads), translucent 0x10, nodraw 0x680, clip and sight blockers 0x480
+    int CollisionSurfaceFlags(const shaderInfo_t &shader) {
+        constexpr int SURF_NODRAW = 0x80;
+        const int flags = shader.surfaceFlags;
+        if ((shader.compileFlags & C_SKY) || (flags & S_SKY)) {
+            return S_SKY | S_VERTEX_UNLIT;
+        }
+        if (shader.compileFlags & C_NODRAW) {
+            constexpr int BLOCKERS = CLIPS | CONTENTS_BULLETCLIP | CONTENTS_BLOCKLOS | CONTENTS_NOCLIMB;
+            const int contents = shader.contentFlags;
+            const bool blocker = (contents & BLOCKERS) && !(contents & ~BLOCKERS);
+            return SURF_NODRAW | (blocker ? S_VERTEX_UNLIT : S_VERTEX_UNLIT_TS);
+        }
+        return shader.compileFlags & C_TRANSLUCENT ? flags | S_TRANSLUCENT : flags;
+    }
 
     // Surface type of a material: its $surfaceprop, or retail's type for clip and sky surfaces
     int SurfaceTypeOf(const shaderInfo_t &shader) {
@@ -600,7 +644,7 @@ namespace {
         hull.scale = maxExtent / 65536.0f;
         if (hull.scale < 1e-6f) hull.scale = 1.0f;
 
-        hull.contentFlags = CONTENTS_SOLID;
+        hull.contentFlags = CONTENTS_APEX_SOLID;
 
         return EmitConvexHullLeaf(hull, 0);
     }
@@ -827,9 +871,6 @@ namespace {
         for (int idx : triIndices) {
             g_bvhBuildNodes[nodeIndex].contentFlags |= g_collisionTris[idx].contentFlags;
         }
-        if (g_bvhBuildNodes[nodeIndex].contentFlags == 0) {
-            g_bvhBuildNodes[nodeIndex].contentFlags = CONTENTS_SOLID;
-        }
 
         if (FitsOneLeaf(triIndices) || depth >= MAX_BVH_DEPTH) {
             g_bvhBuildNodes[nodeIndex].isLeaf = true;
@@ -860,9 +901,6 @@ namespace {
                     g_bvhBuildNodes[leafIndex].contentFlags = 0;
                     for (int idx : partitions[i]) {
                         g_bvhBuildNodes[leafIndex].contentFlags |= g_collisionTris[idx].contentFlags;
-                    }
-                    if (g_bvhBuildNodes[leafIndex].contentFlags == 0) {
-                        g_bvhBuildNodes[leafIndex].contentFlags = CONTENTS_SOLID;
                     }
                     g_bvhBuildNodes[nodeIndex].childIndices[i] = leafIndex;
                     g_bvhBuildNodes[nodeIndex].childTypes[i] = SelectBestLeafType(partitions[i], g_bvhBuildNodes[leafIndex].preferredLeafType);
@@ -902,7 +940,8 @@ namespace {
             bounds.maxs = Vec3Max(bounds.maxs, g_collisionStaticProps[idx].bounds.maxs);
         }
         g_bvhBuildNodes[nodeIndex].bounds = bounds;
-        g_bvhBuildNodes[nodeIndex].contentFlags = CONTENTS_SOLID;
+        // Retail has the models' own contents here; this is all of them together (five maps)
+        g_bvhBuildNodes[nodeIndex].contentFlags = CONTENTS_APEX_SOLID | CONTENTS_APEX_CLEAR;
 
         // Up to 4 props can be direct children of one node (each as a STATICPROP leaf)
         if (propIndices.size() <= 4 || depth >= MAX_BVH_DEPTH) {
@@ -1053,10 +1092,11 @@ namespace {
         return bspNodeIndex;
     }
 
-    // Contents that make a collision triangle. Retail Apex BSPs hold player and monster
-    // clip (0x10000, 0x20000) and water (0x20) masks besides solid ones.
-    constexpr int COLLISION_CONTENTS = CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_MONSTERCLIP
-                                     | CONTENTS_WATER | CONTENTS_SLIME;
+    // Contents that make a collision triangle. Retail has surfaces with only a clip, water,
+    // sight, bullet, sound or airdrop bit; detail and translucent alone mean nothing.
+    constexpr int COLLISION_CONTENTS = CONTENTS_SOLID | CONTENTS_APEX_SOLID | CONTENTS_APEX_CLEAR | CONTENTS_APEX_FENCE
+                                     | CONTENTS_WATER | CONTENTS_SLIME | CONTENTS_SOUNDTRIGGER | CONTENTS_NOCLIMB
+                                     | CONTENTS_NOGRAPPLE | CONTENTS_NOAIRDROP | CONTENTS_BLOCK_PING;
 
     void AddCollisionTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c,
                               int contentFlags, int surfaceFlags, int surfPropIdx, int &skippedDegenerate) {
@@ -1127,13 +1167,13 @@ namespace {
                 continue;
             }
 
-            int contentFlags = CONTENTS_SOLID;
+            int contentFlags = CONTENTS_APEX_SOLID;
             int surfaceFlags = 0;
             const char* surfaceName = "concrete";
             
             if (mesh.shaderInfo) {
-                contentFlags = mesh.shaderInfo->contentFlags;
-                surfaceFlags = mesh.shaderInfo->surfaceFlags;
+                contentFlags = CollisionContents(*mesh.shaderInfo);
+                surfaceFlags = CollisionSurfaceFlags(*mesh.shaderInfo);
                 surfaceName = mesh.shaderInfo->shader.c_str();
 
                 if (!(contentFlags & COLLISION_CONTENTS)) {
@@ -1156,7 +1196,8 @@ namespace {
         }
 
         // Nodraw faces make no render mesh (Shared::MakeMeshes), so their collision
-        // comes from the brush sides: player and monster clip, caulk, water, slime.
+        // comes from the brush sides: player and monster clip, caulk, water, slime. So does sky,
+        // which retail makes solid (0x404 surfaces in all five maps counted).
         // Triggers and volumes keep their own inline collision (SerializeCollisionToEntity).
         if (ApexLegends::EntityNeedsInlineCollision(entity)) {
             return;
@@ -1167,14 +1208,14 @@ namespace {
             }
             for (const side_t &side : brush.sides) {
                 if (side.bevel || !side.shaderInfo || side.winding.size() < 3
-                 || !(side.shaderInfo->compileFlags & C_NODRAW) || (side.shaderInfo->compileFlags & C_SKY)) {
+                 || !(side.shaderInfo->compileFlags & (C_NODRAW | C_SKY))) {
                     continue;
                 }
-                const int contentFlags = side.shaderInfo->contentFlags;
+                const int contentFlags = CollisionContents(*side.shaderInfo);
                 if (!(contentFlags & COLLISION_CONTENTS)) {
                     continue;
                 }
-                const int surfaceFlags = side.shaderInfo->surfaceFlags;
+                const int surfaceFlags = CollisionSurfaceFlags(*side.shaderInfo);
                 const int surfPropIdx = EmitSurfaceProperty(surfaceFlags, contentFlags, side.shaderInfo->shader.c_str(),
                                                             SurfaceTypeOf(*side.shaderInfo));
                 // Same winding order as the render meshes of MakeMeshes.
@@ -1185,6 +1226,316 @@ namespace {
                 }
             }
         }
+    }
+}
+
+namespace {
+    struct BrushHull {
+        std::vector<Vector3> vertices;
+        std::vector<std::vector<int>> sideWindings;  // full winding per brush side
+        MinMax bounds;
+    };
+
+    // The convex hull of each brush, and the bounds of all of them
+    std::vector<BrushHull> BrushHulls(const entity_t &entity, MinMax &entityBounds) {
+        std::vector<BrushHull> hulls;
+        for (const brush_t &brush : entity.brushes) {
+            BrushHull hull;
+            std::map<std::tuple<float, float, float>, int> vertexMap;
+
+            for (const side_t &side : brush.sides) {
+                if (side.winding.size() < 3) continue;
+
+                std::vector<int> sideIndices;
+                for (const Vector3 &v : side.winding) {
+                    auto key = std::make_tuple(v.x(), v.y(), v.z());
+                    auto it = vertexMap.find(key);
+                    if (it == vertexMap.end()) {
+                        int idx = static_cast<int>(hull.vertices.size());
+                        vertexMap[key] = idx;
+                        hull.vertices.push_back(v);
+                        hull.bounds.extend(v);
+                        entityBounds.extend(v);
+                        sideIndices.push_back(idx);
+                    } else {
+                        sideIndices.push_back(it->second);
+                    }
+                }
+
+                if (sideIndices.size() >= 3) {
+                    hull.sideWindings.push_back(sideIndices);
+                }
+            }
+
+            if (!hull.vertices.empty() && !hull.sideWindings.empty()) {
+                hulls.push_back(std::move(hull));
+            }
+        }
+        return hulls;
+    }
+
+    // Quad polys hold three corners; the fourth is v1 + v2 - v0. Retail writes other quads as triangles.
+    bool Parallelogram(const BrushHull &hull, const std::vector<int> &winding) {
+        const Vector3 gap = hull.vertices[winding[0]] + hull.vertices[winding[2]]
+                          - hull.vertices[winding[1]] - hull.vertices[winding[3]];
+        return vector3_length(gap) < 0.1f;
+    }
+
+    /* Leaf format (from engine):
+       +0x00: uint8 numVerts, numFaces, numTriFaces, numPolyFaces
+       +0x04: float origin[3], scale  (hull-local decode for packed int16 verts)
+       +0x14: int16[3] * numVerts     (6 bytes each, consecutive)
+       Then: face indices (3 bytes per face, padded to 4)
+       Then: face polygon data (CollLeafPoly_s)
+       Then: uint32 trailing surfProp word */
+    void AppendHullLeaf(std::vector<uint8_t> &leafDataBytes, const BrushHull &hull, int surfPropIdx) {
+        auto pushU8 = [&leafDataBytes](uint8_t val) {
+            leafDataBytes.push_back(val);
+        };
+        auto pushU32 = [&leafDataBytes](uint32_t val) {
+            uint8_t b[4];
+            memcpy(b, &val, 4);
+            leafDataBytes.insert(leafDataBytes.end(), b, b + 4);
+        };
+        auto pushF32 = [&leafDataBytes](float val) {
+            uint8_t b[4];
+            memcpy(b, &val, 4);
+            leafDataBytes.insert(leafDataBytes.end(), b, b + 4);
+        };
+        auto pushI16 = [&leafDataBytes](int16_t val) {
+            uint8_t b[2];
+            memcpy(b, &val, 2);
+            leafDataBytes.insert(leafDataBytes.end(), b, b + 2);
+        };
+
+        int numVerts = std::min(static_cast<int>(hull.vertices.size()), 255);
+
+        /* Categorize faces and build poly entries.
+           Face indices: 1 per brush side (3 verts defining face plane).
+           Tri polys: for 3-vert faces + fan-triangulated 5+-vert faces.
+           Quad polys: for 4-vert faces (parallelogram encoding). */
+        struct PolyEntry { int v0, v1, v2; };
+
+        std::vector<std::array<int, 3>> faceIndices;
+        std::vector<PolyEntry> triPolys;
+        std::vector<PolyEntry> quadPolys;
+
+        for (const auto &winding : hull.sideWindings) {
+            int n = static_cast<int>(winding.size());
+            if (n < 3) continue;
+
+            /* Find vertex with minimum index to satisfy unsigned delta encoding */
+            int minPos = 0;
+            for (int i = 1; i < n; i++)
+                if (winding[i] < winding[minPos]) minPos = i;
+
+            /* Radiant windings are CW viewed from outside (outward normal side).
+               The engine containment test computes cross(v1-v0, v2-v0) and needs
+               it to point OUTWARD.  For CW winding, using {v0, prev, next} gives
+               cross(prev-v0, next-v0) = outward normal. */
+            if (n == 3) {
+                int a = winding[minPos];
+                int b = winding[(minPos + 1) % 3];  /* next */
+                int c = winding[(minPos + 2) % 3];  /* prev */
+                faceIndices.push_back({a, c, b});    /* {min, prev, next} → outward normal */
+                triPolys.push_back({a, b, c});       /* poly data: winding order for surface */
+            } else if (n == 4 && Parallelogram(hull, winding)) {
+                int v0 = winding[minPos];
+                int v1 = winding[(minPos + 1) % 4];  /* next */
+                int v2 = winding[(minPos + 3) % 4];  /* prev */
+                /* derived v3 = winding[(minPos+2)%4] = v2+v1-v0 (parallelogram) */
+                faceIndices.push_back({v0, v2, v1});  /* {min, prev, next} → outward normal */
+                quadPolys.push_back({v0, v1, v2});    /* poly data unchanged */
+            } else {
+                /* other polygons: fan-triangulate for polys, face uses prev/next */
+                std::vector<int> rot;
+                rot.reserve(n);
+                for (int i = 0; i < n; i++)
+                    rot.push_back(winding[(minPos + i) % n]);
+                faceIndices.push_back({rot[0], rot[n - 1], rot[1]});  /* {min, prev, next} */
+                for (int i = 1; i + 1 < n; i++)
+                    triPolys.push_back({rot[0], rot[i], rot[i + 1]});
+            }
+        }
+
+        /* Sort polys by v0 for delta encoding */
+        std::sort(triPolys.begin(), triPolys.end(),
+            [](const PolyEntry &a, const PolyEntry &b) { return a.v0 < b.v0; });
+        std::sort(quadPolys.begin(), quadPolys.end(),
+            [](const PolyEntry &a, const PolyEntry &b) { return a.v0 < b.v0; });
+
+        int numFaces = std::min(static_cast<int>(faceIndices.size()), 255);
+        int numTriSets  = triPolys.empty()  ? 0 : (static_cast<int>(triPolys.size())  + 15) / 16;
+        int numQuadSets = quadPolys.empty() ? 0 : (static_cast<int>(quadPolys.size()) + 15) / 16;
+
+        /* header: 4 bytes */
+        pushU8(static_cast<uint8_t>(numVerts));
+        pushU8(static_cast<uint8_t>(numFaces));
+        pushU8(static_cast<uint8_t>(numTriSets));
+        pushU8(static_cast<uint8_t>(numQuadSets));
+
+        /* hull-local origin + scale */
+        Vector3 hCenter  = (hull.bounds.mins + hull.bounds.maxs) * 0.5f;
+        Vector3 hAbsMax(
+            std::max(std::abs(hull.bounds.mins.x() - hCenter.x()),
+                     std::abs(hull.bounds.maxs.x() - hCenter.x())),
+            std::max(std::abs(hull.bounds.mins.y() - hCenter.y()),
+                     std::abs(hull.bounds.maxs.y() - hCenter.y())),
+            std::max(std::abs(hull.bounds.mins.z() - hCenter.z()),
+                     std::abs(hull.bounds.maxs.z() - hCenter.z()))
+        );
+        float hMaxCoord = std::max({ hAbsMax.x(), hAbsMax.y(), hAbsMax.z(), 1.0f });
+        float hScale = hMaxCoord / (32000.0f * 65536.0f);
+
+        pushF32(hCenter.x());
+        pushF32(hCenter.y());
+        pushF32(hCenter.z());
+        pushF32(hScale);
+
+        /* pack vertices as int16[3] (6 bytes each) */
+        float invHScale = 1.0f / (hScale * 65536.0f);
+        for (int i = 0; i < numVerts; i++) {
+            const Vector3 &v = hull.vertices[i];
+            auto clampI16 = [](double val) -> int16_t {
+                if (val < -32768.0) val = -32768.0;
+                if (val >  32767.0) val =  32767.0;
+                return static_cast<int16_t>(val);
+            };
+            pushI16(clampI16((v.x() - hCenter.x()) * invHScale));
+            pushI16(clampI16((v.y() - hCenter.y()) * invHScale));
+            pushI16(clampI16((v.z() - hCenter.z()) * invHScale));
+        }
+
+        /* face indices – 3 bytes per face, padded to 4 */
+        for (int i = 0; i < numFaces; i++) {
+            pushU8(static_cast<uint8_t>(faceIndices[i][0]));
+            pushU8(static_cast<uint8_t>(faceIndices[i][1]));
+            pushU8(static_cast<uint8_t>(faceIndices[i][2]));
+        }
+        while (leafDataBytes.size() % 4 != 0) pushU8(0);
+
+        /* Triangle poly sets (engine HullPolys_4_ format):
+           Per-entry: v0delta(11) | d1(9) | d2(9) | reserved(3) */
+        {
+            int idx = 0;
+            for (int s = 0; s < numTriSets; s++) {
+                int count = std::min(16, static_cast<int>(triPolys.size()) - idx);
+                uint16_t headerLow = static_cast<uint16_t>((surfPropIdx & 0xFFF) | (((count - 1) & 0xF) << 12));
+                pushU32(static_cast<uint32_t>(headerLow));
+
+                uint32_t runBase = 0;
+                for (int i = 0; i < count; i++) {
+                    const auto &t = triPolys[idx + i];
+                    uint32_t v0delta = static_cast<uint32_t>(t.v0) - runBase;
+                    uint32_t d1 = static_cast<uint32_t>(t.v1 - t.v0 - 1);
+                    uint32_t d2 = static_cast<uint32_t>(t.v2 - t.v0 - 1);
+                    pushU32((v0delta & 0x7FF) | ((d1 & 0x1FF) << 11) | ((d2 & 0x1FF) << 20));
+                    runBase = static_cast<uint32_t>(t.v0);
+                }
+                idx += count;
+            }
+        }
+
+        /* Quad poly sets (engine HullPolys_6_ format):
+           Per-entry: v0delta(10) | d1(9) | d2(9) | reserved(4) */
+        {
+            int idx = 0;
+            for (int s = 0; s < numQuadSets; s++) {
+                int count = std::min(16, static_cast<int>(quadPolys.size()) - idx);
+                uint16_t headerLow = static_cast<uint16_t>((surfPropIdx & 0xFFF) | (((count - 1) & 0xF) << 12));
+                pushU32(static_cast<uint32_t>(headerLow));
+
+                uint32_t runBase = 0;
+                for (int i = 0; i < count; i++) {
+                    const auto &q = quadPolys[idx + i];
+                    uint32_t v0delta = static_cast<uint32_t>(q.v0) - runBase;
+                    uint32_t d1 = static_cast<uint32_t>(q.v1 - q.v0 - 1);
+                    uint32_t d2 = static_cast<uint32_t>(q.v2 - q.v0 - 1);
+                    pushU32((v0delta & 0x3FF) | ((d1 & 0x1FF) << 10) | ((d2 & 0x1FF) << 19));
+                    runBase = static_cast<uint32_t>(q.v0);
+                }
+                idx += count;
+            }
+        }
+    }
+}
+
+namespace {
+    // Collision of a trigger that keeps its brush model (trigger_no_grapple): one convex hull a brush, as in
+    // retail. The engine asks whether a point is inside, which a shell of triangles does not answer.
+    void EmitHullBVH(ApexLegends::Model_t &model, const entity_t &entity) {
+        MinMax bounds;
+        std::vector<BrushHull> hulls = BrushHulls(entity, bounds);
+        MinMax overall;
+        for (BrushHull &hull : hulls) {
+            hull.bounds = MinMax();
+            for (Vector3 &v : hull.vertices) {
+                v = v - ApexLegends::modelOrigin;
+                hull.bounds.extend(v);
+            }
+            overall.extend(hull.bounds);
+        }
+        float reach = 1.0f;
+        for (int axis = 0; axis < 3; axis++) {
+            reach = std::max({reach, std::abs(overall.mins[axis]), std::abs(overall.maxs[axis])});
+        }
+        g_bvhOrigin = Vector3(0, 0, 0);
+        g_bvhScale = reach / (32000.0f * 65536.0f);
+        g_bvhEmptyBounds.mins = overall.maxs;
+        g_bvhEmptyBounds.maxs = overall.mins;
+        model.origin[0] = model.origin[1] = model.origin[2] = 0.0f;
+        model.scale = g_bvhScale;
+        model.vertexIndex = static_cast<uint32_t>(ApexLegends::Bsp::collisionVertices.size());
+        model.bvhFlags = 0;
+
+        g_surfacePropertyMap.clear();
+        const shaderInfo_t *shader = entity.brushes.front().sides.front().shaderInfo;
+        const int surface = EmitSurfaceProperty(shader ? CollisionSurfaceFlags(*shader) : S_VERTEX_UNLIT, CONTENTS_APEX_SOLID,
+                                                shader ? shader->shader.c_str() : "tools/toolstrigger", APEX_SURFACE_DEFAULT);
+
+        // A node takes up to four hulls, or the four quarters of a longer run
+        std::function<MinMax(int, std::size_t, std::size_t)> fill = [&](int index, std::size_t first, std::size_t count) {
+            MinMax boxes[4] = {g_bvhEmptyBounds, g_bvhEmptyBounds, g_bvhEmptyBounds, g_bvhEmptyBounds}, all;
+            int types[4] = {BVH4_TYPE_NONE, BVH4_TYPE_NONE, BVH4_TYPE_NONE, BVH4_TYPE_NONE}, targets[4] = {0, 0, 0, 0};
+            const std::size_t share = count <= 4 ? 1 : (count + 3) / 4;
+            for (int slot = 0; slot < 4 && slot * share < count; slot++) {
+                const std::size_t at = first + slot * share, size = std::min(share, count - slot * share);
+                if (count <= 4) {
+                    std::vector<uint8_t> bytes;
+                    AppendHullLeaf(bytes, hulls[at], surface);
+                    types[slot] = BVH4_TYPE_CONVEXHULL;
+                    targets[slot] = static_cast<int>(ApexLegends::Bsp::bvhLeafDatas.size() - g_modelBVHLeafBase);
+                    for (std::size_t i = 0; i < bytes.size(); i += 4) {
+                        int32_t word;
+                        memcpy(&word, bytes.data() + i, 4);
+                        ApexLegends::Bsp::bvhLeafDatas.push_back(word);
+                    }
+                    boxes[slot] = hulls[at].bounds;
+                } else {
+                    const int child = static_cast<int>(ApexLegends::Bsp::bvhNodes.size());
+                    ApexLegends::Bsp::bvhNodes.push_back(ZeroedRecord<ApexLegends::BVHNode_t>());
+                    types[slot] = BVH4_TYPE_NODE;
+                    targets[slot] = child - g_modelBVHNodeBase;
+                    boxes[slot] = fill(child, at, size);
+                }
+                all.extend(boxes[slot]);
+            }
+            ApexLegends::BVHNode_t &node = ApexLegends::Bsp::bvhNodes[index];
+            node.cmIndex = ApexLegends::EmitContentsMask(CONTENTS_APEX_SOLID);
+            node.childType0 = types[0];
+            node.childType1 = types[1];
+            node.childType2 = types[2];
+            node.childType3 = types[3];
+            node.index0 = targets[0];
+            node.index1 = targets[1];
+            node.index2 = targets[2];
+            node.index3 = targets[3];
+            PackBoundsToInt16(boxes, node.bounds);
+            return all;
+        };
+        const int root = static_cast<int>(ApexLegends::Bsp::bvhNodes.size());
+        ApexLegends::Bsp::bvhNodes.push_back(ZeroedRecord<ApexLegends::BVHNode_t>());
+        fill(root, 0, hulls.size());
     }
 }
 
@@ -1205,6 +1556,12 @@ void ApexLegends::EmitBVHNode(const entity_t &entity) {
     g_modelBVHNodeBase = static_cast<uint32_t>(model.bvhNodeIndex);
     g_modelBVHLeafBase = static_cast<uint32_t>(model.bvhLeafIndex);
 
+    if (striEqualPrefix(entity.classname(), "trigger_") && !entity.brushes.empty() && !entity.brushes.front().sides.empty()
+     && !EntityNeedsInlineCollision(entity)) {
+        EmitHullBVH(model, entity);
+        return;
+    }
+
     CollectTrianglesFromMeshes(entity);
 
     bool hasTris = !g_collisionTris.empty();
@@ -1217,7 +1574,7 @@ void ApexLegends::EmitBVHNode(const entity_t &entity) {
         model.bvhFlags = 0;
         ApexLegends::BVHNode_t& node = ApexLegends::Bsp::bvhNodes.emplace_back();
         memset(&node, 0, sizeof(node));
-        node.cmIndex = EmitContentsMask(CONTENTS_SOLID);
+        node.cmIndex = EmitContentsMask(CONTENTS_APEX_SOLID);
         node.childType0 = BVH4_TYPE_NONE;
         node.childType1 = BVH4_TYPE_NONE;
         node.childType2 = BVH4_TYPE_NONE;
@@ -1306,7 +1663,7 @@ void ApexLegends::EmitBVHNode(const entity_t &entity) {
         g_bvhBuildNodes.emplace_back();
         g_bvhBuildNodes[rootBuildIndex].bounds = overallBounds;
         g_bvhBuildNodes[rootBuildIndex].isLeaf = false;
-        g_bvhBuildNodes[rootBuildIndex].contentFlags = CONTENTS_SOLID;
+        g_bvhBuildNodes[rootBuildIndex].contentFlags = g_bvhBuildNodes[triRootIndex].contentFlags | g_bvhBuildNodes[propRootIndex].contentFlags;
         g_bvhBuildNodes[rootBuildIndex].childIndices[0] = triRootIndex;
         g_bvhBuildNodes[rootBuildIndex].childTypes[0] = BVH4_TYPE_NODE;
         g_bvhBuildNodes[rootBuildIndex].childIndices[1] = propRootIndex;
@@ -1321,7 +1678,7 @@ void ApexLegends::EmitBVHNode(const entity_t &entity) {
         Sys_Warning("BVH build failed, emitting empty node\n");
         ApexLegends::BVHNode_t& node = ApexLegends::Bsp::bvhNodes.emplace_back();
         memset(&node, 0, sizeof(node));
-        node.cmIndex = EmitContentsMask(CONTENTS_SOLID);
+        node.cmIndex = EmitContentsMask(CONTENTS_APEX_SOLID);
         node.childType0 = BVH4_TYPE_NONE;
         node.childType1 = BVH4_TYPE_NONE;
         node.childType2 = BVH4_TYPE_NONE;
@@ -1408,49 +1765,9 @@ void ApexLegends::SerializeCollisionToEntity(entity_t &entity) {
     }
 
     /* ---- collect per-brush convex hull geometry ---- */
-    struct BrushHull {
-        std::vector<Vector3> vertices;
-        std::vector<std::vector<int>> sideWindings;  // full winding per brush side
-        MinMax bounds;
-    };
-
-    std::vector<BrushHull> hulls;
-
-    /* compute entity origin from brush geometry for the "origin" key */
+    /* bounds give the "origin" key */
     MinMax entityBounds;
-
-    for (const brush_t &brush : entity.brushes) {
-        BrushHull hull;
-        std::map<std::tuple<float, float, float>, int> vertexMap;
-
-        for (const side_t &side : brush.sides) {
-            if (side.winding.size() < 3) continue;
-
-            std::vector<int> sideIndices;
-            for (const Vector3 &v : side.winding) {
-                auto key = std::make_tuple(v.x(), v.y(), v.z());
-                auto it = vertexMap.find(key);
-                if (it == vertexMap.end()) {
-                    int idx = static_cast<int>(hull.vertices.size());
-                    vertexMap[key] = idx;
-                    hull.vertices.push_back(v);
-                    hull.bounds.extend(v);
-                    entityBounds.extend(v);
-                    sideIndices.push_back(idx);
-                } else {
-                    sideIndices.push_back(it->second);
-                }
-            }
-
-            if (sideIndices.size() >= 3) {
-                hull.sideWindings.push_back(sideIndices);
-            }
-        }
-
-        if (!hull.vertices.empty() && !hull.sideWindings.empty()) {
-            hulls.push_back(std::move(hull));
-        }
-    }
+    std::vector<BrushHull> hulls = BrushHulls(entity, entityBounds);
 
     if (hulls.empty()) {
         return;
@@ -1487,187 +1804,12 @@ void ApexLegends::SerializeCollisionToEntity(entity_t &entity) {
     float bvhScale = maxCoord / (32000.0f * 65536.0f);
 
     /* ---- build convex-hull leaf data ---- */
-    /* Leaf format (from engine):
-       +0x00: uint8 numVerts, numFaces, numTriFaces, numPolyFaces
-       +0x04: float origin[3], scale  (hull-local decode for packed int16 verts)
-       +0x14: int16[3] * numVerts     (6 bytes each, consecutive)
-       Then: face indices (3 bytes per face, padded to 4)
-       Then: face polygon data (CollLeafPoly_s)
-       Then: uint32 trailing surfProp word */
     std::vector<uint8_t> leafDataBytes;
     std::vector<uint32_t> leafDataOffsets;
 
-    auto pushU8 = [&leafDataBytes](uint8_t val) {
-        leafDataBytes.push_back(val);
-    };
-    auto pushU32 = [&leafDataBytes](uint32_t val) {
-        uint8_t b[4];
-        memcpy(b, &val, 4);
-        leafDataBytes.insert(leafDataBytes.end(), b, b + 4);
-    };
-    auto pushF32 = [&leafDataBytes](float val) {
-        uint8_t b[4];
-        memcpy(b, &val, 4);
-        leafDataBytes.insert(leafDataBytes.end(), b, b + 4);
-    };
-    auto pushI16 = [&leafDataBytes](int16_t val) {
-        uint8_t b[2];
-        memcpy(b, &val, 2);
-        leafDataBytes.insert(leafDataBytes.end(), b, b + 2);
-    };
-
-    for (const auto &hull : hulls) {
+    for (const BrushHull &hull : hulls) {
         leafDataOffsets.push_back(static_cast<uint32_t>(leafDataBytes.size()));
-
-        int numVerts = std::min(static_cast<int>(hull.vertices.size()), 255);
-
-        /* Categorize faces and build poly entries.
-           Face indices: 1 per brush side (3 verts defining face plane).
-           Tri polys: for 3-vert faces + fan-triangulated 5+-vert faces.
-           Quad polys: for 4-vert faces (parallelogram encoding). */
-        struct PolyEntry { int v0, v1, v2; };
-
-        std::vector<std::array<int, 3>> faceIndices;
-        std::vector<PolyEntry> triPolys;
-        std::vector<PolyEntry> quadPolys;
-
-        for (const auto &winding : hull.sideWindings) {
-            int n = static_cast<int>(winding.size());
-            if (n < 3) continue;
-
-            /* Find vertex with minimum index to satisfy unsigned delta encoding */
-            int minPos = 0;
-            for (int i = 1; i < n; i++)
-                if (winding[i] < winding[minPos]) minPos = i;
-
-            /* Radiant windings are CW viewed from outside (outward normal side).
-               The engine containment test computes cross(v1-v0, v2-v0) and needs
-               it to point OUTWARD.  For CW winding, using {v0, prev, next} gives
-               cross(prev-v0, next-v0) = outward normal. */
-            if (n == 3) {
-                int a = winding[minPos];
-                int b = winding[(minPos + 1) % 3];  /* next */
-                int c = winding[(minPos + 2) % 3];  /* prev */
-                faceIndices.push_back({a, c, b});    /* {min, prev, next} → outward normal */
-                triPolys.push_back({a, b, c});       /* poly data: winding order for surface */
-            } else if (n == 4) {
-                int v0 = winding[minPos];
-                int v1 = winding[(minPos + 1) % 4];  /* next */
-                int v2 = winding[(minPos + 3) % 4];  /* prev */
-                /* derived v3 = winding[(minPos+2)%4] = v2+v1-v0 (parallelogram) */
-                faceIndices.push_back({v0, v2, v1});  /* {min, prev, next} → outward normal */
-                quadPolys.push_back({v0, v1, v2});    /* poly data unchanged */
-            } else {
-                /* 5+ vertex polygon: fan-triangulate for polys, face uses prev/next */
-                std::vector<int> rot;
-                rot.reserve(n);
-                for (int i = 0; i < n; i++)
-                    rot.push_back(winding[(minPos + i) % n]);
-                faceIndices.push_back({rot[0], rot[n - 1], rot[1]});  /* {min, prev, next} */
-                for (int i = 1; i + 1 < n; i++)
-                    triPolys.push_back({rot[0], rot[i], rot[i + 1]});
-            }
-        }
-
-        /* Sort polys by v0 for delta encoding */
-        std::sort(triPolys.begin(), triPolys.end(),
-            [](const PolyEntry &a, const PolyEntry &b) { return a.v0 < b.v0; });
-        std::sort(quadPolys.begin(), quadPolys.end(),
-            [](const PolyEntry &a, const PolyEntry &b) { return a.v0 < b.v0; });
-
-        int numFaces = std::min(static_cast<int>(faceIndices.size()), 255);
-        int numTriSets  = triPolys.empty()  ? 0 : (static_cast<int>(triPolys.size())  + 15) / 16;
-        int numQuadSets = quadPolys.empty() ? 0 : (static_cast<int>(quadPolys.size()) + 15) / 16;
-
-        /* header: 4 bytes */
-        pushU8(static_cast<uint8_t>(numVerts));
-        pushU8(static_cast<uint8_t>(numFaces));
-        pushU8(static_cast<uint8_t>(numTriSets));
-        pushU8(static_cast<uint8_t>(numQuadSets));
-
-        /* hull-local origin + scale */
-        Vector3 hCenter  = (hull.bounds.mins + hull.bounds.maxs) * 0.5f;
-        Vector3 hAbsMax(
-            std::max(std::abs(hull.bounds.mins.x() - hCenter.x()),
-                     std::abs(hull.bounds.maxs.x() - hCenter.x())),
-            std::max(std::abs(hull.bounds.mins.y() - hCenter.y()),
-                     std::abs(hull.bounds.maxs.y() - hCenter.y())),
-            std::max(std::abs(hull.bounds.mins.z() - hCenter.z()),
-                     std::abs(hull.bounds.maxs.z() - hCenter.z()))
-        );
-        float hMaxCoord = std::max({ hAbsMax.x(), hAbsMax.y(), hAbsMax.z(), 1.0f });
-        float hScale = hMaxCoord / (32000.0f * 65536.0f);
-
-        pushF32(hCenter.x());
-        pushF32(hCenter.y());
-        pushF32(hCenter.z());
-        pushF32(hScale);
-
-        /* pack vertices as int16[3] (6 bytes each) */
-        float invHScale = 1.0f / (hScale * 65536.0f);
-        for (int i = 0; i < numVerts; i++) {
-            const Vector3 &v = hull.vertices[i];
-            auto clampI16 = [](double val) -> int16_t {
-                if (val < -32768.0) val = -32768.0;
-                if (val >  32767.0) val =  32767.0;
-                return static_cast<int16_t>(val);
-            };
-            pushI16(clampI16((v.x() - hCenter.x()) * invHScale));
-            pushI16(clampI16((v.y() - hCenter.y()) * invHScale));
-            pushI16(clampI16((v.z() - hCenter.z()) * invHScale));
-        }
-
-        /* face indices – 3 bytes per face, padded to 4 */
-        for (int i = 0; i < numFaces; i++) {
-            pushU8(static_cast<uint8_t>(faceIndices[i][0]));
-            pushU8(static_cast<uint8_t>(faceIndices[i][1]));
-            pushU8(static_cast<uint8_t>(faceIndices[i][2]));
-        }
-        while (leafDataBytes.size() % 4 != 0) pushU8(0);
-
-        /* Triangle poly sets (engine HullPolys_4_ format):
-           Per-entry: v0delta(11) | d1(9) | d2(9) | reserved(3) */
-        {
-            int idx = 0;
-            for (int s = 0; s < numTriSets; s++) {
-                int count = std::min(16, static_cast<int>(triPolys.size()) - idx);
-                uint16_t headerLow = static_cast<uint16_t>(((count - 1) & 0xF) << 12);
-                pushU32(static_cast<uint32_t>(headerLow));
-
-                uint32_t runBase = 0;
-                for (int i = 0; i < count; i++) {
-                    const auto &t = triPolys[idx + i];
-                    uint32_t v0delta = static_cast<uint32_t>(t.v0) - runBase;
-                    uint32_t d1 = static_cast<uint32_t>(t.v1 - t.v0 - 1);
-                    uint32_t d2 = static_cast<uint32_t>(t.v2 - t.v0 - 1);
-                    pushU32((v0delta & 0x7FF) | ((d1 & 0x1FF) << 11) | ((d2 & 0x1FF) << 20));
-                    runBase = static_cast<uint32_t>(t.v0);
-                }
-                idx += count;
-            }
-        }
-
-        /* Quad poly sets (engine HullPolys_6_ format):
-           Per-entry: v0delta(10) | d1(9) | d2(9) | reserved(4) */
-        {
-            int idx = 0;
-            for (int s = 0; s < numQuadSets; s++) {
-                int count = std::min(16, static_cast<int>(quadPolys.size()) - idx);
-                uint16_t headerLow = static_cast<uint16_t>(((count - 1) & 0xF) << 12);
-                pushU32(static_cast<uint32_t>(headerLow));
-
-                uint32_t runBase = 0;
-                for (int i = 0; i < count; i++) {
-                    const auto &q = quadPolys[idx + i];
-                    uint32_t v0delta = static_cast<uint32_t>(q.v0) - runBase;
-                    uint32_t d1 = static_cast<uint32_t>(q.v1 - q.v0 - 1);
-                    uint32_t d2 = static_cast<uint32_t>(q.v2 - q.v0 - 1);
-                    pushU32((v0delta & 0x3FF) | ((d1 & 0x1FF) << 10) | ((d2 & 0x1FF) << 19));
-                    runBase = static_cast<uint32_t>(q.v0);
-                }
-                idx += count;
-            }
-        }
+        AppendHullLeaf(leafDataBytes, hull, 0);
     }
 
     /* pad leaf data to 4-byte alignment */

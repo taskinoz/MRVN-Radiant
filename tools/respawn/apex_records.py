@@ -255,6 +255,9 @@ def check_collision(l):
     boxes = nodes['bounds'].reshape(-1, 3, 2, 4)
     inverted = (boxes[:, :, 0] > boxes[:, :, 1]).any(axis=1)
     l.every(0x12, (kind != 1) | inverted | (kind == 1).all(axis=1)[:, None], 'unused child slot has a box a ray can enter', 'warning')
+    contents, leaf_words = np.resize(l[0x10]['mask'], 256), l[0x13]['word']  # 256: any index is safe
+    if (contents[l[0x11]['mask']] & 1).any():
+        l.issue('warning', 0x11, None, 'surface with the solid bit (0x1), which no retail map uses')
     seen, done = np.zeros(len(nodes), bool), set()
     for m, model in enumerate(l[0x0E]):
         root, leaf = int(model['node']), int(model['leaf'])
@@ -274,6 +277,16 @@ def check_collision(l):
                 l.error(0x12, None, f'model {m}: leaf outside BVH_LEAF_DATA')
                 break
             below = targets[kinds == 0] + root
+            # A trace skips a node whose contents it does not match, so a node holds all below it (all retail nodes).
+            rows, slots = np.nonzero((kinds >= 4) & (kinds <= 7))
+            surface = leaf_words[targets[rows, slots] + leaf] & 0x7FF
+            if len(surface) and surface.max() < len(l[0x11]):
+                hidden = np.flatnonzero(contents[l[0x11]['mask'][surface]] & ~contents[mask[front[rows]]])
+                if len(hidden):
+                    l.issue('warning', 0x12, int(front[rows[hidden[0]]]), 'node hides contents of its triangles')
+            rows = np.nonzero(kinds == 0)[0]
+            if len(below) and below.max() < len(nodes) and (contents[mask[below]] & ~contents[mask[front[rows]]]).any():
+                l.issue('warning', 0x12, None, f'model {m}: node hides contents of its children')
             parents.append(front[np.nonzero(kinds == 0)[0]])
             children.append(below)
             front = np.unique(below)

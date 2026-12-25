@@ -203,6 +203,7 @@ which refuses a mod that ships files outside its own id.
 | TF1/TFO shaders | `build_tf1_shader.py` (your HLSL to `.vcs`, through `fxc`); materials use `screenspace_general` |
 | Source 1 / Source 2 content | `source_engine.py`; Source2Viewer-CLI |
 | Navmesh | `build_navmesh.py` with the `r2navbake`/`r5navbake` libraries from `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_ain.py` (offline AIN; the packager runs it), its traces in C++ through `tools/respawn/tf1coll`; TF2: `build_tf2_ain.py` (script nodes from the Titan navmesh; `build_navmesh.py --mod` runs it) |
+| Minimap | `build_minimap.py BSP --output NEW [--repak ...]` for TF1, TF2 and Apex S3 |
 | Missing assets | TF2: `tf2_dependencies.py MOD MAP --rsx ... --strict`, for any Northstar map mod; Apex S3: `r5_dependencies.py LEVEL --rsx ... --tf2vpk ... --strict`; TF1: `build_tf1_package.py --strict` |
 | Test a finished zip | TF2: `tf2_cold_load.py MOD.zip MAP --rsx ... --output NEW` (new profile, two loads) |
 | Package | `build_northstar_test_mod.py` and the port builders (TF2), `build_tf1_package.py`, `stage_r5_map.py` (R5R), `build_flowstate_map.py` |
@@ -330,7 +331,8 @@ The full list, with the error text each one prints, is
     Keep Apex S3 at 32 lightmap pages (`_remap_luxelsize`).
 12. **Text and images.** A display name (TF2: `_english.txt` tokens; Flowstate:
     `resource/*_english.txt`), a loading screen pak `<map>_loadscreen.rpak` (1920x1080 BC1;
-    Flowstate: `--loadscreen`) and a minimap. The minimap has no tool yet.
+    Flowstate and `stage_r5_map.py`: `--loadscreen`) and a minimap: `build_minimap.py` draws it from the
+    BSP ([notes](docs/respawn/RESPAWN_MINIMAP.md); the TF1 packager runs it, Flowstate has none).
 
 ### Before calling a map done
 

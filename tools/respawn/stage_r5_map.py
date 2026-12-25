@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Package a compiled Apex v47 BSP for R5Reloaded and optionally install it.
 
-Original implementation, GPL-2.0-or-later. Python 3.10+, standard library only.
+Original implementation, GPL-2.0-or-later. Python 3.10+, standard library only
+(Pillow, numpy and RePak for a loading screen).
 
 The package holds what a native load needs and nothing game-derived:
 
@@ -12,7 +13,8 @@ The package holds what a native load needs and nothing game-derived:
   dedicated server mounts the server archive and the client mounts its own;
 * ``platform/scripts/levels/LEVEL.rson``, its settings ``.kv`` and a tiny
   server level script that prints a marker and keeps players inside the
-  compiled bounds.
+  compiled bounds;
+* on request a minimap (``build_minimap.py``) and a loading screen, as RPaks.
 
 ``--install`` copies the package into a game directory. It only accepts
 ``mp_mrvn_`` levels, refuses to replace a file it did not install earlier,
@@ -102,9 +104,13 @@ def first_spawn(spawn_ent):
     return None
 
 
-def build_package(bsp, output, level, paks=DEFAULT_PAKS):
+def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscreen=None, repak=None):
     level = level_name(level)
     bsp = bsp.resolve()
+    if minimap and not (Path(minimap) / f"{level}_minimap.rpak").is_file():
+        raise ValueError(f"{minimap} holds no minimap of {level}; run build_minimap.py with --level {level}")
+    if loadscreen and not repak:
+        raise ValueError("a loading screen needs RePak")
     if output.exists():
         raise FileExistsError(f"{output} already exists; choose a new folder")
     maps = output / "maps"
@@ -124,7 +130,25 @@ def build_package(bsp, output, level, paks=DEFAULT_PAKS):
         (maps / "navmesh").mkdir(exist_ok=True)
         shutil.copyfile(source, maps / "navmesh" / source.name.replace(source_stem, level, 1))
     files = {p.relative_to(output).as_posix(): p.read_bytes() for p in sorted(maps.rglob("*")) if p.is_file()}
-    pack_files(files, output / "vpk", f"client_{level}.bsp.pak000")
+    client = dict(files)
+    ui = output / "paks/Win64"
+    if minimap or loadscreen:
+        ui.mkdir(parents=True)
+    if minimap:
+        text = f"resource/overviews/{level}.txt"
+        client[text] = (Path(minimap) / text).read_bytes()
+        shutil.copyfile(Path(minimap) / f"{level}_minimap.rpak", ui / f"{level}_minimap.rpak")
+        paks = (*paks, f"{level}_minimap")
+    if loadscreen:
+        from PIL import Image
+        from build_minimap import image_pak
+        image = Image.open(loadscreen)
+        if image.size != (1920, 1080):
+            raise ValueError("the loading screen must be 1920x1080 pixels")
+        image_pak(image, f"loadscreens/{level}_widescreen", f"{level}_loadscreen", 8, repak, output)
+        shutil.move(output / f"{level}_loadscreen.rpak", ui)
+        shutil.rmtree(output / f"{level}_loadscreen-source")
+    pack_files(client, output / "vpk", f"client_{level}.bsp.pak000")
     pack_files(files, output / "vpk", f"server_{level}.bsp.pak000")
 
     mins, maxs = bsp_bounds(maps / f"{level}.bsp")
@@ -192,6 +216,9 @@ def main():
     parser.add_argument("--level", required=True, help="installed level name, mp_mrvn_*")
     parser.add_argument("--output", type=Path, help="new package folder")
     parser.add_argument("--pak", action="append", help="level PakList entry (repeatable)")
+    parser.add_argument("--minimap", type=Path, help="folder written by build_minimap.py for this level")
+    parser.add_argument("--loadscreen", type=Path, help="1920x1080 image shown while the map loads (needs --repak)")
+    parser.add_argument("--repak", type=Path, help="RePak executable")
     parser.add_argument("--game", type=Path, help="R5Reloaded folder for --install/--uninstall")
     parser.add_argument("--install", action="store_true")
     parser.add_argument("--uninstall", action="store_true")
@@ -200,7 +227,8 @@ def main():
     if args.uninstall:
         result["removed"] = uninstall(args.game, args.level)
     if args.bsp:
-        result["package"] = build_package(args.bsp, args.output, args.level, tuple(args.pak or DEFAULT_PAKS))
+        result["package"] = build_package(args.bsp, args.output, args.level, tuple(args.pak or DEFAULT_PAKS),
+                                          args.minimap, args.loadscreen, args.repak)
     if args.install:
         result["installed"] = install(args.output, args.game)
     print(json.dumps(result, indent=2))

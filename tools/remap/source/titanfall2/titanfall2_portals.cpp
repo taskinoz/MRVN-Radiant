@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <numeric>
+#include <queue>
 #include <string>
 #include <map>
 #include <set>
@@ -53,19 +54,33 @@ Titanfall::IndexSet_t IndexSet(const std::array<int16_t, 8> &v) {
 }
 
 struct PortalGeometry {
-    std::map<Key, uint16_t> points;
+    // The client's clipper knows corners by their index. Two cuts give the same corner a
+    // little apart, and nearly equal edges then make it lose what is behind an opening.
+    // Eight retail TF1 maps have no two corners closer than 0.0118 units; ours were 0.0002.
+    static constexpr double Weld = 0.02;
+    std::map<Key, std::vector<uint16_t>> points;  // by cubes of Weld units
     std::map<Pair, uint16_t> edges;
     std::vector<std::vector<int16_t>> incident{1};
 
     uint16_t Vertex(const Vector3 &p) {
-        Key key{std::llround(p.x() * 1024.0), std::llround(p.y() * 1024.0), std::llround(p.z() * 1024.0)};
-        auto found = points.find(key);
-        if (found != points.end()) return found->second;
+        std::array<long long, 3> cube;
+        for (int k = 0; k < 3; ++k) cube[k] = std::floor(p[k] / Weld);
+        double nearest = Weld;
+        int same = -1;
+        for (int i = 0; i < 27; ++i) {
+            const auto found = points.find(Key{cube[0] + i % 3 - 1, cube[1] + i / 3 % 3 - 1, cube[2] + i / 9 - 1});
+            if (found == points.end()) continue;
+            for (const uint16_t id : found->second) {
+                const double distance = vector3_length(B::portalVertices_stub[id] - p);
+                if (distance < nearest) { nearest = distance; same = id; }
+            }
+        }
+        if (same >= 0) return same;
         if (B::portalVertices_stub.size() > 32767) CellError("Portal vertex index exceeds signed intersection field");
         const uint16_t id = B::portalVertices_stub.size();
         B::portalVertices_stub.push_back(p);
         incident.emplace_back();
-        points.emplace(key, id);
+        points[Key{cube[0], cube[1], cube[2]}].push_back(id);
         return id;
     }
 
@@ -85,7 +100,9 @@ struct PortalGeometry {
         return (id << 1) | (a > b ? 1 : 0);
     }
 
-    Titanfall::Portal_t Polygon(const winding_t &winding, const Plane3f &plane) {
+    // A sliver that welding leaves without an area gives a polygon of no corners.
+    template<class Winding>
+    Titanfall::Portal_t Polygon(const Winding &winding, const Plane3f &plane) {
         if (winding.size() < 3 || winding.size() > 255) CellError("Portal polygon vertex count is outside 3..255");
         std::vector<Vector3> points(winding.begin(), winding.end());
         Vector3 area(0);
@@ -96,15 +113,18 @@ struct PortalGeometry {
         // Retail polygons retain positive plane winding for BOTH directed records.
         if (facing < 0) std::reverse(points.begin(), points.end());
         Titanfall::Portal_t out = ZeroedRecord<Titanfall::Portal_t>();
-        out.refCount = points.size();
+        std::vector<uint16_t> vertices;
+        for (const auto &p : points) {
+            const uint16_t v = Vertex(p);
+            if (vertices.empty() || (vertices.back() != v && vertices.front() != v)) vertices.push_back(v);
+        }
+        if (vertices.size() < 3) return out;
+        out.refCount = vertices.size();
         if (B::portalVertexReferences_stub.size() + points.size() > 65535) CellError("Portal reference offset exceeds 16 bits");
         out.firstRef = B::portalVertexReferences_stub.size();
         out.plane = PortalPlane(plane);
-        std::vector<uint16_t> vertices;
-        for (const auto &p : points) vertices.push_back(Vertex(p));
         for (std::size_t i = 0; i < vertices.size(); ++i) {
             const auto previous = vertices[(i + vertices.size() - 1) % vertices.size()];
-            if (previous == vertices[i]) CellError("Portal polygon has a collapsed edge");
             B::portalVertexReferences_stub.push_back(vertices[i]);
             // Each reference describes the edge arriving at this polygon vertex.
             B::portalEdgeReferences_stub.push_back(Edge(previous, vertices[i]));
@@ -247,9 +267,12 @@ std::size_t RefCount(const Shared::visNode_t &node) {
 // order; merging arbitrary neighbours, even into convex cells, can create cycles
 // that drop regions and hide on-screen geometry. Leaves are numbered in DFS
 // order, so every subtree is a contiguous leaf range.
+// With `acrossWalls` a merged subtree may hold leaves that only connect outside it, such
+// as the rooms on both sides of a wall. It is still convex, so the order holds; the engine
+// then draws both rooms when it sees one. Separate regions (a sky room) never merge.
 std::vector<MinMax> CollapseVisibilityCells(node_t *headnode, const std::vector<node_t *>& leaves,
                                            std::unordered_map<const node_t *, std::size_t>& ids,
-                                           std::size_t maxCells) {
+                                           std::size_t maxCells, bool acrossWalls) {
     const std::size_t count = leaves.size();
     struct Edge { std::size_t other; bool protect; };
     std::vector<std::vector<Edge>> edges(count);
@@ -271,8 +294,21 @@ std::vector<MinMax> CollapseVisibilityCells(node_t *headnode, const std::vector<
             p = p->next[side];
         }
     }
-    struct Info { node_t *node; std::size_t lo, hi; bool connected, guarded, solid; double volume; int left, right; };
+    struct Info { node_t *node; std::size_t lo, hi; bool connected, guarded, solid; double volume; int left, right; bool sameRegion; };
     std::vector<Info> info;
+    // The region of open space each leaf is in, over the whole map.
+    std::vector<std::size_t> region(count, SIZE_MAX);
+    for (std::size_t first = 0, regions = 0; first < count; ++first) {
+        if (leaves[first]->opaque || region[first] != SIZE_MAX) continue;
+        std::vector<std::size_t> stack{first};
+        region[first] = regions;
+        while (!stack.empty()) {
+            const std::size_t i = stack.back(); stack.pop_back();
+            for (const Edge &e : edges[i])
+                if (region[e.other] == SIZE_MAX) { region[e.other] = regions; stack.push_back(e.other); }
+        }
+        ++regions;
+    }
     std::vector<std::size_t> parent(count);
     std::iota(parent.begin(), parent.end(), std::size_t{0});
     const std::function<std::size_t(std::size_t)> find = [&](std::size_t x) {
@@ -281,7 +317,7 @@ std::vector<MinMax> CollapseVisibilityCells(node_t *headnode, const std::vector<
     };
     std::size_t next = 0;
     const std::function<int(node_t *)> walk = [&](node_t *node) -> int {
-        Info here{node, next, next, true, false, false, 0, -1, -1};
+        Info here{node, next, next, true, false, false, 0, -1, -1, true};
         if (node->planenum == PLANENUM_LEAF) {
             here.hi = ++next;
             here.solid = node->opaque;
@@ -303,6 +339,12 @@ std::vector<MinMax> CollapseVisibilityCells(node_t *headnode, const std::vector<
                 if (leaves[i]->opaque) continue;
                 if (root == SIZE_MAX) root = find(i);
                 else here.connected = find(i) == root;
+            }
+            std::size_t only = SIZE_MAX;
+            for (std::size_t i = here.lo; i < here.hi && here.sameRegion; ++i) {
+                if (leaves[i]->opaque) continue;
+                if (only == SIZE_MAX) only = region[i];
+                else here.sameRegion = region[i] == only;
             }
         }
         const Vector3 size = node->minmax.maxs - node->minmax.mins;
@@ -333,21 +375,29 @@ std::vector<MinMax> CollapseVisibilityCells(node_t *headnode, const std::vector<
     bool anySolid = false;
     for (const node_t *leaf : leaves) anySolid |= leaf->opaque;
     if (anySolid) --maxCells;  // solid leaves share one cell, which also takes a mask bit
+    std::vector<int> above(info.size(), -1);
+    for (std::size_t i = 0; i < info.size(); ++i)
+        if (info[i].left >= 0) above[info[i].left] = above[info[i].right] = int(i);
+    using Candidate = std::pair<double, int>;  // volume, index
+    std::priority_queue<Candidate, std::vector<Candidate>, std::greater<Candidate>> candidates;
+    std::vector<char> queued(info.size(), 0);
+    const auto consider = [&](int i) {
+        const Info &n = info[i];
+        if (queued[i] || collapsed[i] || n.left < 0 || n.guarded || !(acrossWalls ? n.sameRegion : n.connected)) return;
+        if (units[n.left] != 1 || units[n.right] != 1) return;
+        queued[i] = 1;
+        candidates.emplace(n.volume, i);
+    };
+    for (std::size_t i = 0; i < info.size(); ++i) consider(int(i));
     while (cells > maxCells) {
-        int best = -1;
-        for (std::size_t i = 0; i < info.size(); ++i) {
-            const Info &n = info[i];
-            if (collapsed[i] || !collapsible(n)) continue;
-            if (units[n.left] > 1 || units[n.right] > 1 || units[n.left] + units[n.right] < 2) continue;
-            if (best < 0 || n.volume < info[best].volume) best = int(i);
-        }
-        if (best < 0) return {};  // the caller treats more small brushes as detail
+        if (candidates.empty()) return {};  // the caller merges across walls or treats more small brushes as detail
+        const int best = candidates.top().second;
+        candidates.pop();
         collapsed[best] = 1;
-        // Propagate the reduced unit count up the tree.
         cells -= 1;
         units[best] = 1;
-        for (std::size_t i = best + 1; i < info.size(); ++i)
-            if (info[i].left >= 0 && !collapsed[i]) units[i] = units[info[i].left] + units[info[i].right];
+        // Carry the reduced unit count up the tree.
+        for (int i = above[best]; i >= 0; i = above[i]) { units[i] -= 1; consider(i); }
         ++budgetMerges;
     }
     // Assign ids: every leaf takes its highest collapsed ancestor; opaque leaves share one cell.
@@ -380,6 +430,106 @@ std::vector<MinMax> CollapseVisibilityCells(node_t *headnode, const std::vector<
     Sys_Printf("%9zu cell-budget subtree merges\n", budgetMerges);
     if (bounds.size() >= 65535) CellError("Portal cell count exceeds the sky-sentinel field");
     return bounds;
+}
+
+// An opening between two cells, or from one cell to the sky (the solid side is not open).
+struct Opening {
+    std::vector<DoubleVector3> points;
+    Plane3f plane;
+    std::array<std::size_t, 2> cell;  // in front of and behind the plane; SIZE_MAX when solid
+};
+
+double PolygonArea(const std::vector<DoubleVector3> &points) {
+    DoubleVector3 area(0, 0, 0);
+    for (std::size_t i = 1; i + 1 < points.size(); ++i)
+        area += vector3_cross(points[i] - points[0], points[i + 1] - points[0]);
+    return vector3_length(area) * 0.5;
+}
+
+// The convex hull of coplanar points, without points along its sides.
+std::vector<DoubleVector3> ConvexHull(std::vector<DoubleVector3> points, const Plane3f &plane) {
+    int drop = 0;
+    for (int k = 1; k < 3; ++k) if (std::abs(plane.normal()[k]) > std::abs(plane.normal()[drop])) drop = k;
+    const int u = (drop + 1) % 3, v = (drop + 2) % 3;
+    std::sort(points.begin(), points.end(), [u, v](const DoubleVector3 &a, const DoubleVector3 &b) {
+        return a[u] != b[u] ? a[u] < b[u] : a[v] < b[v];
+    });
+    std::vector<DoubleVector3> hull;
+    const auto chain = [&](auto begin, auto end) {
+        const std::size_t base = hull.size();
+        for (auto it = begin; it != end; ++it) {
+            while (hull.size() >= base + 2) {
+                const DoubleVector3 &a = hull[hull.size() - 2], &b = hull.back();
+                const double du = (*it)[u] - a[u], dv = (*it)[v] - a[v];
+                const double cross = (b[u] - a[u]) * dv - (b[v] - a[v]) * du;
+                if (cross > 0.01 * std::sqrt(du * du + dv * dv)) break;
+                hull.pop_back();
+            }
+            hull.push_back(*it);
+        }
+        hull.pop_back();
+    };
+    chain(points.begin(), points.end());
+    chain(points.rbegin(), points.rend());
+    return hull;
+}
+
+// The BSP cuts one opening into many pieces. Join pieces that make up a convex polygon.
+// With `around`, one opening goes around all pieces in the same plane between the same two
+// cells, such as the windows of a wall. That can only show more, never less.
+std::vector<Opening> JoinOpenings(const std::vector<Opening> &pieces, bool around) {
+    using Group = std::tuple<float, float, float, float, std::size_t, std::size_t>;
+    std::map<Group, std::vector<Opening>> groups;
+    for (const Opening &piece : pieces) {
+        Opening opening = piece;
+        opening.points = ConvexHull(piece.points, piece.plane);
+        if (opening.points.size() < 3) opening.points = piece.points;
+        groups[{piece.plane.a, piece.plane.b, piece.plane.c, piece.plane.d, piece.cell[0], piece.cell[1]}].push_back(std::move(opening));
+    }
+    std::vector<Opening> out;
+    for (auto &[key, list] : groups) {
+        if (around && list.size() > 1) {
+            std::vector<DoubleVector3> all;
+            for (const Opening &opening : list) all.insert(all.end(), opening.points.begin(), opening.points.end());
+            all = ConvexHull(std::move(all), list[0].plane);
+            if (all.size() >= 3) { list.resize(1); list[0].points = std::move(all); }
+        }
+        for (bool joined = true; joined;) {
+            joined = false;
+            for (std::size_t i = 0; i < list.size(); ++i) {
+                for (std::size_t j = i + 1; j < list.size();) {
+                    std::vector<DoubleVector3> both = list[i].points;
+                    both.insert(both.end(), list[j].points.begin(), list[j].points.end());
+                    both = ConvexHull(std::move(both), list[i].plane);
+                    const double sum = PolygonArea(list[i].points) + PolygonArea(list[j].points);
+                    if (both.size() < 3 || PolygonArea(both) > sum * 1.00001 + 0.01) { ++j; continue; }
+                    list[i].points = std::move(both);
+                    list.erase(list.begin() + j);
+                    joined = true;
+                }
+            }
+        }
+        out.insert(out.end(), list.begin(), list.end());
+    }
+    return out;
+}
+
+// The client keeps the view through each open portal in one pool of 4,092 blocks of 64
+// bytes (TFO client.dll 0x5e7710, TF2 0x2e71b4) until the cell behind it is drawn. A portal
+// that finds the pool full is skipped with all that is behind it: a town lost buildings and
+// sky. Views gain corners as cells pass them on, so the openings of a map must take less.
+// Measured in TFO on that town, seen from above: openings of 4,000 blocks overflow the pool,
+// 2,000 fill it to 2,568 and 1,000 to 855. Retail Angel City, Rise and Boneyard reach 1,642.
+constexpr std::size_t ViewPoolBlocks = 2000, MostViewBlocks = 2500;
+
+// The BSP that cells are made from is first cut on this grid. The render grid of 1,024 units
+// split open air into boxes that could only merge after the rooms below them had.
+constexpr int VisibilityGrid = 4096;
+
+std::size_t ViewBlocks(const std::vector<Opening> &openings) {
+    std::size_t blocks = 0;
+    for (const Opening &opening : openings) blocks += (20 * (opening.points.size() + 2) + 71) / 64;
+    return blocks;
 }
 
 void WriteAccessNode(const Shared::visNode_t &node, std::size_t index, const MinMax &bounds) {
@@ -494,15 +644,20 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
     entity_t structural;
     tree_t tree{};
     std::vector<node_t *> leaves;
-    std::unordered_map<const node_t *, std::size_t> ids;
+    std::unordered_map<const node_t *, std::size_t> ids, leafIds;
     const float requested = world.floatForKey("_vis_detail");
     std::vector<float> thresholds{requested};
     for (float step : {16.f, 24.f, 32.f, 48.f, 64.f, 96.f, 128.f, 192.f, 256.f, 384.f, 512.f})
         if (step > requested) thresholds.push_back(step);
+    // Maps of many rooms, such as a town, don't fit even then: merge across walls instead,
+    // which keeps the walls as occluders.
     // Voxel maps don't fit even at the coarsest step. When cells are optional, find that
     // out before trying the steps between.
     const bool probe = g_cellsOptional && thresholds.size() > 2;
     if (probe) thresholds.insert(thresholds.begin() + 1, thresholds.back());
+    const std::size_t acrossWalls = thresholds.size();  // attempts from here on
+    for (float step : {requested, 64.f, 512.f})
+        if (step >= requested) thresholds.push_back(step);
     for (std::size_t attempt = 0; attempt < thresholds.size(); ++attempt) {
         const float visDetail = thresholds[attempt];
         if (attempt) {
@@ -529,7 +684,18 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
         }
         facelist_t faces = MakeStructuralBSPFaceList(structural.brushes);
         if (faces.empty()) CellError("_viewportals requires structural world brushes");
+        // Cells never span a water surface, so split along those first: a surface split
+        // late would keep every subtree around the water from merging.
+        std::unordered_set<int> surfaces;
+        for (const brush_t &brush : structural.brushes) for (const side_t &side : brush.sides)
+            if (side.shaderInfo && (side.shaderInfo->contentFlags & (CONTENTS_WATER | CONTENTS_SLIME))
+                && !side.winding.empty() && std::abs(mapplanes[side.planenum].plane.c) > 0.7)
+                surfaces.insert(side.planenum & ~1);
+        for (face_t &face : faces) if (surfaces.count(face.planenum)) face.priority += 1000;
+        const std::array<int, 3> grid{blockSize[0], blockSize[1], blockSize[2]};
+        std::fill(blockSize, blockSize + 3, VisibilityGrid);
         tree = FaceBSP(faces);
+        std::copy(grid.begin(), grid.end(), blockSize);
         for (const MinMax &box : objects) tree.minmax.extend(box);
         MakeTreePortals(tree);
         FilterStructuralBrushesIntoTree(structural, tree);
@@ -574,14 +740,18 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
                 if (sealed) Sys_Printf("%9zu sealed open regions no entity can see made solid\n", sealed);
             }
         }
+        leafIds = ids;
         // Two sentinel cells occupy the last two bits of the native fixed masks.
-        cellBounds = CollapseVisibilityCells(tree.headnode, leaves, ids, Respawn::MaxVisibilityCells);
+        cellBounds = CollapseVisibilityCells(tree.headnode, leaves, ids, Respawn::MaxVisibilityCells,
+                                             attempt >= acrossWalls);
         if (probe && attempt == 1) {
-            if (cellBounds.empty()) break;
+            if (cellBounds.empty()) { attempt = acrossWalls - 1; continue; }
             cellBounds.clear();
             continue;
         }
         if (!cellBounds.empty()) {
+            if (attempt >= acrossWalls)
+                Sys_Printf("  visibility cells merged across walls to fit the native budget\n");
             if (visDetail > requested)
                 Sys_Warning("Visibility cells fit the native budget only with brushes thinner than %g units in two axes as detail "
                             "(worldspawn \"_vis_detail\" %g)\n", visDetail, visDetail);
@@ -591,6 +761,9 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
     if (cellBounds.empty())
         CellError("Visibility needs more than " + std::to_string(Respawn::MaxVisibilityCells) + " cells even with brushes under "
                   + std::to_string(static_cast<int>(thresholds.back())) + " units as detail; mark small brushes detail");
+    std::vector<Opening> openings;
+    std::size_t cellLimit = 0, tooFew = 4;
+    for (;;) {
     // Each sealed sky room (the open region around a sky_camera) becomes one
     // cell, placed after the others, as in every retail TF1/TF2 map with a 3D
     // sky. The skybox view draws only the sky_camera's cell, so a room split
@@ -651,6 +824,59 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
             cellBounds = std::move(bounds);
         }
     }
+    std::vector<Opening> pieces;
+    std::unordered_set<const portal_t *> visited;
+    for (auto *leaf : leaves) for (const portal_t *p = leaf->portals; p; p = p->next[p->nodes[1] == leaf]) {
+        if (!p->onnode || p->winding.size() < 3 || !visited.insert(p).second) continue;
+        const bool free0 = !p->nodes[0]->opaque, free1 = !p->nodes[1]->opaque;
+        // The split plane's flags come from one face on it; a plane shared by
+        // a solid ceiling and a sky ceiling may carry the solid one's. Also
+        // accept the sky brush filtered into the opaque leaf behind the portal.
+        const auto skyLeaf = [](const node_t *leaf) {
+            for (const brush_t &b : leaf->brushlist) if (b.compileFlags & C_SKY) return true;
+            return false;
+        };
+        const bool sky = (p->compileFlags & C_SKY) ||
+                         (free0 != free1 && skyLeaf(free0 ? p->nodes[1] : p->nodes[0]));
+        const bool regular = free0 && free1 && ids.at(p->nodes[0]) != ids.at(p->nodes[1]);
+        if (!regular && !(sky && free0 != free1)) continue;
+        pieces.push_back({{p->winding.begin(), p->winding.end()}, Plane3f(p->plane.plane),
+                          {free0 ? ids.at(p->nodes[0]) : SIZE_MAX, free1 ? ids.at(p->nodes[1]) : SIZE_MAX}});
+    }
+    openings = JoinOpenings(pieces, false);
+    std::size_t blocks = ViewBlocks(openings);
+    if (blocks > ViewPoolBlocks) {
+        openings = JoinOpenings(pieces, true);
+        blocks = ViewBlocks(openings);
+    }
+    // Worldspawn "_vis_cells" asks for fewer cells.
+    const std::size_t wanted = std::max(0, world.intForKey("_vis_cells"));
+    if (blocks <= ViewPoolBlocks && (!wanted || cellBounds.size() <= wanted)) break;
+    // Fewer cells have fewer openings. Hints and water surfaces stop some merges, so
+    // `tooFew` cells can be out of reach: then take the fewest there are.
+    cellLimit = cellBounds.size() * std::clamp(double(ViewPoolBlocks) / blocks, 0.5, 0.98);
+    if (wanted) cellLimit = std::min(cellLimit, wanted);
+    const auto reached = ids;
+    std::vector<MinMax> fewer;
+    while (true) {
+        if (cellLimit <= tooFew) cellLimit = (tooFew + cellBounds.size()) / 2;
+        if (cellLimit <= tooFew) break;
+        ids = leafIds;
+        fewer = CollapseVisibilityCells(tree.headnode, leaves, ids, cellLimit, true);
+        if (!fewer.empty()) break;
+        tooFew = cellLimit;
+    }
+    if (fewer.empty()) {
+        if (blocks > MostViewBlocks) {
+            const char *problem = "Visibility cells have more openings than the engine may be able to follow in one view";
+            if (g_cellsOptional) CellError(problem);
+            Sys_Warning("%s: parts of the map can vanish in open views\n", problem);
+        }
+        ids = reached;
+        break;
+    }
+    cellBounds = std::move(fewer);
+    }
     B::cells_stub.resize(cellBounds.size());
     B::cellBSPNodes_stub.resize(1);
     std::function<void(const node_t *, std::size_t)> emitTree = [&](const node_t *node, std::size_t index) {
@@ -664,35 +890,16 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
     };
     emitTree(tree.headnode, 0);
     std::vector<std::vector<Titanfall::Portal_t>> outgoing(cellBounds.size());
-    std::unordered_set<const portal_t *> visited;
-    for (auto *leaf : leaves) for (const portal_t *p = leaf->portals; p;) {
-        const int side = p->nodes[1] == leaf;
-        const portal_t *next = p->next[side];
-        if (p->onnode && p->winding.size() >= 3 && visited.insert(p).second) {
-            const bool free0 = !p->nodes[0]->opaque, free1 = !p->nodes[1]->opaque;
-            // The split plane's flags come from one face on it; a plane shared by
-            // a solid ceiling and a sky ceiling may carry the solid one's. Also
-            // accept the sky brush filtered into the opaque leaf behind the portal.
-            const auto skyLeaf = [](const node_t *leaf) {
-                for (const brush_t &b : leaf->brushlist) if (b.compileFlags & C_SKY) return true;
-                return false;
-            };
-            const bool sky = (p->compileFlags & C_SKY) ||
-                             (free0 != free1 && skyLeaf(free0 ? p->nodes[1] : p->nodes[0]));
-            const bool regular = free0 && free1 && ids.at(p->nodes[0]) != ids.at(p->nodes[1]);
-            const bool aperture = sky && (free0 != free1);
-            if (regular || aperture) {
-                auto portal = geometry.Polygon(p->winding, p->plane.plane);
-                for (int from = 0; from < 2; ++from) if (!p->nodes[from]->opaque) {
-                    portal.isReversed = from;
-                    const bool destinationOpaque = p->nodes[1 - from]->opaque;
-                    portal.type = destinationOpaque ? 1 : 0;
-                    portal.cell = destinationOpaque ? cellBounds.size() + 1 : ids.at(p->nodes[1 - from]);
-                    outgoing[ids.at(p->nodes[from])].push_back(portal);
-                }
-            }
+    for (const Opening &opening : openings) {
+        auto portal = geometry.Polygon(opening.points, opening.plane);
+        if (!portal.refCount) continue;
+        for (int from = 0; from < 2; ++from) if (opening.cell[from] != SIZE_MAX) {
+            const bool sky = opening.cell[1 - from] == SIZE_MAX;
+            portal.isReversed = from;
+            portal.type = sky ? 1 : 0;
+            portal.cell = sky ? cellBounds.size() + 1 : opening.cell[1 - from];
+            outgoing[opening.cell[from]].push_back(portal);
         }
-        p = next;
     }
     for (std::size_t i = 0; i < cellBounds.size(); ++i) {
         if (B::portals_stub.size() + outgoing[i].size() > 65535) CellError("Portal record count exceeds 16 bits");

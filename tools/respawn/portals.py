@@ -42,6 +42,32 @@ def connected(records, start, end):
     return False
 
 
+def view_blocks(records):
+    """Blocks of the client's view pool that all portals need if every one is open at once.
+
+    The TF1/TF2 clients keep the view through each camera-facing portal in 4,092 blocks of
+    64 bytes (TFO client.dll 0x5e7710, TF2 0x2e71b4) and skip portals once it is full, so
+    what lies behind them vanishes. A portal of n corners takes (20n + 71) // 64 blocks, and
+    more once views merge: on an open town 3,646 blocks overflow the pool, 1,858 fill it to
+    2,568. Retail TF1 has up to 5,087 (Rise), but its cells hide most of them."""
+    return sum((20 * p[2] + 71) // 64 for p in records[108] if p[1] or not p[0])
+
+
+def closest_corners(records):
+    """Smallest distance between two portal corners.
+
+    The client's clipper knows corners by index, and corners that are nearly the same made it
+    lose what lies behind an opening. No two are closer than 0.0118 in eight retail TF1 maps."""
+    corners = sorted(tuple(v[:3]) for v in records[109][1:])
+    best = math.inf
+    for i, a in enumerate(corners):
+        for b in corners[i+1:]:
+            if b[0] - a[0] >= min(best, 1):
+                break
+            best = min(best, math.dist(a, b))
+    return best
+
+
 def ordering_cycles(records, samples=200):
     """Count camera-facing portal cycles the TF1/TF2 renderer cannot order.
 

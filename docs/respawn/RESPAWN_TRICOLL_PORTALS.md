@@ -29,7 +29,8 @@ front-to-back walk can order them from any viewpoint (see
 [In-game culling](#in-game-culling-with-_viewportals-6-november-2026)); this
 replaced convex merging and clustering on 6 November 2026. Subtrees of connected
 open leaves merge first; to fit the native limit of 1,022 cells, the smallest
-remaining subtrees merge, then small brushes become visibility detail. Cells
+remaining subtrees merge, then small brushes become visibility detail, then subtrees
+merge across walls (see [Open maps](#open-maps-the-view-pool-and-welded-corners-25-december-2026)). Cells
 never span hint, area-portal or water interfaces or regions separated by solid,
 and merged cells deduplicate their object references. If protected partitions
 cannot fit the budget, compilation fails instead of dropping the boundaries.
@@ -40,8 +41,7 @@ and `$compileflag areaportal`. Compiler-only partition materials also need
 on its splitting face and `skip` on its other faces. This preserves static
 partitions; runtime area-portal opening/closing is not implemented.
 
-This mode is **experimental and opt-in**. Default TF2 compilation keeps one
-all-visible cell and derives sky polygons from authored sky faces, replacing
+A build with one cell derives sky polygons from authored sky faces, replacing
 the legacy fixed quad. The shared legacy initializer runs before replacement
 serialization, so it cannot overwrite the generated graph.
 
@@ -787,7 +787,8 @@ to 135 regions per camera on those builds and none on retail Angel City.
   still needs more than 1,022 connected subtree cells even after about 960
   sealed hollows are made solid and with brushes under 512 units as detail. Its
   open areas cannot be grouped into that many whole subtrees while keeping each
-  cell connected. Portals stay off for the converters.
+  cell connected. Portals stay off for the converters. (Solved on 25 December 2026 by
+  merging across walls.)
 
 Also from this investigation:
 
@@ -814,14 +815,50 @@ to one cell and the log says why:
 - **Recovered maps** (worldspawn `_remap_mesh`). They draw an imported mesh; their brushes are
   rough collision (`toolsclip`, `toolsblockbullets`) with parts of the mesh inside. On Stacks
   in Northstar, cells built from them hid floors, crates and the sky.
-- **Maps over a native limit**, such as 1,022 cells or eight portal edges per vertex. Voxel
-  maps (UMA, Glitch) don't fit even with brushes under 512 units as detail. remap tries that
-  coarsest step early, so UMA compiles in 109 s against 88 s with `"0"`.
+- **Maps over a native limit**, such as eight portal edges per vertex. Voxel maps (UMA, Glitch)
+  did not fit in 1,022 cells until 25 December 2026; they now do.
 - **Maps without opaque structural brushes.**
 
 Lockdown (Northstar and TFO) and E1M1 (TFO) lose no geometry against one cell. The culling
 gain is not measured. Invisible solid brushes still count as walls, as caulk does in Quake 3:
 make a collision brush with visible geometry inside it detail, or set `"_viewportals" "0"`.
+
+### Open maps: the view pool and welded corners (25 December 2026)
+
+A test town of retail size (`town46.py`) lost distant buildings, ground and sky in TFO. There were two causes.
+
+**The view pool is full.** TFO `client.dll` `0x5e7710` keeps the view through each open portal in a
+pool of 4,092 blocks of 64 bytes; TF2 `client.dll` `0x2e71b4` has the same constant. A view of n corners
+takes `(20n + 71) / 64` blocks. When the pool is full the walk (`0x5ea2b0`) skips the portal, with
+everything behind it, and prints nothing. The fill counter is at `client.dll+0x1458c5c`; `pool46r.py` reads it.
+
+| Map | Openings, blocks at rest | Highest pool fill in TFO |
+| --- | --- | --- |
+| Angel City, Rise, Boneyard (15 views each) | 4,098, 5,087, 2,264 | 1,642, 1,066, 922 |
+| Town, 309 cells | about 4,000 | 4,092: geometry lost |
+| Town, 221 cells, 60 views | 1,957 | 3,130 |
+
+28 retail TF1 maps have 26 to 525 cells and nearly only portals with four corners. remap now:
+
+- starts the visibility BSP from a 4,096-unit grid, not the render grid of 1,024, so open air forms large cells;
+- splits along water surfaces first, as cells never span them;
+- merges BSP subtrees across walls when merging connected leaves is not enough. Such a cell is still convex,
+  so the front-to-back order holds. Separate regions, such as a sky room, and hints and water stay apart;
+- joins openings in one plane between the same two cells. Over the limit, one opening goes around all
+  of them (a row of windows), which can only show more;
+- merges cells until the openings take at most 2,000 blocks. This limit is **fitted** to the town, not read from code.
+
+Worldspawn **`"_vis_cells"`** asks for fewer cells still. In automatic mode a map that stays above 2,500 blocks
+gets one cell; with `_viewportals "1"` remap warns.
+
+**Corners that are nearly the same.** With the pool less than half full, one view still lost the ground floors across the
+canal. The clipper compares corners and edges by index (lumps 111 to 116). Two cuts of the BSP gave the same corner
+0.0002 to 0.02 units apart, so nearly equal edges looked like different ones. Eight retail TF1 maps have no
+two portal corners closer than 0.0118 units (`weld46.py`). remap now welds corners within 0.02 units, and the
+view is right. `portals.py` has `closest_corners` and `view_blocks`; the `many-rooms` fixtures check both.
+
+Compile time: the split search now scores each plane once, with the same result. UMA takes 99 s,
+Glitch 50 s against 40 s with one cell, and E1M1 7 s.
 
 ## Provenance and attribution
 

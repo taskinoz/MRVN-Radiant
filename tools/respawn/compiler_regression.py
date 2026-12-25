@@ -17,7 +17,7 @@ import zipfile
 from inspect_bsp import inspect
 from validate_records import load_records, outside_collision_box, validate
 from game_lump import decode_sprp_v12, inspect_game_lump, parse_directory, relocate_bsp
-from portals import locate_cell, connected, ordering_cycles
+from portals import locate_cell, connected, ordering_cycles, view_blocks, closest_corners
 import physics_triangles
 from tricoll import triangle_indices, decode_bevel_lists, select_bevels
 from decompile_bsp import parse_entities
@@ -436,6 +436,64 @@ def portal_budget_fixture(folder, command, reports, game):
         raise RuntimeError('stress map did not exercise the native cell budget')
     reports.append({'game': game, 'fixture': 'portal-budget', 'issues': []})
 
+
+
+def many_rooms_fixture(folder, command, reports, game):
+    """A town's worth of rooms: too many for the budget, with walls too big to count as detail.
+
+    Rooms merge across the walls between them; a sealed sky room keeps its own cell.
+    """
+    n, step, high = 34, 640, 640
+    a, b = -n * step // 2, n * step // 2
+    pieces = [box((a-16, a-16, -16), (b+16, b+16, 0), 'bump'), box((a-16, a-16, high), (b+16, b+16, high+16), 'bump'),
+              box((a-16, a-16, 0), (a, b+16, high), 'bump'), box((b, a-16, 0), (b+16, b+16, high), 'bump'),
+              box((a, a-16, 0), (b, a, high), 'bump'), box((a, b, 0), (b, b+16, high), 'bump')]
+    # Rows of rooms, joined by a low gap under each cross wall and a corridor at the far end.
+    for i in range(1, n):
+        at = a + i * step
+        pieces.append(box((at-4, a, 0), (at+4, b-step, high), 'bump'))
+        for j in range(n):
+            pieces.append(box((a+j*step+4, at-4, 96), (a+(j+1)*step-4, at+4, high), 'bump'))
+    sky = [((-528, -528, 2032), (528, 528, 2048)), ((-528, -528, 2560), (528, 528, 2576)),
+           ((-528, -528, 2048), (-512, 528, 2560)), ((512, -528, 2048), (528, 528, 2560)),
+           ((-512, -528, 2048), (512, -512, 2560)), ((-512, 512, 2048), (512, 528, 2560))]
+    pieces += [box(lo, hi, 'bump') for lo, hi in sky] + [box((-200, -100, 2048), (-180, 100, 2560), 'bump')]
+    path = folder / 'many-rooms.map'
+    path.write_text('{\n"classname" "worldspawn"\n' + '\n'.join(pieces) + '\n}\n'
+                    + entity(classname='info_player_start', origin=f'{a+300} {a+300} 8')
+                    + entity(classname='sky_camera', origin='0 0 2300', targetname='skybox_cam_level'))
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    report = validate(path.with_suffix('.bsp'))
+    if report['issues']:
+        raise RuntimeError(f'many rooms: {report["issues"]}')
+    r = load_records(path.with_suffix('.bsp'), inspect(path.with_suffix('.bsp')))
+    text = path.with_suffix('.log').read_text(errors='replace')
+    if not 128 < len(r[107]) <= 1022 or 'merged across walls' not in text:
+        raise RuntimeError(f'many rooms: {len(r[107])} cells instead of rooms merged to the budget')
+    if view_blocks(r) > 2500:
+        raise RuntimeError(f'many rooms: portals need {view_blocks(r)} view blocks, more than an open map can use')
+    if ordering_cycles(r)[1]:
+        raise RuntimeError('many rooms: portal cycles the renderer cannot order')
+    # Open space stays connected, and each side of the sky room's own wall shares its one cell.
+    first, last = [locate_cell(r, (p, p, 48)) for p in (a+300, b-300)]
+    inside = {locate_cell(r, p) for p in ((0, 0, 2300), (-300, 0, 2300), (400, 400, 2100))}
+    if not connected(r, first, last) or len(inside) != 1 or connected(r, first, inside.pop()):
+        raise RuntimeError('many rooms: merging changed which rooms connect')
+    reports.append({'game': game, 'fixture': 'many-rooms', 'issues': []})
+    # Turned walls: cuts meet at corners that round differently, which must become one corner.
+    c, s = math.cos(math.radians(20)), math.sin(math.radians(20))
+    turned = re.sub(r'\( (\S+) (\S+) (\S+) \)', lambda m: '( %.4f %.4f %s )' % (
+        float(m[1])*c - float(m[2])*s, float(m[1])*s + float(m[2])*c, m[3]), '\n'.join(pieces))
+    path = folder / 'many-rooms-turned.map'
+    path.write_text('{\n"classname" "worldspawn"\n' + turned + '\n}\n' + entity(
+        classname='info_player_start', origin=f'{(a+300)*(c-s):.0f} {(a+300)*(c+s):.0f} 8'))
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    r = load_records(path.with_suffix('.bsp'), inspect(path.with_suffix('.bsp')))
+    if validate(path.with_suffix('.bsp'))['issues'] or len(r[107]) < 128 or closest_corners(r) < 0.0118:
+        raise RuntimeError(f'turned rooms: {len(r[107])} cells, portal corners {closest_corners(r):.4f} apart')
+    reports.append({'game': game, 'fixture': 'many-rooms-turned', 'issues': []})
 
 
 def spot_cone_fixture(folder, command, reports, game):
@@ -2673,6 +2731,7 @@ def main():
             reports.append({'game':game,'fixture':'collapsed-patch-normals','issues':[]})
             portal_boundary_fixtures(folder, command, reports, game)
             portal_budget_fixture(folder, command, reports, game)
+            many_rooms_fixture(folder, command, reports, game)
         if game == 'titanfallonline':
             tf1_shadow_fixture(folder, command, reports, game)
             tf1_realtime_light_fixture(folder, command, reports, game)

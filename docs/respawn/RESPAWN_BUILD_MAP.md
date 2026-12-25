@@ -1,0 +1,109 @@
+# Building a map with one command
+
+`tools/respawn/build_map.py` compiles a map, bakes its light, checks the result, packages it for one
+game and, if you ask, puts it in that game. The editor's **Build** menu has the same action.
+
+```powershell
+python tools/respawn/build_map.py project/maps/mp_example.map --target northstar
+python tools/respawn/build_map.py project/maps/mp_example.map --target northstar --stage
+python tools/respawn/build_map.py project/maps/mp_example.map --target northstar --unstage
+python tools/respawn/build_map.py --check-tools
+```
+
+Targets are `r1delta`, `tfo`, `northstar`, `r5reloaded` and `flowstate`.
+
+## Before the first build
+
+1. Install Python 3.10 or later and its two packages: `python -m pip install numpy pillow`.
+2. Run `--check-tools`. It prints where it looks for `tools.json` and what it found.
+3. Write `tools.json` there, naming your games and any tool it did not find:
+
+```json
+{
+ "games": {"northstar": "C:/Games/Titanfall2", "r1delta": "D:/Games/Titanfall"},
+ "rsx": "C:/tools/rsx/rsx_nogui.exe",
+ "repak": "C:/tools/repak.exe",
+ "tf2vpk": "C:/tools/tf2vpk.exe",
+ "navbake": "C:/tools/navbake"
+}
+```
+
+`tools.json` is in `%APPDATA%/MRVN-Radiant/`; `MRVN_TOOLS` or `--tools` names another file. Without a tool its
+step is skipped with a warning, and the build still finishes:
+
+| Tool | Without it |
+| --- | --- |
+| `navbake` (the `r2navbake`/`r5navbake` libraries) | no navmesh, so no Titans or soldiers (TF2, Apex) |
+| `repak` | no minimap (TF2, Apex) and no loading screen (R5Reloaded) |
+| `rsx` and `games.northstar` | TF2 assets are not checked |
+| `games.r1delta` or `games.tfo` | missing TF1 materials cannot be told |
+
+## In the editor
+
+**Build and package for ...** builds; **Build and put in ...** also stages the mod. The compile output and the
+script's messages appear in the editor's console, errors in red. `python` must be on `PATH`.
+
+If you changed the build menu before, the editor keeps your own copy and does not show the new entries. Copy them
+from the gamepack's `default_build_menu.xml`.
+
+## The map's settings
+
+`mp_example.build.json` beside the map. Every key is optional, and an unknown key is an error.
+
+| Key | Meaning |
+| --- | --- |
+| `name`, `version` | Mod name `Author.MapName` and version `1.0.0` (default `MRVN.<Map>`, `0.0.1`) |
+| `title`, `description` | Name shown in game, and the mod's description |
+| `basepath` | Folder that holds `assets/` (default: the nearest one above the map) |
+| `remap_args` | More options for remap |
+| `allow_leak` | A leak is a warning, not an error |
+| `strict` | A missing asset stops the build (TF1, TF2) |
+| `ship` | Folder with your own files to add: materials, paks, scripts. A file you ship is not generated |
+| `asset_source` | TF1: folder to look for the map's own materials and models in |
+| `models` | Folders with collision of the map's props, for the navmesh and minimap |
+| `level_pak` | TF2: retail map whose paks to load (default `mp_coliseum`) |
+| `dependencies` | TF2: Thunderstore dependencies |
+| `profile` | Northstar profile to stage in (default `R2Northstar`) |
+| `paks`, `loadscreen` | Apex: the level's paks, and a 16:9 loading screen image |
+| `materials` | Flowstate: a `flowstate_materials.py` manifest |
+| `targets` | Settings for one target, such as `{"tfo": {"strict": true}}` |
+
+## What it makes
+
+`build/<map>-<target>/` beside the map:
+
+- `compile/`: the BSP, its entity files and `compile.log`.
+- `package/`: the mod. For Northstar also a zip in Thunderstore's layout, to which you add `icon.png` and `README.md`.
+- `build.json`: the command, the hashes of the inputs, tools and packaged files, each step's time and the warnings.
+  A failed build has `"state": "failed"` and the error.
+
+Building the same map again gives the same files, except for the compile time, which remap writes behind the BSP
+header and RePak into its paks. So a BSP's hash changes with every build although its lumps do not.
+
+The build stops on a leak, a compile error or a BSP that fails `validate_records.py`. Missing spawns are warnings.
+For Northstar it writes the level script from the map's entities: no dropship intro without dropship points, no
+evacuation without its points, no Titans without a Titan navmesh and spawn.
+
+`--stage` only replaces a mod that an earlier `--stage` put there, and adds it to the game's mod list
+(`addonlist.txt`, `enabledmods.json` or `mods.vdf`). `--unstage` undoes both. Close the game first. TFO loads a map's
+own shaders only from its platform folder: they are copied there, never over a different file, and `--unstage`
+leaves them.
+
+## Limits
+
+- No Titanfall 2 loading screen from an image: ship `paks/<map>_loadscreen.rpak`, or the retail one is shown.
+- Materials for TF2 and Apex must be in a pak you ship or in a retail one that is loaded.
+- Flowstate needs `materials` in practice: the client crashes on a material that no loaded pak has.
+- R5Reloaded levels must be named `mp_mrvn_*`.
+
+## Checks
+
+26 December 2026, on two small test maps and an Apex one (`F:/mrvn-light-ab/bm/`):
+
+- All five targets build from the release layout (`install/` with `tools/`). The Northstar build was also started
+  from the editor's menu (`ed3.png`).
+- Staging and unstaging in the real R1Delta, TFO and R5Reloaded installs and a Northstar profile left every other
+  file as it was (`stagetest.py`). Staging for Flowstate was only tested on a made-up folder.
+- The Northstar zip passed `tf2_cold_load.py` (`cold1/cold_load.json`). The TFO package loaded and drew with
+  correct traces (`tfo1/`). The staged R5Reloaded level loaded, with the same traces on server and client
+  (`r5run.py`). The R1Delta and Flowstate packages from this script were not loaded in game.

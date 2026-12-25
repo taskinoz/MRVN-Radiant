@@ -2,11 +2,23 @@
 <project version="2.0">
 <var name="remap">"[RadiantPath]remap[ExecutableType]" -v<cond value="[MonitorAddress]"> -connect [MonitorAddress]</cond> -game apexlegends -fs_basepath "[EnginePath]"<cond value="[GameName]"> -fs_game [GameName]</cond></var>
 <var name="remapS31">"[RadiantPath]remap[ExecutableType]" -v<cond value="[MonitorAddress]"> -connect [MonitorAddress]</cond> -game apexlegends_s31 -fs_basepath "[EnginePath]"<cond value="[GameName]"> -fs_game [GameName]</cond></var>
+<var name="build">python "[RadiantPath]tools/build_map.py"<cond value="[MonitorAddress]"> --connect [MonitorAddress]</cond> --basepath "[EnginePath]"<cond value="[GameName]"> --fs-game [GameName]</cond></var>
 <build name="Simple BSP">
 <command>[remap] -meta "[MapFile]"</command>
 </build>
 <build name="Season 31 client (experimental rBSP 54.1)">
 <command>[remapS31] -meta "[MapFile]"</command>
 </build>
+<build name="Build and package for R5Reloaded">
+<command>[build] --target r5reloaded "[MapFile]"</command>
+</build>
+<build name="Build and put in R5Reloaded">
+<command>[build] --target r5reloaded --stage "[MapFile]"</command>
+</build>
+<build name="Build and package for R5Flowstate">
+<command>[build] --target flowstate "[MapFile]"</command>
+</build>
+<build name="Build and put in R5Flowstate">
+<command>[build] --target flowstate --stage "[MapFile]"</command>
+</build>
 </project>
-

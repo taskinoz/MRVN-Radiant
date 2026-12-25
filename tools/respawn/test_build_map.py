@@ -1,0 +1,234 @@
+import contextlib
+import io
+import json
+from pathlib import Path
+import socket
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+
+import build_map as b
+
+# Stands in for remap: sends one frame to -connect and writes what the arguments ask for.
+FAKE = '''import socket, struct, sys
+from pathlib import Path
+args = sys.argv[1:]
+if '-connect' in args:
+    host, port = args[args.index('-connect') + 1].split(':')
+    s = socket.create_connection((host, int(port)))
+    data = b'<?xml version="1.0"?><q3map_feedback version="1"><message level="1">from remap</message>' + bytes(1)
+    s.sendall(struct.pack('<i', len(data)) + data)
+    s.close()
+print('WARNING: a warning')
+if '-leaks' in args:
+    print('******* leaked *******')
+if '-fail' in args:
+    print('it broke'); sys.exit(3)
+Path(args[-1]).with_suffix('.bsp').write_bytes(b'bsp')
+'''
+
+
+def quiet(function, *args, **kwargs):
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
+        return function(*args, **kwargs), errors.getvalue()
+
+
+class Editor:
+    """The editor's side of the monitor: collects the strings of all frames."""
+
+    def __init__(self):
+        self.server = socket.create_server(('127.0.0.1', 0))
+        self.address = '127.0.0.1:%d' % self.server.getsockname()[1]
+        self.frames = []
+        self.thread = threading.Thread(target=self.read, daemon=True)
+        self.thread.start()
+
+    def read(self):
+        connection = self.server.accept()[0]
+        data = b''
+        with connection:
+            while part := connection.recv(4096):
+                data += part
+        while data:
+            size = struct.unpack_from('<i', data)[0]
+            self.frames.append(data[4:4 + size])
+            data = data[4 + size:]
+
+    def text(self):
+        self.thread.join(10)
+        self.server.close()
+        return b''.join(f[:-1] for f in self.frames).decode()
+
+
+class BuildMapTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name).resolve()
+        (self.root / 'maps').mkdir()
+        (self.root / 'assets').mkdir()
+        self.map = self.root / 'maps/mp_test.map'
+        self.map.write_text('{\n"classname" "worldspawn"\n}\n')
+        self.tools = self.root / 'tools.json'
+        self.tools.write_text('{}')
+
+    def settings(self, **values):
+        self.map.with_name('mp_test.build.json').write_text(json.dumps(values))
+
+    def build(self, target='northstar', connect=None):
+        args = type('Args', (), dict(map=self.map, target=target, tools=self.tools, output=None, basepath=None, fs_game=None))
+        return b.Build(args, b.Monitor(connect))
+
+    def test_settings(self):
+        self.settings(name='Me.Yard', version='1.2.3', targets={'northstar': {'title': 'Titans'}, 'tfo': {'title': 'Online'}})
+        build = self.build()
+        self.assertEqual((build.name, build.version, build.title), ('Me.Yard', '1.2.3', 'Titans'))
+        self.assertEqual(self.build('tfo').title, 'Online')
+        self.assertEqual(build.basepath, self.root)  # the folder that holds assets/
+        for wrong in ({'nmae': 'x'}, {'strict': 'yes'}, {'targets': {'tf3': {}}}, {'name': 'No Dot'}, {'version': '1'},
+                      {'title': 'a "b"'}, {'remap_args': [1]}):
+            self.settings(**wrong)
+            with self.assertRaises(b.BuildError, msg=wrong):
+                self.build()
+
+    def test_default_name(self):
+        self.map = self.map.rename(self.map.with_name('mp_mrvn_old_yard.map'))
+        build = self.build()
+        self.assertEqual((build.name, build.title), ('MRVN.OldYard', 'Old Yard'))
+
+    def test_bad_map_name(self):
+        self.map = self.map.rename(self.map.with_name('MyMap.map'))
+        with self.assertRaisesRegex(b.BuildError, 'level name'):
+            self.build()
+
+    def test_tools(self):
+        self.tools.write_text(json.dumps({'games': {'tfo': str(self.root)}, 'repak': str(self.map)}))
+        tools, games = b.find_tools(self.tools)
+        self.assertEqual((tools['repak'], games), (self.map, {'tfo': self.root}))
+        for wrong in ({'remapp': 'x'}, {'repak': 'missing.exe'}, {'games': {'tfo': 'missing'}}):
+            self.tools.write_text(json.dumps(wrong))
+            with self.assertRaises(b.BuildError):
+                b.find_tools(self.tools)
+
+    def test_compile_errors(self):
+        self.assertEqual(b.compile_errors('fine\n', 0), ([], []))
+        errors, warnings = b.compile_errors('WARNING: x\nWARNING: x\n******* leaked *******\n', 0)
+        self.assertEqual((len(errors), warnings), (1, ['WARNING: x']))
+        self.assertEqual(len(b.compile_errors('******* leaked *******\n', 0, True)[0]), 0)
+        self.assertIn('code 3', b.compile_errors('it broke\n', 3)[0][0])
+
+    def fake_remap(self, build):
+        """Run the stand-in compiler through this Python."""
+        script = self.root / 'fake.py'
+        script.write_text(FAKE)
+        popen = b.subprocess.Popen
+        self.addCleanup(setattr, b.subprocess, 'Popen', popen)
+        b.subprocess.Popen = lambda command, **options: popen([sys.executable, str(script), *command[1:]], **options)
+        build.tools['remap'] = script
+
+    def test_editor_sees_remap_and_the_packager(self):
+        editor = Editor()
+        build = self.build(connect=editor.address)
+        self.fake_remap(build)
+        quiet(build.compile)
+        quiet(build.monitor.say, 'a < b & ' + 'long ' * 100, b.WARNING)
+        build.monitor.close()
+        text = editor.text()
+        self.assertEqual(text.count('<?xml'), 1)
+        self.assertLess(text.index('from remap'), text.index('a &lt; b &amp;'))
+        self.assertTrue(all(len(f) < 1000 and f.endswith(b'\0') for f in editor.frames))
+        self.assertEqual(build.warnings, ['WARNING: a warning'])
+
+    def test_editor_without_remap(self):
+        editor = Editor()
+        monitor = b.Monitor(editor.address)
+        quiet(monitor.say, 'BUILD FAILED: x', b.ERROR)
+        monitor.close()
+        self.assertTrue(editor.text().startswith('<?xml version="1.0"?><q3map_feedback version="1"><message level="3">'))
+
+    def test_failed_compile_is_recorded(self):
+        self.settings(remap_args=['-fail'])
+        build = self.build()
+        self.fake_remap(build)
+        with self.assertRaisesRegex(b.BuildError, 'it broke'):
+            quiet(build.run)
+        record = json.loads((build.out / 'build.json').read_text())
+        self.assertEqual(record['state'], 'failed')
+        self.assertIn('it broke', record['error'])
+
+    def test_output_that_is_not_ours(self):
+        build = self.build()
+        build.out.mkdir(parents=True)
+        (build.out / 'mine.txt').write_text('x')
+        with self.assertRaisesRegex(b.BuildError, 'not an earlier build'):
+            build.run()
+        self.assertTrue((build.out / 'mine.txt').is_file())
+
+    def test_level_script(self):
+        build = self.build()
+        found = []
+        build.entities = lambda: found
+        self.assertIn('NoIntro', build.level_script(True))
+        self.assertIn('TitanAvailability.Never', build.level_script(True))
+        found += [{'classname': 'info_spawnpoint_dropship_start', 'teamnum': t} for t in '23']
+        found += [{'classname': 'info_spawnpoint_titan'}, {'targetname': 'escape_node1'}, {'targetname': 'spaceNode'}]
+        self.assertNotIn('\t', build.level_script(True))
+        self.assertIn('TitanAvailability.Never', build.level_script(False))  # no navmesh
+
+    def test_vdf_list(self):
+        text = '"AddonList"\n{\n\t"Other.Mod"\t\t"1"\n}\n'
+        on = b.vdf_list(text, 'AddonList', 'Me.Yard', True)
+        self.assertEqual(on, '"AddonList"\n{\n\t"Other.Mod"\t\t"1"\n\t"Me.Yard"\t"1"\n}\n')
+        self.assertEqual(b.vdf_list(on, 'AddonList', 'Me.Yard', True), on)
+        self.assertEqual(b.vdf_list(on, 'AddonList', 'Me.Yard', False), text)
+        self.assertEqual(b.vdf_list('', 'ModList', 'A.B', True), '"ModList"\n{\n\t"A.B"\t"1"\n}\n')
+
+    def test_stage_and_unstage(self):
+        out = self.root / 'out'
+        manifest = {'name': 'Me.Yard', 'version': '1.0.0', 'level': 'mp_test', 'settings': {}}
+        cases = {'r1delta': ('r1/addons/Me.Yard', 'r1/addonlist.txt', '"AddonList"\r\n{\r\n\t"X"\t"1"\r\n}\r\n'),
+                 'tfo': ('Mods/Me.Yard', 'Mods/enabledmods.json', '{\r\n    "X": false\r\n}'),
+                 'northstar': ('R2Northstar/mods/Me.Yard', 'R2Northstar/enabledmods.json', '{\n    "X": {\n        "1": true\n    }\n}\n'),
+                 'flowstate': ('mods/Me-Yard', 'mods/mods.vdf', '"ModList"\n{\n\t"X"\t"1"\n}\n')}
+        for target, (folder, listing, before) in cases.items():
+            game = self.root / target
+            with self.subTest(target):
+                (game / folder).parent.mkdir(parents=True)
+                (game / listing).write_bytes(before.encode())
+                source = out / 'package' / ({'r1delta': 'r1delta/', 'tfo': 'tfo/'}.get(target, '') + Path(folder).name)
+                source.mkdir(parents=True)
+                (source / 'file.txt').write_text('1')
+                b.stage(target, game, manifest, out)
+                (source / 'file.txt').write_text('2')
+                b.stage(target, game, manifest, out)  # replaces its own
+                self.assertEqual((game / folder / 'file.txt').read_text(), '2')
+                self.assertIn(b'Me.Yard', (game / listing).read_bytes())
+                self.assertFalse((game / listing).read_bytes().startswith(b'\xef\xbb\xbf'))
+                b.stage(target, game, manifest, out, False)
+                self.assertFalse((game / folder).exists())
+                self.assertEqual((game / listing).read_bytes(), before.encode())
+                (game / folder).mkdir()  # somebody else's mod of the same name stays
+                with self.assertRaisesRegex(b.BuildError, 'not put there'):
+                    b.stage(target, game, manifest, out)
+                with self.assertRaisesRegex(b.BuildError, 'not put there'):
+                    b.stage(target, game, manifest, out, False)
+
+    def test_shaders_never_replace_another_file(self):
+        source, game = self.root / 'tfo-game', self.root / 'game'
+        for root, text in ((source, 'a'), (game, 'b')):
+            (root / 'Data/x').mkdir(parents=True)
+            (root / 'Data/x/s.vcs').write_text(text)
+        with self.assertRaisesRegex(b.BuildError, 'other contents'):
+            b.shaders(source, game)
+        self.assertEqual((game / 'Data/x/s.vcs').read_text(), 'b')
+
+    def test_unknown_game_folder(self):
+        (_, errors) = quiet(b.main, [str(self.map), '--target', 'tfo', '--stage', '--tools', str(self.tools)])
+        self.assertIn('games.tfo', errors)
+        self.assertFalse((self.map.parent / 'build').exists())  # told before the long compile
+
+
+if __name__ == '__main__':
+    unittest.main()

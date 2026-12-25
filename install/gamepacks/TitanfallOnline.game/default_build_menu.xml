@@ -1,7 +1,20 @@
 <?xml version="1.0"?>
 <project version="2.0">
 <var name="remap">"[RadiantPath]remap[ExecutableType]" -v<cond value="[MonitorAddress]"> -connect [MonitorAddress]</cond> -game titanfallonline -fs_basepath "[EnginePath]"<cond value="[GameName]"> -fs_game [GameName]</cond></var>
+<var name="build">python "[RadiantPath]tools/build_map.py"<cond value="[MonitorAddress]"> --connect [MonitorAddress]</cond> --basepath "[EnginePath]"<cond value="[GameName]"> --fs-game [GameName]</cond></var>
 <build name="Simple BSP">
 <command>[remap] -meta "[MapFile]"</command>
 </build>
-
+<build name="Build and package for R1Delta">
+<command>[build] --target r1delta "[MapFile]"</command>
+</build>
+<build name="Build and put in R1Delta">
+<command>[build] --target r1delta --stage "[MapFile]"</command>
+</build>
+<build name="Build and package for Titanfall Online">
+<command>[build] --target tfo "[MapFile]"</command>
+</build>
+<build name="Build and put in Titanfall Online">
+<command>[build] --target tfo --stage "[MapFile]"</command>
+</build>
+</project>

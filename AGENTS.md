@@ -193,6 +193,7 @@ which refuses a mod that ships files outside its own id.
 
 | Job | Tool |
 | --- | --- |
+| All steps for one map | `build_map.py MAP --target TARGET [--stage]`, targets `r1delta`, `tfo`, `northstar`, `r5reloaded`, `flowstate` ([notes](docs/respawn/RESPAWN_BUILD_MAP.md)) |
 | Compile | `install/Release/remap.exe`; regression: `tools/respawn/compiler_regression.py` |
 | TF1/TF2 VPKs | `tf2vpk` (list, get); write with `tools/respawn/pack_vpk.py`. R1Delta's repacked TF1 VPKs (zstd, shared `delta_common` archive, BSPs in `mp_common`): tf2vpk with `tools/respawn/tf2vpk/r1delta.patch`, which also adds `pack --r1delta` |
 | TF2 RPaks (v7) | `rpak.py` and RSX read, RePak (r-ex, `adc52f7`) writes |
@@ -293,7 +294,9 @@ The full list, with the error text each one prints, is
    and death cameras or grapples must not reach the void. Stay inside ±16384 units.
 2. **Player spawns** for both teams, on clear floor (TFO removes a spawn with no ground), facing in: `info_spawnpoint_human_start`
    (first spawn) and `info_spawnpoint_human` (respawn) with `teamnum` 2 and 3, plus
-   `info_player_start`. Titans need `info_spawnpoint_titan` and a navmesh; on a pilot-only
+   `info_player_start`. Titans need `info_spawnpoint_titan`, `info_spawnpoint_titan_start` (match
+   starts in `lts` and `ttdm`) and a navmesh; the TF2 dropship intro needs two
+   `info_spawnpoint_dropship_start` per team; on a pilot-only
    TF2 map call `Riff_ForceTitanAvailability( eTitanAvailability.Never )`.
 3. **Light.** One `light_environment` with `_light`, `_ambient` and a pitch. Use
    `angles "P Y 0"` with `pitch "-P"`: `pitch` wins, and a sun that points up lights nothing. Then `light` and
@@ -313,8 +316,8 @@ The full list, with the error text each one prints, is
    without one; remap adds one at a spawn if it is missing.
 7. **A level script and settings.** TF1/TFO: `mp/<map>.nut` naming the evac points, or the match ends in a
    script error; `build_tf1_package.py` writes it from `escape_node<N>` and `spec_cam<N>` entities. TF2: `CodeCallback_MapInit` with
-   `ClassicMP_SetLevelIntro( ClassicMP_DefaultNoIntro_Setup, ... )` unless the map has a
-   dropship intro, and the evac epilogue off or `escape_node<N>` and `spaceNode` entities for it. R5R: `.rson` and `.kv`. Flowstate: playlist.
+   `ClassicMP_SetLevelIntro( ClassicMP_DefaultNoIntro_Setup, ... )` unless the map has
+   dropship points, and the evac epilogue off or `escape_node<N>` and `spaceNode` entities for it. R5R: `.rson` and `.kv`. Flowstate: playlist.
 8. **Mode entities**, per mode that should run: hardpoints, flag spawns, `info_frontline`,
    loot zones and so on. `gamemode_*` keys decide which spawns a mode sees.
    `entity_corpus.py` and `entity_partitions.h` list what retail maps use.

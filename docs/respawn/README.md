@@ -25,6 +25,9 @@ says what was tested in game and what wasn't. The tools are indexed in
   The short form, with tool paths and the tool chain per game, is in
   [AGENTS.md](../../AGENTS.md).
 
+- [RESPAWN_BUILD_MAP.md](RESPAWN_BUILD_MAP.md): compile, bake, check, package and install a map for any
+  of the five targets with one command or from the editor's build menu.
+
 ## Compiler and formats
 
 | Note | Covers |

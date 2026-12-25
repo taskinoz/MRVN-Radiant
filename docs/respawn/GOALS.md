@@ -94,10 +94,14 @@ because a retail-complete map needs AI and titan navigation.
     albedo 0.9. Shadows now match retail, but the default bounce still leaves the
     image 1.5-4x too bright (0.19-0.34); `_bouncescale 0.2` gives 0.05-0.11. See
     [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#rebake-against-retail-stacks-3-december-2026).
-- [ ] **ALL-05 Editor-to-game workflow** `[missing]`: one editor action per
+- [x] **ALL-05 Editor-to-game workflow** `[missing]`: one editor action per
   target profile that compiles, bakes, packages and stages the map, with clear
-  errors and a reproducible manifest. Today this is a chain of scripts under
-  `tools/respawn`.
+  errors and a reproducible manifest.
+  - Done 26 December 2026: `build_map.py`, two entries per game in the editor's build menu, and the
+    scripts in the release ([notes](RESPAWN_BUILD_MAP.md)). Started from the editor for Northstar.
+    The packages it made loaded in Northstar (twice in one launch), TFO and R5Reloaded with the right
+    traces (`F:/mrvn-light-ab/bm/`: `cold1`, `tfo1`, `r5run.py`). The R1Delta and Flowstate packages were
+    built but not loaded.
 
 ### Editor and entity definitions
 
@@ -1516,8 +1520,10 @@ also work.
   - 26 December 2026, repeated loads done: 28 loads of seven maps in one launch, no errors and steady
     load times. The game's private memory grew by about 160 MB a round after the first two
     (`F:/mrvn-light-ab/sustain/main1/`). `tf2_cold_load.py --repeat N` repeats this for one mod.
+    Whether retail grows as much is not known: six retail-only sessions froze Northstar on their 2nd to
+    17th load ([notes](RESPAWN_NORTHSTAR_TEST.md#checking-the-zip-from-a-clean-start)).
   - Multiplayer needs several players (see "Blocked on you").
-- [ ] **TF2-29 Retail gameplay entities** `[research]`: ziplines, titan spawns
+- [x] **TF2-29 Retail gameplay entities** `[research]`: ziplines, titan spawns
   (`info_spawnpoint_titan`), dropship paths, minimap, loading screen and 3D
   sky, all checked in game.
   - Progress 29 November 2026:
@@ -1526,11 +1532,13 @@ also work.
       Northstar on 2 November 2026 (Gravemind, "Map entities, safety volumes
       and Northstar gameplay adaptation").
     - **Titan call-in** works with a baked navmesh (TF2-30, 30 November
-      2026). `info_spawnpoint_titan` match starts were not tested.
+      2026).
     - **Minimap:** done 26 December 2026 with `build_minimap.py`, right at three positions in
       Northstar (`F:/mrvn-light-ab/minimap/t2hud-grid`, `t2hud-rel`), and in TFO for TF1 maps
       (`tfo-run-grid`, `tfo-run-rel`). See [RESPAWN_MINIMAP.md](RESPAWN_MINIMAP.md).
-    - **Still open:** dropship paths (`path_track`, only retail Angel City) and titan match starts.
+    - **Dropship intros and Titan match starts:** done 26 December 2026 in Northstar
+      ([notes](RESPAWN_NORTHSTAR_TEST.md#dropship-intros-and-titan-match-starts), `F:/mrvn-light-ab/start29/`).
+      `path_track` is scenery on retail Angel City that no Northstar script uses, so it is not needed.
     - The class inventory is in
       `.local/respawn/entity-corpus-20261127/tf2.json`.
 

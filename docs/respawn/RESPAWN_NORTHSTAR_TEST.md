@@ -229,3 +229,23 @@ python tools/respawn/tf2_dependencies.py MOD_FOLDER mp_name --game C:/Games/Tita
 - **Retail paks** are listed with RSX, which applies the patch paks. Open the highest number (`mp_x(11).rpak`).
 - Tool triggers are in the BSP's meshes (flag `0x40000`) but are never drawn, so they need no material.
 - **Not covered:** sounds, particles, models named only in scripts, and a skinned model that has only `_fix`.
+
+## Checking the zip from a clean start
+
+26 December 2026. `tf2_cold_load.py` tests the file you would publish:
+
+```powershell
+python tools/respawn/tf2_cold_load.py MOD.zip mp_name --rsx rsx_nogui.exe --tf2vpk tf2vpk.exe --checks checks.json --output NEW_FOLDER
+```
+
+1. It unpacks the zip (plain or Thunderstore layout) and runs the check above. Every missing asset is a failed
+   check, and the game is not started unless you pass `--load-anyway`.
+2. It starts Northstar in a new profile, `R2MrvnColdLoad`, with only Northstar's own mods and the zip's. An
+   existing profile of that name is left alone and stops the run.
+3. It loads the map, another map (`--other`, `mp_coliseum` by default) and the map again, in one launch, and
+   runs `checks.json` on both loads of the map. A script error, a crash dump, or a view that differs by more than
+   `--tolerance` between the two loads fails.
+4. It writes `cold_load.json`, which names the zip by its sha256.
+
+It needs the ARES harness (`--ares` if it is not in a sibling checkout) and a signed-in EA app. It does not install
+the mod's other dependencies from Thunderstore.

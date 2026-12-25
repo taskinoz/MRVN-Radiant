@@ -202,6 +202,7 @@ which refuses a mod that ships files outside its own id.
 | Source 1 / Source 2 content | `source_engine.py`; Source2Viewer-CLI |
 | Navmesh | `build_navmesh.py` with the `r2navbake`/`r5navbake` libraries from `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_ain.py` (offline AIN; the packager runs it), its traces in C++ through `tools/respawn/tf1coll` |
 | Missing assets | TF2: `tf2_dependencies.py MOD MAP --rsx ... --strict`, for any Northstar map mod; TF1: `build_tf1_package.py --strict` |
+| Test a finished zip | TF2: `tf2_cold_load.py MOD.zip MAP --rsx ... --output NEW` (new profile, two loads) |
 | Package | `build_northstar_test_mod.py` and the port builders (TF2), `build_tf1_package.py`, `stage_r5_map.py` (R5R), `build_flowstate_map.py` |
 | Check in game | ARES `harnesses/adapters/*` (R1Delta, TFO, Northstar, Flowstate), `r5_harness.py`. Use their isolated runtimes; leave the user's installs alone |
 
@@ -333,7 +334,7 @@ The full list, with the error text each one prints, is
 - Compile log has no leak, no missing model and no lightmap overflow;
   `validate_records.py` passes (v29, v37).
 - Nothing is missing (`--strict` of the packager, or `tf2_dependencies.py` for TF2).
-- It loads twice in one session, and another map loads after it.
+- It loads twice in one session, and another map loads after it (`tf2_cold_load.py` does this for TF2).
 - Traces hit the floor, walls and props; both teams spawn; a pilot can't leave the map.
 - Looked at from several places: no holes, no checkerboard, no black or white props.
 - The mod works on a clean profile with only its listed dependencies, and contains nothing

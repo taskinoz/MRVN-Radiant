@@ -172,6 +172,10 @@ Still to watch:
   is clockwise ((C-A) x (B-A)); rays and hulls pass a triangle's back. A hull on a
   patch slope rests lower than a box would (4 units above a 0.75 slope for a
   human, not 12). Brushes and props stay boxes. `tf1_capsule.py` has the rules.
+- **`level.evacNode not set` at the end of a TF1 match:** the map has no level script.
+  `build_tf1_package.py` writes one ([notes](RESPAWN_TF1_LUMPS.md#modes-and-the-level-script)).
+- **A Northstar camera view shows no props or NPCs:** the server only sends entities near the
+  player, and the harness's camera does not move the player. Hold the player beside them.
 - **Squirrel's `abs()` returns an integer.** TF1 scripts that use it on floats
   (`EdgeTraceDropPoint`) truncate; a port with float `abs` flips titanfall and
   drop pod bits on slopes. `fabs` is the float version.

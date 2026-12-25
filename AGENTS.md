@@ -201,6 +201,7 @@ which refuses a mod that ships files outside its own id.
 | TF1/TFO shaders | `build_tf1_shader.py` (your HLSL to `.vcs`, through `fxc`); materials use `screenspace_general` |
 | Source 1 / Source 2 content | `source_engine.py`; Source2Viewer-CLI |
 | Navmesh | `build_navmesh.py` with the `r2navbake`/`r5navbake` libraries from `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_ain.py` (offline AIN; the packager runs it), its traces in C++ through `tools/respawn/tf1coll` |
+| Missing assets | TF2: `tf2_dependencies.py MOD MAP --rsx ... --strict`, for any Northstar map mod; TF1: `build_tf1_package.py --strict` |
 | Package | `build_northstar_test_mod.py` and the port builders (TF2), `build_tf1_package.py`, `stage_r5_map.py` (R5R), `build_flowstate_map.py` |
 | Check in game | ARES `harnesses/adapters/*` (R1Delta, TFO, Northstar, Flowstate), `r5_harness.py`. Use their isolated runtimes; leave the user's installs alone |
 
@@ -306,7 +307,8 @@ The full list, with the error text each one prints, is
    scenery and shadows show up in the map.
 6. **A spectator camera** (TF1): `info_intermission`. R1Delta never starts the match
    without one; remap adds one at a spawn if it is missing.
-7. **A level script and settings.** TF2: `CodeCallback_MapInit` with
+7. **A level script and settings.** TF1/TFO: `mp/<map>.nut` naming the evac points, or the match ends in a
+   script error; `build_tf1_package.py` writes it from `escape_node<N>` and `spec_cam<N>` entities. TF2: `CodeCallback_MapInit` with
    `ClassicMP_SetLevelIntro( ClassicMP_DefaultNoIntro_Setup, ... )` unless the map has a
    dropship intro, and the evac epilogue off. R5R: `.rson` and `.kv`. Flowstate: playlist.
 8. **Mode entities**, per mode that should run: hardpoints, flag spawns, `info_frontline`,
@@ -330,6 +332,7 @@ The full list, with the error text each one prints, is
 
 - Compile log has no leak, no missing model and no lightmap overflow;
   `validate_records.py` passes (v29, v37).
+- Nothing is missing (`--strict` of the packager, or `tf2_dependencies.py` for TF2).
 - It loads twice in one session, and another map loads after it.
 - Traces hit the floor, walls and props; both teams spawn; a pilot can't leave the map.
 - Looked at from several places: no holes, no checkerboard, no black or white props.

@@ -206,3 +206,26 @@ maps rendering.
 
 Postload is safe only for paks whose dependencies are never unloaded (as
 `Northstar.Custom` does with `common.rpak`).
+
+## Checking that nothing is missing
+
+26 December 2026. `tf2_dependencies.py` lists what a map mod needs and does not have:
+
+```powershell
+python tools/respawn/tf2_dependencies.py MOD_FOLDER mp_name --game C:/Games/Titanfall2 --rsx rsx_nogui.exe --tf2vpk tf2vpk.exe --strict
+```
+
+`build_northstar_test_mod.py --rsx ... --strict` runs it on the mod it builds. It works for any Northstar map mod.
+
+- **It follows** the materials the map's meshes draw, static props and entity models, each model's materials,
+  and each shipped material's textures, shader set, depth and colour-pass materials and starpak. It also
+  warns about drawn materials that the STBSP leaves out, and paks that never load.
+- **It looks in** what is loaded with the map: `common`, `common_mp`, the level pak or its alias, the mod's paks
+  and files, and the `mp_common` VPK. Another map's VPK is not mounted, so a retail model from one is
+  reported, with the VPK it is in.
+- **Names.** An asset's GUID is the hash of its path. A world material is `material/<name>_wld.rpak`, a static
+  prop's `_fix`, a dynamic model's `_skn`. A rigid model with only `_fix` also draws as a `prop_dynamic`.
+  A few materials (holo screens, `edge_detection_*`) are Source VMTs in a VPK instead.
+- **Retail paks** are listed with RSX, which applies the patch paks. Open the highest number (`mp_x(11).rpak`).
+- Tool triggers are in the BSP's meshes (flag `0x40000`) but are never drawn, so they need no material.
+- **Not covered:** sounds, particles, models named only in scripts, and a skinned model that has only `_fix`.

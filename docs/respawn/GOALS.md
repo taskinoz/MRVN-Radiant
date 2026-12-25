@@ -1510,7 +1510,10 @@ also work.
       and Northstar gameplay adaptation").
     - **Titan call-in** works with a baked navmesh (TF2-30, 30 November
       2026). `info_spawnpoint_titan` match starts were not tested.
-    - **Still open:** dropship paths (`path_track`, only retail Angel City) and the minimap.
+    - **Minimap:** done 26 December 2026 with `build_minimap.py`, right at three positions in
+      Northstar (`F:/mrvn-light-ab/minimap/t2hud-grid`, `t2hud-rel`), and in TFO for TF1 maps
+      (`tfo-run-grid`, `tfo-run-rel`). See [RESPAWN_MINIMAP.md](RESPAWN_MINIMAP.md).
+    - **Still open:** dropship paths (`path_track`, only retail Angel City) and titan match starts.
     - The class inventory is in
       `.local/respawn/entity-corpus-20261127/tf2.json`.
 
@@ -1902,7 +1905,7 @@ shadows and trigger touch also work.
   loot, drop path) plus every playlist beyond the tested Flowstate-script setup,
   with full mode discovery recorded.
 - [ ] **APEX-26 Multiplayer first-person session** `[missing]`.
-- [ ] **APEX-27 Retail gameplay entities** `[partial]`: ziplines, doors,
+- [x] **APEX-27 Retail gameplay entities** `[done]`: ziplines, doors,
   minimap, loading screen and level RPak contents.
   - Ziplines, 3 December 2026, on Flowstate (Season 3 server, Season 30 client): five
     authored `zipline` entities, each linked by `link_to_guid_0` to a `zipline_end`
@@ -1916,7 +1919,10 @@ shadows and trigger touch also work.
     [RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md#december-3-ziplines).
   - 26 December 2026, R5Reloaded: a sloped and a vertical line carry a player to the end, also when
     mounted with the use key, and the use key opens and closes a `prop_door` (`probe-p6`).
-    Left: the minimap, the loading screen and what a level RPak must hold.
+  - 26 December 2026, R5Reloaded: our own minimap, full map and loading screen draw, the map with the
+    player in the right place (`F:/mrvn-light-ab/minimap/r5-c`, `r5-d`). `build_minimap.py` draws them
+    and `stage_r5_map.py --minimap --loadscreen` ships them. A level RPak has no required contents: a
+    level loads without one. See [RESPAWN_MINIMAP.md](RESPAWN_MINIMAP.md).
 
 ### Navigation and AI
 

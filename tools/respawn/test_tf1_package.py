@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 from inspect_bsp import HEADER_SIZE
@@ -121,6 +122,30 @@ class PackageTests(unittest.TestCase):
                            assets=self.root / 'own')
         self.assertEqual(manifest['level_scripts'], [])
         self.assertEqual((self.root / 'out2/r1delta/Author.Test' / name).read_text(), '// mine')
+
+    def test_minimap_unless_the_map_has_its_own(self):
+        text, image = 'resource/overviews/mp_test.txt', 'materials/overviews/mp_test.vtf'
+        try:
+            import build_minimap
+            from PIL import Image
+        except ImportError:
+            self.skipTest('needs numpy and Pillow')
+        drawn = (Image.new('RGB', (64, 64)), (-512.0, 512.0, 1024.0), None)
+        with mock.patch.object(build_minimap, 'minimap', return_value=drawn) as draw:
+            self.assertTrue(self.build()['minimap'])
+            for root in ('tfo/Author.Test/mod', 'r1delta/Author.Test'):
+                self.assertIn('pos_x', (self.root / 'out' / root / text).read_text())
+                self.assertEqual((self.root / 'out' / root / image).read_bytes()[:4], b'VTF\0')
+            own = self.root / 'own' / text
+            own.parent.mkdir(parents=True)
+            own.write_text('// mine')
+            package(self.maps, 'mp_test', 'Author.Test', '1.2.3', self.root / 'out2', validator=PASS,
+                    assets=self.root / 'own')
+            self.assertEqual((self.root / 'out2/r1delta/Author.Test' / text).read_text(), '// mine')
+            manifest = package(self.maps, 'mp_test', 'Author.Test', '1.2.3', self.root / 'out3', validator=PASS,
+                               draw_minimap=False)
+            self.assertFalse(manifest['minimap'])
+            draw.assert_called_once()
 
     def test_assets_graph_and_strict(self):
         assets = self.root / 'assets'

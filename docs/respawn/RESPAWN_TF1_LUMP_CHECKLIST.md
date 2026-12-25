@@ -8,12 +8,12 @@ Bytes below prefer the default external sidecar when present. Empty payloads can
 
 | ID | Lump | Writer | Record schema | Meaning | mp_all_lumps | mp_angel_city | mp_boneyard | mp_colony | mp_lobby |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | ENTITIES | yes | raw | open (TF1-25) | 621 B / v0 | 389533 B / v0 | 196050 B / v0 | 181196 B / v0 | 973 B / v0 |
+| 0 | ENTITIES | yes | raw | compared (TF1-25) | 621 B / v0 | 389533 B / v0 | 196050 B / v0 | 181196 B / v0 | 973 B / v0 |
 | 1 | PLANES | yes | yes | compared (TF1-02) | 640 B / v1 | 791360 B / v1 | 2167792 B / v1 | 619904 B / v1 | empty |
 | 2 | TEXTURE_DATA | yes | yes | compared (TF1-02) | 180 B / v1 | 15588 B / v1 | 6768 B / v1 | 11124 B / v1 | 72 B / v1 |
 | 3 | VERTICES | yes | yes | compared (TF1-02) | 2712 B / v0 | 7194156 B / v0 | 5467416 B / v0 | 1571364 B / v0 | 108 B / v0 |
 | 14 | MODELS | yes | yes | compared (TF1-02) | 64 B / v0 | 2336 B / v0 | 2144 B / v0 | 1312 B / v0 | 32 B / v0 |
-| 24 | ENTITY_PARTITIONS | yes | raw | open (TF1-25) | 10 B / v0 | 28 B / v0 | 28 B / v0 | 28 B / v0 | 28 B / v0 |
+| 24 | ENTITY_PARTITIONS | yes | raw | compared (TF1-25) | 10 B / v0 | 28 B / v0 | 28 B / v0 | 28 B / v0 | 28 B / v0 |
 | 29 | PHYSICS_COLLIDE | yes | raw | compared (TF1-08) | 5786 B / v0 | 8439741 B / v0 | 6246498 B / v0 | 4787806 B / v0 | 2315 B / v0 |
 | 30 | VERTEX_NORMALS | yes | yes | compared (TF1-02) | 360 B / v0 | 8807040 B / v0 | 15324060 B / v0 | 2529912 B / v0 | 108 B / v0 |
 | 35 | GAME_LUMP | yes | raw | compared (TF1-22) | 336 B / v0 | 1637720 B / v0 | 864464 B / v0 | 1508868 B / v0 | 40 B / v0 |
@@ -58,22 +58,22 @@ Bytes below prefer the default external sidecar when present. Empty payloads can
 | 103 | LIGHTPROBE_TREE | yes | yes | compared (TF1-18) | 8184 B / v0 | 357080 B / v0 | 272344 B / v0 | 231992 B / v0 | 8 B / v0 |
 | 104 | LIGHTPROBE_REFERENCES | yes | yes | compared (TF1-18) | 40832 B / v0 | 1322224 B / v0 | 1066176 B / v0 | 876720 B / v0 | empty |
 | 105 | LIGHTMAP_DATA_REAL_TIME_LIGHTS | yes | raw | compared (TF1-13) | 524288 B / v0 | 19398656 B / v0 | 17825792 B / v0 | 8126464 B / v0 | 262144 B / v0 |
-| 106 | CELL_BSP_NODES | yes | yes | open (TF1-05) | 2056 B / v0 | 24760 B / v0 | 7480 B / v0 | 3288 B / v0 | 8 B / v0 |
-| 107 | CELLS | yes | yes | open (TF1-05) | 320 B / v0 | 3824 B / v0 | 1904 B / v0 | 1024 B / v0 | 8 B / v0 |
-| 108 | PORTALS | yes | yes | open (TF1-05) | 3120 B / v0 | 47952 B / v0 | 26136 B / v0 | 15432 B / v0 | empty |
-| 109 | PORTAL_VERTICES | yes | yes | open (TF1-05) | 2256 B / v0 | 39168 B / v0 | 18360 B / v0 | 13164 B / v0 | 12 B / v0 |
-| 110 | PORTAL_EDGES | yes | yes | open (TF1-05) | 688 B / v0 | 8732 B / v0 | 4172 B / v0 | 3168 B / v0 | empty |
-| 111 | PORTAL_VERTEX_EDGES | yes | yes | open (TF1-05) | 3008 B / v0 | 52224 B / v0 | 24480 B / v0 | 17552 B / v0 | 16 B / v0 |
-| 112 | PORTAL_VERTEX_REFERENCES | yes | yes | open (TF1-05) | 1270 B / v0 | 15990 B / v0 | 8732 B / v0 | 5296 B / v0 | empty |
-| 113 | PORTAL_EDGE_REFERENCES | yes | yes | open (TF1-05) | 1270 B / v0 | 15990 B / v0 | 8732 B / v0 | 5296 B / v0 | empty |
-| 114 | PORTAL_INTERSECT_EDGE | yes | yes | open (TF1-05) | 3104 B / v0 | 42704 B / v0 | 20720 B / v0 | 14448 B / v0 | empty |
-| 115 | PORTAL_INTERSECT_VERTEX | yes | yes | open (TF1-05) | 3104 B / v0 | 42704 B / v0 | 20720 B / v0 | 14448 B / v0 | empty |
-| 116 | PORTAL_INTERSECT_HEADER | yes | yes | open (TF1-05) | 1376 B / v0 | 17464 B / v0 | 8344 B / v0 | 6336 B / v0 | empty |
+| 106 | CELL_BSP_NODES | yes | yes | compared (TF1-05) | 2056 B / v0 | 24760 B / v0 | 7480 B / v0 | 3288 B / v0 | 8 B / v0 |
+| 107 | CELLS | yes | yes | compared (TF1-05) | 320 B / v0 | 3824 B / v0 | 1904 B / v0 | 1024 B / v0 | 8 B / v0 |
+| 108 | PORTALS | yes | yes | compared (TF1-05) | 3120 B / v0 | 47952 B / v0 | 26136 B / v0 | 15432 B / v0 | empty |
+| 109 | PORTAL_VERTICES | yes | yes | compared (TF1-05) | 2256 B / v0 | 39168 B / v0 | 18360 B / v0 | 13164 B / v0 | 12 B / v0 |
+| 110 | PORTAL_EDGES | yes | yes | compared (TF1-05) | 688 B / v0 | 8732 B / v0 | 4172 B / v0 | 3168 B / v0 | empty |
+| 111 | PORTAL_VERTEX_EDGES | yes | yes | compared (TF1-05) | 3008 B / v0 | 52224 B / v0 | 24480 B / v0 | 17552 B / v0 | 16 B / v0 |
+| 112 | PORTAL_VERTEX_REFERENCES | yes | yes | compared (TF1-05) | 1270 B / v0 | 15990 B / v0 | 8732 B / v0 | 5296 B / v0 | empty |
+| 113 | PORTAL_EDGE_REFERENCES | yes | yes | compared (TF1-05) | 1270 B / v0 | 15990 B / v0 | 8732 B / v0 | 5296 B / v0 | empty |
+| 114 | PORTAL_INTERSECT_EDGE | yes | yes | compared (TF1-05) | 3104 B / v0 | 42704 B / v0 | 20720 B / v0 | 14448 B / v0 | empty |
+| 115 | PORTAL_INTERSECT_VERTEX | yes | yes | compared (TF1-05) | 3104 B / v0 | 42704 B / v0 | 20720 B / v0 | 14448 B / v0 | empty |
+| 116 | PORTAL_INTERSECT_HEADER | yes | yes | compared (TF1-05) | 1376 B / v0 | 17464 B / v0 | 8344 B / v0 | 6336 B / v0 | empty |
 | 117 | OCCLUSION_MESH_VERTICES | yes | yes | compared (TF1-04) | 96 B / v0 | 29760 B / v0 | 6768 B / v0 | 12324 B / v0 | 96 B / v0 |
 | 118 | OCCLUSION_MESH_INDICES | yes | yes | compared (TF1-04) | 72 B / v0 | 62184 B / v0 | 13704 B / v0 | 13134 B / v0 | 72 B / v0 |
-| 119 | CELL_AABB_NODES | yes | yes | open (TF1-05) | 1280 B / v0 | 1133376 B / v0 | 550592 B / v0 | 622528 B / v0 | 32 B / v0 |
-| 120 | OBJ_REFERENCES | yes | yes | open (TF1-05) | 112 B / v0 | 85242 B / v0 | 35028 B / v0 | 53238 B / v0 | 6 B / v0 |
-| 121 | OBJ_REFERENCE_BOUNDS | yes | yes | open (TF1-05) | 1792 B / v0 | 1363872 B / v0 | 560448 B / v0 | 851808 B / v0 | 96 B / v0 |
+| 119 | CELL_AABB_NODES | yes | yes | compared (TF1-05) | 1280 B / v0 | 1133376 B / v0 | 550592 B / v0 | 622528 B / v0 | 32 B / v0 |
+| 120 | OBJ_REFERENCES | yes | yes | compared (TF1-05) | 112 B / v0 | 85242 B / v0 | 35028 B / v0 | 53238 B / v0 | 6 B / v0 |
+| 121 | OBJ_REFERENCE_BOUNDS | yes | yes | compared (TF1-05) | 1792 B / v0 | 1363872 B / v0 | 560448 B / v0 | 851808 B / v0 | 96 B / v0 |
 | 123 | LEVEL_INFO | yes | yes | compared (TF1-02) | 28 B / v0 | 28 B / v0 | 28 B / v0 | 28 B / v0 | 28 B / v0 |
 | 124 | SHADOW_MESH_OPAQUE_VERTICES | yes | yes | compared (TF1-17) | 1392 B / v0 | 1801380 B / v0 | 1477068 B / v0 | 529932 B / v0 | 96 B / v0 |
 | 125 | SHADOW_MESH_ALPHA_VERTICES | yes | yes | compared (TF1-17) | 400 B / v0 | 20780 B / v0 | 8580 B / v0 | 8300 B / v0 | empty |

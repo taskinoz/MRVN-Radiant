@@ -558,7 +558,7 @@ edges.
   - **Shaders and the zip (closed 25 December 2026):** `mp_mrvn_shroom`, a room with a normal custom
     material and two boxes drawn by our own pixel and vertex shader, was packaged with `--strict` and
     installed from its zips only, as `INSTALL.md` says. TFO and R1Delta 5.0.10 (new user folder)
-    draw all three boxes. The models of 7 December came from a package folder, not a zip.
+    draw all three boxes. The model room of 7 December also draws from its zips in both (TFO-05).
     - R1Delta did not find the map at first: the addon had no `addoninfo.txt`, and the game takes such
       an addon off `addonlist.txt`. Earlier checks missed it, as the harness adds its own. The
       packager now writes one.
@@ -599,9 +599,23 @@ edges.
   and titan drops, plus every other mode retail maps ship.
 - [ ] **TF1-24 Human multiplayer session** `[missing]`: sustained play with
   several human players.
-- [ ] **TF1-25 Retail gameplay entities** `[research]`: inventory the classes
+- [x] **TF1-25 Retail gameplay entities** `[research]`: inventory the classes
   retail maps use (ziplines, turrets, spawn types, hints, triggers) and check
   each one in game.
+  - Closed 25 December 2026 in TFO ([results](RESPAWN_TF1_LUMPS.md#entities)). The 17 retail TF1 maps
+    of the TFO dump use 68 classes.
+    - **Files:** remap compiled all 17,143 entities of five maps (Fracture, Airbase, Nest 2, Boneyard, Training).
+      Every key matches retail. **Fixed:** 279 `info_target` entities went to `_script` instead of `_fx`. That only
+      hit entities taken from a compiled map. In TF2, `trigger_soundscape` went to `_script`; all 462 in 23 retail
+      maps are in `_snd`.
+    - **Server:** the number of live entities of each class equals retail's for 54 of 55 classes on Fracture, 47 of 51 on
+      Airbase and 30 of 32 on Nest 2. Airbase's extra props and refs come from its own level script. Not traced: one
+      drop pod and 8 start spawns on Airbase, two flag spawns on Nest 2, and up to 3 physics props.
+    - **Behaviour:** on Airbase, glass, breakables, a zipline ride and out-of-bounds timers match retail, to the
+      timer value. In the same probe the hurt trigger did nothing on either map.
+    - Not checked: turret fire, panel use and Marvin jobs. Client-only classes were compared in the files only.
+    - Evidence: `F:/mrvn-light-ab/ents51/`, `part52/`; `ents51.py`, `rt51.py`, `cmp51.py`, `cen51.py`,
+      `func51.py`, `part52.py` in `.local/respawn/light-ab/`.
 
 ### Navigation and AI
 
@@ -930,8 +944,12 @@ check; only the TFO-specific gaps are listed here.
 - [x] **TFO-04 Projected shadows** `[unproven]`: same gate as TF1-17. TFO has
   the stronger shadow evidence but no controlled image comparison.
   - Closed 25 December 2026 with TF1-17, whose captures are from TFO.
-- [ ] **TFO-05 Mod package from a clean install** `[unproven]`: the TFO mod
+- [x] **TFO-05 Mod package from a clean install** `[unproven]`: the TFO mod
   package with custom assets, using the recorded content-mod set.
+  - Closed 25 December 2026: two packages (own shaders; own model, materials and textures) installed from their
+    zips only, with `Titanfall1.Content.Client` and `Titanfall1.Content.Shared` as the only other enabled mods.
+    Both draw everything, also in R1Delta. Evidence: `F:/mrvn-light-ab/shroom47/zip_tfo/`,
+    `F:/mrvn-light-ab/zip50/sheet4.png`; `zip49.py`, `zip50.py`.
 - [x] **TFO-06 Stock `mp_colony` ENT sidecars** `[research]`: the declared
   partition files were not found in the scanned loose tree. The map loads, but
   its entities, triggers and navigation weren't checked.

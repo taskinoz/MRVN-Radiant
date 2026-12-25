@@ -101,6 +101,16 @@ mod id.
   second five of six matches died, at one a second three of eight, with a held request none of
   eight (ARES `893a531`). A mod that polls over HTTP should ask rarely.
 
+- **An R5Reloaded map "times out" while loading** when its level script does not compile, for
+  example because it calls a function that does not exist (`GetEntByName`; use `GetEnt`).
+  Read `engine-output.log` for the script error before suspecting the map.
+
+- **`+use` in the R5Reloaded console does nothing.** Post the key to the game's own window
+  (`PostMessageW` with `WM_KEYDOWN` and `WM_KEYUP`); that works without focus.
+
+- **remap says a shader is missing though its `.shader` file is there.** A `shaderlist.txt` in
+  the assets makes remap read only the files it names.
+
 The ARES harnesses (`../ARES/harnesses/adapters/`) are the ones to run. MRVN-Radiant's
 `tools/respawn/r1_harness.py`, `tfo_harness.py`, `r5_harness.py` and `r5_harnessctl.py`
 are older forks that drifted, and agents kept fixing the wrong copy. ARES commit `ab503c6`

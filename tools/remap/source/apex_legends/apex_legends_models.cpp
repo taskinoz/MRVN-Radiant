@@ -108,9 +108,10 @@ void ApexLegends::SetModelOrigin(entity_t &entity) {
     Ends emitting a model into the BSP
     
     This function finalizes the model by setting the mesh count and
-    computing the model bounds from its mesh bounds.
+    computing the model bounds from its mesh bounds. A brush entity whose collision is the
+    model's has its brushes in them too, as in retail: nodraw ones make no mesh.
 */
-void ApexLegends::EndModel() {
+void ApexLegends::EndModel(const entity_t &entity) {
     ApexLegends::Model_t &model = ApexLegends::Bsp::models.back();
     model.meshCount = ApexLegends::Bsp::meshes.size() - model.meshIndex;
 
@@ -119,6 +120,15 @@ void ApexLegends::EndModel() {
         Titanfall::MeshBounds_t &meshBounds = ApexLegends::Bsp::meshBounds.at(i);
         model.minmax.extend(meshBounds.origin - meshBounds.extents);
         model.minmax.extend(meshBounds.origin + meshBounds.extents);
+    }
+    if (entity.mapEntityNum != 0 && !EntityNeedsInlineCollision(entity)) {
+        for (const brush_t &brush : entity.brushes) {
+            for (const side_t &side : brush.sides) {
+                for (const Vector3 &point : side.winding) {
+                    model.minmax.extend(point - modelOrigin);
+                }
+            }
+        }
     }
 }
 

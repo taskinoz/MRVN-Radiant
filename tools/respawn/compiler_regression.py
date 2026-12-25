@@ -2394,6 +2394,43 @@ def apex_surface_type_fixture(folder, command, reports, game):
     reports.append({'game': game, 'fixture': 'apex-surface-types', 'issues': []})
 
 
+def apex_contents_fixture(folder, command, reports, game):
+    """Collision surfaces have retail's contents and surface flags, and none has the solid bit."""
+    expected = {'SURFACE_NONE': (0x200, 0xEB1280), 'GLASS_PANE': (0x210, 0xE31240), 'ALPHA_CASTER': (0x200, 0xE31240),
+                'MASK_GRATE': (0x200, 0xA30248), 'SKY_SHELL': (0x404, 0xFB1280), 'SURFACE_CLIP': (0x480, 0x10000),
+                'APEX_NODRAW': (0x680, 0xEB1280), 'APEX_SIGHT': (0x480, 0x80000), 'APEX_AIRDROP': (0x680, 0x1000000)}
+    path = folder / 'apex-contents.map'
+    path.write_text('{\n"classname" "worldspawn"\n' + '\n'.join(
+        box((i * 64, 0, 0), (i * 64 + 32, 32, 32), name.lower()) for i, name in enumerate(expected)) + '\n}\n' +
+        '{\n"classname" "trigger_no_grapple"\n' + '\n'.join(
+            box((i * 64, 256, 0), (i * 64 + 32, 288, 32), 'apex_nodraw') for i in range(5)) + '\n}\n')
+    with path.with_suffix('.log').open('wb') as stream:
+        subprocess.run(command[:-1] + [str(path)], stdout=stream, stderr=subprocess.STDOUT, check=True)
+    bsp = path.with_suffix('.bsp')
+    data, lumps = bsp.read_bytes(), inspect(bsp)['lumps']
+    names, masks, surfaces = (data[lumps[i]['offset']:][:lumps[i]['length']] for i in (15, 16, 17))
+    found = {}
+    for flags, _, mask, name in struct.iter_unpack('<HBBI', surfaces):
+        found[names[name:names.index(b'\0', name)].decode().rsplit('\\', 1)[-1]] = flags, struct.unpack_from('<I', masks, mask * 4)[0]
+    if {k: found.get(k) for k in expected} != expected or any(m & 1 for (m,) in struct.iter_unpack('<I', masks)):
+        raise RuntimeError(f'Apex contents {found}, masks {masks.hex()}')
+    # The engine asks whether a point is inside this trigger: it needs bounds and a hull for each brush.
+    models, nodes, leaves = (data[lumps[i]['offset']:][:lumps[i]['length']] for i in (14, 18, 19))
+    bounds = struct.unpack_from('<6f', models, 64)
+    first_node, first_leaf = struct.unpack_from('<2i', models, 64 + 32)
+    hulls, waiting = [], [0]
+    while waiting:
+        meta = struct.unpack_from('<4I', nodes, (first_node + waiting.pop()) * 64 + 48)
+        for kind, child in zip((meta[2] & 15, meta[2] >> 4 & 15, meta[3] & 15, meta[3] >> 4 & 15), (m >> 8 for m in meta)):
+            if kind == 0:
+                waiting.append(child)
+            elif kind != 1:
+                hulls.append((kind, leaves[(first_leaf + child) * 4:][:4]))
+    if bounds != (-144, -16, -16, 144, 16, 16) or hulls != [(8, bytes((8, 6, 0, 1)))] * 5:
+        raise RuntimeError(f'Apex trigger model {bounds} {hulls}')
+    reports.append({'game': game, 'fixture': 'apex-contents', 'issues': []})
+
+
 def apex_prop_solid_fixture(folder, command, reports, game):
     """A prop collides unless "solid" is 0, and "solid" 7 sets the top bit of its collision leaf."""
     path = folder / 'apex-prop-solid.map'
@@ -2462,6 +2499,9 @@ textures/compat/trigger
                            ('none', ''), ('unknown', '$surfaceprop no_such_surface'),
                            ('clip', '$contentflag nonsolid\n $contentflag playerclip\n $compileflag nodraw')):
             stream.write(f'\ntextures/compat/surface_{name}\n{{\n $shadertype LitBumpGeneric\n {line}\n}}\n')
+        for name, flags in (('nodraw', ''), ('sight', ' $contentflag nonsolid\n $contentflag blocklosclip\n'),
+                            ('airdrop', ' $contentflag nonsolid\n $contentflag noairdrop\n')):
+            stream.write(f'\ntextures/compat/apex_{name}\n{{\n $compileflag nodraw\n{flags}}}\n')
         stream.write('\ntextures/compat/playerclip\n{\n $shadertype LitBumpGeneric\n $contentflag playerclip\n}\n')
         stream.write('\ntextures/compat/bulletclip\n{\n $shadertype LitBumpGeneric\n $contentflag bulletclip\n $contentflag blocklosclip\n}\n')
         for name, flags in (('grate', ('grate',)), ('two', ('playerclip', 'titanclip')), ('sight', ('nonsolid', 'opaque'))):
@@ -2555,6 +2595,7 @@ textures/compat/trigger
             spot_cone_fixture(folder, command, reports, game)
             apex_model_count_fixture(folder, command, reports, game)
             apex_surface_type_fixture(folder, command, reports, game)
+            apex_contents_fixture(folder, command, reports, game)
             apex_prop_solid_fixture(folder, command, reports, game)
             apex_record_checks(folder, reports, game)
         if game != "apexlegends":

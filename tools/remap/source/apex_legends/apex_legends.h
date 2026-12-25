@@ -251,7 +251,7 @@ namespace ApexLegends {
     void        EmitCubemapPakfile();
     Respawn::EntPartition EntityPartition(const entity_t &e);
     void        BeginModel(entity_t &entity);
-    void        EndModel();
+    void        EndModel(const entity_t &entity);
     void        EmitBVHNode( const entity_t &entity );
     int         EmitBVHDataleaf();
     int         EmitContentsMask( int mask );

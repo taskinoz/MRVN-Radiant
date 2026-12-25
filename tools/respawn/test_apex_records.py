@@ -43,7 +43,7 @@ def fixture():
         0x05: rows(0x05, {'end': (3, 2, 1), 'dir': (0, 0, -1)}),
         0x0E: rows(0x0E, {'meshes': 1}, {'mesh': 1, 'node': 3}, {'mesh': 1}),
         0x0F: b'WORLD\\A\0',
-        0x10: rows(0x10, {'mask': 1}),
+        0x10: rows(0x10, {'mask': 0xEB1280}),
         0x11: rows(0x11, {}),
         # Two nodes that share a third, and the brush model's own.
         0x12: rows(0x12, *({'bounds': inside_out, 'meta': meta} for meta in
@@ -141,6 +141,19 @@ class ApexRecordTests(unittest.TestCase):
 
     def test_unused_child_slots_are_inside_out(self):
         self.assertReported('a ray can enter', lambda l: l[0x12]['bounds'].__setitem__(2, 0), 'warnings')
+
+    def test_contents_follow_retail(self):
+        self.assertReported('solid bit', lambda l: l[0x10]['mask'].__setitem__(0, 1), 'warnings')
+
+        def hide(l):
+            l[0x10] = rows(0x10, {'mask': 0xEB1280}, {'mask': 0x20})
+            l[0x12]['meta'][0, 0] |= 1
+        self.assertReported('hides contents of its children', hide, 'warnings')
+
+        def hide_triangle(l):
+            hide(l)
+            l[0x12]['meta'][:3, 0] |= 1
+        self.assertReported('hides contents of its triangles', hide_triangle, 'warnings')
 
     def test_cyclic(self):
         def edges(*pairs):

@@ -148,7 +148,9 @@ python tools/respawn/build_tf1_package.py --maps BUILD/maps --map mp_name --name
 ```
 
 - `tfo/<Name>/` is a Titanfall Online mod (`mod.json`, `mod/maps/`).
-- `r1delta/<Name>/` is an R1Delta addon (`maps/`), listed in `r1/addonlist.txt`.
+- `r1delta/<Name>/` is an R1Delta addon (`maps/`, `addoninfo.txt`), listed in `r1/addonlist.txt`.
+  Without `addoninfo.txt` the game takes the addon off that list at startup.
+- `tfo-game/Data/` holds your own shaders for Titanfall Online; it goes into the game folder.
 - Both get the `.bsp`, its `.bsp_lump` and `_*.ent` sidecars and an optional
   `graphs/<map>.ain`, plus anything under `--assets` (`materials/`, `models/`,
   `sound/`, `scripts/`, `resource/`, `particles/`, `cfg/`).
@@ -163,8 +165,43 @@ python tools/respawn/build_tf1_package.py --maps BUILD/maps --map mp_name --name
 
 The packaged level folders of a test room load and finish without errors in
 TFO and R1Delta (`run-pkg-{tfo,r1}` under
-`.local/respawn/tfo-light-isolation-20261120/`). This checks package contents;
-installing through the TFO launcher was not exercised.
+`.local/respawn/tfo-light-isolation-20261120/`). On 25 December 2026 a room with its own
+material and shaders was also installed from the zips alone in both games (GOALS.md TF1-21).
+Installing through the TFO launcher was not exercised.
+
+### Your own shaders
+
+```powershell
+python tools/respawn/build_tf1_shader.py glow_ps40.hlsl glow_vs40.hlsl --output ASSETS
+```
+
+This writes `ASSETS/shaders/fxc/*.vcs`; ship them with `build_tf1_package.py --assets ASSETS`.
+`tools/respawn/shaders/example_ps40.hlsl` and `example_vs40.hlsl` are working examples. A material asks
+for them through the game's `screenspace_general` shader (TFO `materialsystem_dx11.dll`, vtable
+`0x1547a0`, shadow state `0x4e360`, draw `0x4e620`):
+
+- `"$pixshader" "glow"` and `"$vertexshader" "glow"`: the game adds `_ps40` and `_vs40`. With the ending in
+  the material nothing is drawn, and nothing is printed.
+- `$depthTest`, `$writeDepth` and `$cull` need `"1"` on world surfaces. Depth test and culling are off by default.
+- `$basetexture` and `$texture1` to `$texture3` are the textures. `$c0_x` to `$c4_w` reach the shader in buffer
+  b0. b2 holds the camera (position, relative-to-clip matrix, time at byte 220), b3 the model matrix.
+- World vertices give POSITION, NORMAL, TEXCOORD0 (texture) and TEXCOORD1 (lightmap). The example is
+  unlit: it does not read the baked light.
+
+**Where the games read them.** Both ask for `shaders/fxc/NAME.vcs`.
+
+- R1Delta 5.0.10 finds it loose in the addon.
+- TFO opens it under the `PLATFORM` path only (`0x3f260`, `0x3f7ea`). TFORevive adds mod folders to
+  `GAME` only, so a mod's `shaders/` is never read. A loose file in `Data/platform/shaders/fxc` is;
+  `Bin/platform` and `platform` are not. TFORevive's `-fsprecache_openforread_log` launch switch logs
+  each lookup.
+- That folder is shared by all maps, so pick names nobody else uses.
+
+**File format** (version 6, checked on five retail files): a 28-byte header (version, number of
+combos, dynamic combos, flags, centroid mask, number of records, checksum), then records
+{static combo, offset} closed by {`0xffffffff`, file size}, then a count of duplicate combos. Each static
+combo has blocks: a size whose top two bits are 2 when it is not compressed, then {dynamic combo,
+length, DXBC}, closed by `0xffffffff`.
 
 ## Materials
 

@@ -3,8 +3,9 @@
 
 For each material name (as stored in a BSP's texture table) this finds
 materials/<name>.vmt, follows `patch` materials to their `include`, and adds
-every texture parameter value that exists as materials/<value>.vtf. It does
-not decode shaders, proxies or conditional blocks; names it cannot find are
+every texture parameter value that exists as materials/<value>.vtf, and the
+shaders $pixshader and $vertexshader name (shaders/fxc/<value>_ps40.vcs and
+_vs40.vcs, as `screenspace_general` builds the names). It does not decode proxies or conditional blocks; names it cannot find are
 reported as missing rather than guessed.
 
   python tools/respawn/tf1_assets.py --source ASSET_TREE --output NEW_DIR NAME [NAME ...]
@@ -24,6 +25,17 @@ from source_engine import parse_vmt  # noqa: E402
 
 # Parameters that hold a texture path in TF1/Source VMTs and are not files.
 NON_FILES = {'env_cubemap', '_rt_fullframefb', '_rt_waterreflection', '_rt_waterrefraction'}
+
+
+# `screenspace_general` adds these endings itself; a VMT gives the name without them.
+SHADER_KEYS = {'$pixshader': '_ps40', '$vertexshader': '_vs40'}
+
+
+def material_shaders(text):
+    """Paths of the shader files a VMT names, in $pixshader, $vertexshader order."""
+    _, values = parse_vmt(text)
+    return [f'shaders/fxc/{values[key].strip().lower()}{ending}.vcs'
+            for key, ending in SHADER_KEYS.items() if values.get(key, '').strip()]
 
 
 def clean(value):
@@ -60,7 +72,11 @@ def material_files(source, names, depth_limit=4):
         if path is None:
             return False
         files[relative] = path
-        shader, values = parse_vmt(path.read_text(encoding='latin-1'))
+        text = path.read_text(encoding='latin-1')
+        shader, values = parse_vmt(text)
+        for name in material_shaders(text):
+            if (found := find(source, name)) is not None:
+                files[name] = found
         if shader == 'patch' and 'include' in values and depth < depth_limit:
             visit(values['include'], depth + 1)
         for key, value in values.items():

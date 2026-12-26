@@ -1037,7 +1037,7 @@ also work.
   but doesn't emit them.
   - Closed 27 November 2026, not needed: all 14 sampled retail TF2 maps use
     `WORLD_LIGHTS` version 3, which the compiler writes.
-- [ ] **TF2-03 Production-scale map** `[unproven]`: a dense authored map near
+- [x] **TF2-03 Production-scale map** `[unproven]`: a dense authored map near
   retail budgets (Drydock reaches 67.9% of the 3,145,728-index capacity), with
   real draw batches and visibility measured in Northstar.
   - 22 December 2026: the recovered Forwardbase Kodai project (842,100
@@ -1049,6 +1049,12 @@ also work.
     engine's 2,048 draw batches; remap now groups meshes by material sort (11,009
     batches down to 505) and warns above the limit. See
     [compiler performance](RESPAWN_BUILD_PERFORMANCE.md#recovered-retail-maps-22-december-2026).
+  - **Closed 26 December 2026:** an authored town at 73% and at 143% of the index limit builds in 2 to 4 minutes with
+    `build_map.py` and runs in Northstar without script errors. At 73%, 60 of 60 views match a build with one cell. The
+    engine's own index count was read per view, on the town and on retail Eden and Drydock. At 143%, 6 of 60 views
+    reach the limit and lose their last meshes, which remap warns about
+    ([results](RESPAWN_TRICOLL_PORTALS.md#a-dense-town-in-northstar-26-december-2026)). The number of draw batches was not
+    read live; only the compiler's estimate exists.
 - [x] **TF2-04 Main Northstar profile** `[unproven]`: retest on the main
   `R2Northstar` profile (labelled `1.31.16`). Evidence so far is from the
   `1.31.13` harness profile.
@@ -1058,8 +1064,16 @@ also work.
 
 ### Geometry and visibility
 
-- [ ] **TF2-05 Culling parity** `[unproven]`: full culling on a large authored
+- [x] **TF2-05 Culling parity** `[unproven]`: full culling on a large authored
   map, plus water portals, global environment cells and leaks.
+  - **Closed 26 December 2026** on the town of TF2-03:
+    - **Culling:** the picture matches one cell in 60 of 60 views. A small sky room used to make walls and floors
+      vanish; fixed.
+    - **Environment cells** are the 3D sky rooms, one per `sky_camera` on 65 retail maps. remap already writes them.
+    - **Water portals:** none of the 32 retail TF2 maps has one, so none are needed.
+    - **Leaks:** a leaking town draws right. remap never reported a leak for any Respawn game; now it does, with
+      the hole's position and a point file.
+    - Evidence: `F:/mrvn-light-ab/town28/`, `F:/mrvn-light-ab/leak28/`.
 - [x] **TF2-06 Runtime area portals** `[missing]`: authored area portals don't
   open or close at runtime.
   - Closed 19 December 2026, not in the engine: TF2's `engine.dll`, `server.dll` and

@@ -342,6 +342,29 @@ def collision_brush_bevel_fixture(folder, command, reports, game):
 
 
 
+def leak_fixture(folder, command, reports, game):
+    """A spawn that sees out of the world is a leak: a message and a point file. A sealed room is not."""
+    spawn = entity(classname='info_player_start', origin='-128 0 1')
+    roof = box((-272, -144, 256), (272, 144, 272), 'sky')
+    room = portal_fixture(sky=True)
+    for name, world in (('sealed', room), ('leaking', room.replace(roof, box((-272, -144, 256), (240, 144, 272), 'sky')))):
+        path = folder / f'leak-{name}.map'
+        path.write_text(world + spawn, encoding='utf-8')
+        with path.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        text, points = path.with_suffix('.log').read_text(errors='replace'), path.with_suffix('.lin')
+        if (text.count('* leaked *'), points.exists()) != ((1, True) if name == 'leaking' else (0, False)):
+            raise RuntimeError(f'{name} room: {text.count("* leaked *")} leak reports, point file {points.exists()}')
+        if name == 'leaking':
+            trail = [tuple(map(float, line.split())) for line in points.read_text().splitlines()]
+            if trail[-1] != (-128, 0, 1) or not (trail[0][0] > 239 and trail[0][2] > 255):
+                raise RuntimeError(f'leak trail does not run from the hole to the spawn: {trail}')
+        issues = validate(path.with_suffix('.bsp'))['issues']
+        if issues:
+            raise RuntimeError(f'{name} room: {issues}')
+        reports.append({'game': game, 'fixture': 'leak-' + name, 'issues': []})
+
+
 def portal_boundary_fixtures(folder, command, reports, game):
     # A nonsolid slab must preserve authored partitions in otherwise convex
     # empty space. Samples remain graph-connected through ordinary portals.
@@ -435,6 +458,28 @@ def portal_budget_fixture(folder, command, reports, game):
     if len(r[107]) > 1022 or '"_vis_detail"' not in log:
         raise RuntimeError('stress map did not exercise the native cell budget')
     reports.append({'game': game, 'fixture': 'portal-budget', 'issues': []})
+    # A sky room of small brushes keeps its walls when the budget turns others into detail.
+    # Without them its cell was the space around the map, and Northstar drew no walls or floors.
+    sky = [box(lo, hi, 'bump') for lo, hi in (
+        ((-6, -6, -906), (6, 6, -904)), ((-6, -6, -896), (6, 6, -894)), ((-6, -6, -904), (-4, 6, -896)),
+        ((4, -6, -904), (6, 6, -896)), ((-4, -6, -904), (4, -4, -896)), ((-4, 4, -904), (4, 6, -896)))]
+    path = folder / 'portal-budget-sky.map'
+    path.write_text('{\n"classname" "worldspawn"\n' + '\n'.join(pieces + sky) + '\n}\n'
+                    + entity(classname='info_player_start', origin='4 4 80')
+                    + entity(classname='info_player_start', origin=f'{end-4} 4 80')
+                    + entity(classname='sky_camera', origin='0 0 -900', targetname='skybox_cam_level'))
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    r = load_records(path.with_suffix('.bsp'), inspect(path.with_suffix('.bsp')))
+    issues = validate(path.with_suffix('.bsp'))['issues']
+    text = path.with_suffix('.log').read_text(errors='replace')
+    room, around = locate_cell(r, (0, 0, -900)), locate_cell(r, (400, 400, -900))
+    if issues or '"_vis_detail"' not in text or room == around or r[107][room][0] or r[107][room][2] != 3:
+        raise RuntimeError(f'thin-walled sky room: cell {room} {r[107][room]}, around it {around}: {issues}')
+    built = [line for line in text.splitlines() if ' visibility cells from ' in line]
+    if len(built) != 2 or built[0] != built[1]:
+        raise RuntimeError(f'the pass that splits the meshes made other cells than the final one: {built}')
+    reports.append({'game': game, 'fixture': 'portal-budget-sky', 'issues': []})
 
 
 
@@ -2942,6 +2987,7 @@ textures/compat/trigger
                 physics_checks(patch_bsp, patch_inventory, 8, model_index=1, z_bounds=(-32, 64), brush_clients=False)
                 physics_checks(patch_bsp, patch_inventory, 9, model_index=2, z_bounds=(-32, 0), brush_clients=False)
             reports.append({'game': game, 'fixture': 'patch-entities', 'issues': []})
+        leak_fixture(folder, command, reports, game)
         if game != "apexlegends":
             collision_portal_fixtures(folder, command, reports, game)
             collision_brush_merge_fixtures(folder, command, reports, game)

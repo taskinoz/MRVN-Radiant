@@ -190,8 +190,9 @@ Brush-built maps by default, and others with `_viewportals "1"`, emit whole-BSP-
 intersection tables and per-cell object trees. A 1,022-cell / 6,970-directed-portal
 stress fixture passed selected traces and three views in Northstar `1.31.13`.
 
-**Missing:** full culling parity, water portals, global environment cells,
-runtime areaportal open/close, leaks, and texture-streaming interaction.
+Checked on a dense town in Northstar on 26 December 2026
+([results](RESPAWN_TRICOLL_PORTALS.md#a-dense-town-in-northstar-26-december-2026)): culling, sky-room cells and leaks.
+Retail TF2 has no water cells or portals, and the engine has no runtime area portals.
 
 **Acceptance:** paired rendered captures and frame-time/culling probes across a
 large authored map; verify that authored area portals change at runtime; keep

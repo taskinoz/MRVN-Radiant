@@ -258,6 +258,9 @@ Still to watch:
 - **`entity_corpus.py --header` rewrites every game's table** from the cache beside the
   header (`entity_partitions.json`). When regenerating one game, check that the other
   games' tables in the diff are unchanged.
+- **`assertion failure: non-unique flag bit` when Radiant starts** means a class in a gamepack's `.ent`
+  file has two `<flag>` elements with the same bit. `test_gamepacks.py` finds them. After a gamepack
+  change, open the editor once per game: valid XML is not enough.
 - **Do not edit `retail_entities.ent` by hand.** Change `tools/respawn/entity_keys.py` and run it
   on the files; `test_gamepacks.py` fails when they differ. A class with a `model` key of type
   `model` is drawn as that model and ignores the class's marker shape.

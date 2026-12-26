@@ -112,7 +112,7 @@ because a retail-complete map needs AI and titan navigation.
 
 ### Editor and entity definitions
 
-- [ ] **ALL-06 Entity definitions match retail** `[missing]`: the gamepacks
+- [x] **ALL-06 Entity definitions match retail** `[missing]`: the gamepacks
   define 23 classes (TitanfallOnline), 23 (Titanfall2) and 2 (ApexLegends). The
   ENT partitions of six retail TF2 maps alone use 70 distinct classes, before
   counting the BSP entity lump. Each game needs every retail class with its
@@ -131,9 +131,11 @@ because a retail-complete map needs AI and titan navigation.
     brushes. They are brush classes now.
   - Spawns, drop pods, dropships, hardpoints and flags show our own marker shapes with
     their size and direction (`build_editor_models.py`); the models named before were in
-    no download. Seen in the editor with the shapes in the project folder
-    (`F:/mrvn-light-ab/bm/models-tf2.png`). Left: the same from the gamepack folder,
-    which needs the next CI build.
+    no download. Seen in the CI-built editor from the
+    gamepack folder, in all four games (`F:/mrvn-light-ab/bm/ed2-*.png`).
+  - That check found a fault in the first version (commit 4bea76a only): `trigger_hurt` and
+    `trigger_out_of_bounds` had some flag bits twice, and the editor stopped at startup in the
+    TF1, TFO and TF2 packs. Fixed, and `test_gamepacks.py` now checks it.
 - [x] **ALL-07 Separate TF1 gamepack** `[missing]`: TF1 and TFO share the
   `TitanfallOnline` gamepack. R1Delta requires things TFO doesn't, such as
   `info_intermission`, the ±16384 envelope and per-map model VPKs.

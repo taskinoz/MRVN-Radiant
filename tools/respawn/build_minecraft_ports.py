@@ -913,7 +913,7 @@ def build(args):
     if report['issues']: raise ValueError(report['issues'])
     coverage=visibility_coverage(load_records(path.with_suffix('.bsp'),inspect(path.with_suffix('.bsp'))))
     (out/'visibility-coverage.json').write_text(json.dumps(coverage,indent=2))
-    stbsp.write(out/(level+'.stbsp'),[(n,a['guid']) for a,n in pak.materials() if not n.endswith('_colpass') and not n.startswith('depth/')],lo[:2],hi[:2])
+    stbsp.ensure(out/(level+'.stbsp'),[(n,a['guid']) for a,n in pak.materials() if not n.endswith('_colpass') and not n.startswith('depth/')],lo[:2],hi[:2])
     modname='MRVN.Minecraft'+args.name.title().replace('_','');mod=out/modname;maps=mod/'mod/maps';maps.mkdir(parents=True)
     members={}
     for part in ('env','fx','script','snd','spawn'):

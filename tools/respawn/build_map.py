@@ -382,8 +382,9 @@ class Build:
             shutil.copytree(ship, root, dirs_exist_ok=True)
         level = self.level
         lo, hi = bsp_bounds(self.bsp)
-        stbsp.write(self.bsp.with_suffix('.stbsp'),
-                    [(n, material_guid(n, '_wld')) for n in drawn_materials(self.bsp, inspect(self.bsp))], lo, hi)
+        if not stbsp.ensure(self.bsp.with_suffix('.stbsp'),
+                            [(n, material_guid(n, '_wld')) for n in drawn_materials(self.bsp, inspect(self.bsp))], lo, hi):
+            self.warn('remap wrote no usable streaming data (.stbsp), so streamed textures will look blurred')
         maps = {f'maps/{level}{end}': self.bsp.with_name(level + end).read_bytes() for end in ('.bsp', '.stbsp')}
         for part in PARTITIONS:
             path = self.bsp.with_name(f'{level}_{part}.ent')

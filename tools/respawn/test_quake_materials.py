@@ -71,11 +71,25 @@ class QuakeMaterialTests(unittest.TestCase):
             stbsp.write(path, [("world/quake/b", 2), ("world/quake/a", 1)], (-700, -100), (900, 300))
             catalogue = stbsp.read(path)
             self.assertEqual(catalogue["materials"], [("world/quake/a", 1), ("world/quake/b", 2)])
-            self.assertEqual(catalogue["bounds"], (-8, -4, 7, 3))
+            self.assertEqual(catalogue["grid"], (-8, -4, 16, 8))
             self.assertEqual(len(catalogue["columns"]), 4 * 2)
             self.assertTrue(all(c[1] == 32 and c[2] == stbsp.EMPTY_SCALE for c in catalogue["columns"]))
             data = path.read_bytes()
             self.assertEqual(struct.unpack_from("<Q", data, 168 + 16)[0], stbsp.HEADER_SIZE)
+
+    def test_stbsp_ensure_keeps_records(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "m.stbsp"
+            materials, area = [("world/a", 1)], ((0, 0), (100, 100))
+            self.assertFalse(stbsp.ensure(path, materials, *area))
+            self.assertFalse(stbsp.ensure(path, materials, *area), "a file without records is not kept")
+            data = bytearray(path.read_bytes())
+            column = struct.unpack_from("<Q", data, 168 + 64)[0]
+            struct.pack_into("<f", data, column + 12, 0.5)
+            path.write_bytes(data)
+            self.assertTrue(stbsp.ensure(path, materials, *area))
+            self.assertEqual(path.read_bytes(), data)
+            self.assertFalse(stbsp.ensure(path, [("world/a", 2)], *area), "another GUID")
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ from validate_records import load_records, outside_collision_box, validate
 from game_lump import decode_sprp_v12, inspect_game_lump, parse_directory, relocate_bsp
 from portals import locate_cell, connected, ordering_cycles, view_blocks, closest_corners
 import physics_triangles
+import stbsp
 from tricoll import triangle_indices, decode_bevel_lists, select_bevels
 from decompile_bsp import parse_entities
 
@@ -568,6 +569,73 @@ def spot_cone_fixture(folder, command, reports, game):
     if found != expected:
         raise RuntimeError(f'{game} spot cones {found}, expected {expected}')
     reports.append({'game': game, 'fixture': 'spot-cones', 'issues': []})
+
+
+def streaming_records(path):
+    """{(cell x, cell y): {material: {bin: coverage}}} of an STBSP."""
+    data, catalogue = path.read_bytes(), stbsp.read(path)
+    names = [name.split('/')[-1] for name, _ in catalogue['materials']]
+    payload = struct.unpack_from('<Q', data, 168 + 80)[0]
+    cells = {}
+    for offset, _, scale, x0, y0, x1, y1 in catalogue['columns']:
+        at = payload + offset
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                count = struct.unpack_from('<H', data, at)[0]
+                cell = cells.setdefault((x, y), {})
+                for key, value in struct.iter_unpack('<2H', data[at + 2:at + 2 + 4 * count]):
+                    cell.setdefault(names[key & 1023], {})[key >> 10] = value * scale
+                at += 2 + 4 * count
+    return cells
+
+
+def streaming_fixture(folder, command, reports, game):
+    """Two sealed rooms: records name what each room shows, props included, with the mip its size on screen asks for."""
+    models = folder.parent / 'assets/models/compat'
+    models.mkdir(parents=True, exist_ok=True)
+    # 64 units and one texture repeat wide, seen from both sides. An OBJ's Y is up.
+    (models / 'panel.obj').write_text('mtllib panel.mtl\nusemtl stream_panel\nv -32 0 0\nv 32 0 0\nv 32 64 0\nv -32 64 0\n'
+                                      'vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\nf 4/4 3/3 2/2 1/1\n', encoding='ascii')
+    (models / 'panel.mtl').write_text('newmtl stream_panel\n', encoding='ascii')
+
+    def build(name, scale, world=''):
+        path = folder / f'{name}.map'
+        path.write_text('{\n"classname" "worldspawn"\n' + world + '\n'.join([
+            box((-528, -272, -16), (528, 272, 0), 'overlap'), box((-528, -272, 256), (528, 272, 272), 'bump'),
+            box((-528, -272, 0), (528, -256, 256), 'bump'), box((-528, 256, 0), (528, 272, 256), 'bump'),
+            box((-528, -256, 0), (-512, 256, 256), 'bump'), box((-16, -256, 0), (0, 256, 256), 'bump'),
+            box((512, -256, 0), (528, 256, 256), 'overlap_extra')]) + '\n}\n' +
+            entity(classname='info_player_start', origin='-256 0 8') +
+            entity(classname='env_cubemap', origin='256 0 128') +  # an empty room would be filled in
+            entity(classname='prop_static', model='models/compat/panel.obj', origin='-256 0 8', angles='0 0 0', modelscale=scale),
+            encoding='utf-8')
+        with path.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        return path.with_suffix('.stbsp')
+
+    first = build('streaming', '1')
+    cells = streaming_records(first)
+    left, right = cells[(-2, 0)], cells[(2, 0)]
+    if 'overlap_extra' in left or 'overlap_extra' not in right or 'stream_panel' not in left or 'stream_panel' in right:
+        raise RuntimeError(f'streaming records cross the wall: {sorted(left)} {sorted(right)}')
+    # Eyes are 60 units above a floor with one repeat in 64 units: 60 / 64 / 128 UV per pixel.
+    expected = math.floor(math.log2(60 / 64 / 128) + 12.5)
+    if min(left['overlap']) != expected:
+        raise RuntimeError(f'nearest floor bin {min(left["overlap"])}, expected {expected}')
+    bigger = streaming_records(build('streaming-bigger', '3'))
+    near, far = (sum(b * c for b, c in found.items()) / sum(found.values())
+                 for found in (bigger[(-4, 1)]['stream_panel'], cells[(-4, 1)]['stream_panel']))
+    if not 0.8 < far - near < 2.2:
+        raise RuntimeError(f'a prop three times larger should show about 1.6 mips finer: {near} against {far}')
+    kept = first.read_bytes()
+    first.unlink()
+    subprocess.run([*command[:command.index('-bsp')], '-stream', str(first.with_suffix('.bsp'))],
+                   stdout=subprocess.DEVNULL, check=True)
+    if first.read_bytes() != kept:
+        raise RuntimeError('-stream differs from the compile')
+    if build('streaming-off', '1', '"_texturestreaming" "0"\n').exists():
+        raise RuntimeError('_texturestreaming 0 still wrote streaming data')
+    reports.append({'game': game, 'fixture': 'texture-streaming', 'issues': []})
 
 
 def tf1_cubemap_fixture(folder, command, reports):
@@ -3051,6 +3119,7 @@ textures/compat/trigger
             tf1_editorclass_fixture(folder, command, reports, game)
             spot_cone_fixture(folder, command, reports, game)
         if game == "titanfall2":
+            streaming_fixture(folder, command, reports, game)
             prop_light_fixture(folder, command, reports, game)
             lightmap_split_fixture(folder, command, reports, game)
             spot_cone_fixture(folder, command, reports, game)

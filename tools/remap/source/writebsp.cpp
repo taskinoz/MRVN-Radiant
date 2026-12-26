@@ -31,6 +31,7 @@
 /* dependencies */
 #include "remap.h"
 #include "bspfile_abstract.h"
+#include "respawn/stage_timer.h"
 
 /*
    EmitShader()
@@ -330,5 +331,9 @@ void EndBSPFile( bool do_write ){
 		auto path = StringStream( source, ".bsp" );
 		WriteBSPFile( path );
 		WriteEntFiles( source );
+		if ( g_game->bspVersion == 37 && ( entities.empty() || !strEqual( entities[0].valueForKey( "_texturestreaming" ), "0" ) ) ) {
+			REMAP_STAGE( "WriteStreamingData" );
+			Titanfall2::WriteStreamingData( path );
+		}
 	}
 }

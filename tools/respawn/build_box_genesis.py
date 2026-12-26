@@ -306,9 +306,9 @@ def build(args):
     (out/'validation.json').write_text(json.dumps(report,indent=2))
     if report['issues']:raise ValueError(report['issues'])
     catalogue=out/(LEVEL+'.stbsp')
-    stbsp.write(catalogue,[(name,asset['guid']) for asset,name in pak.materials() if not name.endswith('_colpass')],
+    stbsp.ensure(catalogue,[(name,asset['guid']) for asset,name in pak.materials() if not name.endswith('_colpass')],
                 (-4224,-3456),(2944,3456))
-    assert len(stbsp.read(catalogue)['materials'])==len(images)
+    assert stbsp.read(catalogue)['materials']
     for part in ('env','fx','script','snd','spawn'):
         partition=out/(LEVEL+'_'+part+'.ent')
         if not partition.exists():partition.write_bytes(b'ENTITIES01\n\0')

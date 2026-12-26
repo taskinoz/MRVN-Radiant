@@ -575,6 +575,7 @@ def streaming_records(path):
     """{(cell x, cell y): {material: {bin: coverage}}} of an STBSP."""
     data, catalogue = path.read_bytes(), stbsp.read(path)
     names = [name.split('/')[-1] for name, _ in catalogue['materials']]
+    bits = 12 if catalogue['version'] == (8, 1) else 10
     payload = struct.unpack_from('<Q', data, 168 + 80)[0]
     cells = {}
     for offset, _, scale, x0, y0, x1, y1 in catalogue['columns']:
@@ -584,19 +585,21 @@ def streaming_records(path):
                 count = struct.unpack_from('<H', data, at)[0]
                 cell = cells.setdefault((x, y), {})
                 for key, value in struct.iter_unpack('<2H', data[at + 2:at + 2 + 4 * count]):
-                    cell.setdefault(names[key & 1023], {})[key >> 10] = value * scale
+                    cell.setdefault(names[key & (1 << bits) - 1], {})[key >> bits] = value * scale
                 at += 2 + 4 * count
     return cells
 
 
 def streaming_fixture(folder, command, reports, game):
     """Two sealed rooms: records name what each room shows, props included, with the mip its size on screen asks for."""
-    models = folder.parent / 'assets/models/compat'
+    apex = game == 'apexlegends'
+    models = folder.parent / 'assets/models' / ('mdl/compat' if apex else 'compat')
     models.mkdir(parents=True, exist_ok=True)
+    model = 'mdl/compat/panel.rmdl' if apex else 'models/compat/panel.obj'
+    named = 'stream_panel@0123456789abcdef' if apex else 'stream_panel'  # as cast_to_obj.py names materials
     # 64 units and one texture repeat wide, seen from both sides. An OBJ's Y is up.
-    (models / 'panel.obj').write_text('mtllib panel.mtl\nusemtl stream_panel\nv -32 0 0\nv 32 0 0\nv 32 64 0\nv -32 64 0\n'
+    (models / 'panel.obj').write_text(f'usemtl {named}\nv -32 0 0\nv 32 0 0\nv 32 64 0\nv -32 64 0\n'
                                       'vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\nf 4/4 3/3 2/2 1/1\n', encoding='ascii')
-    (models / 'panel.mtl').write_text('newmtl stream_panel\n', encoding='ascii')
 
     def build(name, scale, world=''):
         path = folder / f'{name}.map'
@@ -607,7 +610,7 @@ def streaming_fixture(folder, command, reports, game):
             box((512, -256, 0), (528, 256, 256), 'overlap_extra')]) + '\n}\n' +
             entity(classname='info_player_start', origin='-256 0 8') +
             entity(classname='env_cubemap', origin='256 0 128') +  # an empty room would be filled in
-            entity(classname='prop_static', model='models/compat/panel.obj', origin='-256 0 8', angles='0 0 0', modelscale=scale),
+            entity(classname='prop_static', model=model, origin='-256 0 8', angles='0 0 0', modelscale=scale),
             encoding='utf-8')
         with path.with_suffix('.log').open('wb') as log:
             subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
@@ -618,6 +621,9 @@ def streaming_fixture(folder, command, reports, game):
     left, right = cells[(-2, 0)], cells[(2, 0)]
     if 'overlap_extra' in left or 'overlap_extra' not in right or 'stream_panel' not in left or 'stream_panel' in right:
         raise RuntimeError(f'streaming records cross the wall: {sorted(left)} {sorted(right)}')
+    guid = dict((name.split('/')[-1], guid) for name, guid in stbsp.read(first)['materials'])
+    if apex and guid['stream_panel'] != 0x0123456789abcdef:
+        raise RuntimeError(f'the editor copy names another GUID: {guid}')
     # Eyes are 60 units above a floor with one repeat in 64 units: 60 / 64 / 128 UV per pixel.
     expected = math.floor(math.log2(60 / 64 / 128) + 12.5)
     if min(left['overlap']) != expected:
@@ -2797,6 +2803,7 @@ textures/compat/trigger
             raise RuntimeError("titanfallonline: unlit-TS vertices must be written as unlit")
         if game == "apexlegends":
             apex_levelinfo_fixtures(folder, command, reports, game)
+            streaming_fixture(folder, command, reports, game)
             apex_viewportals_fixture(folder, command, reports, game)
             apex_alpha_shadow_fixture(folder, command, reports, game)
             apex_probe_placement_fixture(folder, command, reports, game)

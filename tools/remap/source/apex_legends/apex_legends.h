@@ -31,6 +31,8 @@
 #include "../lump_names.h"
 #include "../respawn/entity_partitions.h"
 
+class AssMeshWalker;
+
 void LoadR5BSPFile(rbspHeader_t *header, const char *filename);
 void WriteR5BSPFile(const char *filename);
 void WriteR5Client54(const char *filename, const char *staging);
@@ -244,6 +246,8 @@ namespace ApexLegends {
     void        EmitCells();
 
     void        SetupGameLump();
+    // A static prop's render meshes, from its editor copy when it is an .rmdl.
+    std::vector<const AssMeshWalker*> LoadEditorModel(const char *model);
     void        EmitStaticProp(entity_t &e);
     void        EmitEntity(const entity_t &e);
     bool        EntityGoesToBSPLump(const entity_t &e);

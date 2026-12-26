@@ -101,8 +101,11 @@ def cast_to_obj(source, target):
         uvs = mesh.properties.get("u0", [])
         faces = mesh.properties.get("f", [])
         material = mesh.properties.get("m")
-        name = materials.get(material[0] if isinstance(material, list) else material, f"mesh_{index}")
+        material = material[0] if isinstance(material, list) else material
+        name = materials.get(material, f"mesh_{index}")
         lines.append(f"g {name}")
+        if material in materials:
+            lines.append(f"usemtl {name}@{material:016x}")  # RSX's hash is the asset's GUID; remap's streaming data needs it
         lines.extend(f"v {x:.6f} {z:.6f} {-y:.6f}" for x, y, z in positions)
         has_uv = len(uvs) == len(positions)
         if has_uv:

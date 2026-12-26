@@ -93,6 +93,9 @@ add_executable(remap
                source/prtfile.cpp
                source/remap.h
                source/respawn/bsp_reader.h
+               source/respawn/stream_coverage.h
+               source/respawn/streaming.h
+               source/respawn/streaming.cpp
                source/respawn/lump_versions.h
                source/respawn/encoding.h
                source/respawn/lightmap.h

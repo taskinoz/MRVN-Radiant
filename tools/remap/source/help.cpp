@@ -497,7 +497,7 @@ void HelpMain(const char* arg)
 		{"-export", "Exporting lightmaps"},
 		{"-import", "Importing lightmaps"},
 		{"-exportents", "Exporting entities"},
-		{"-stream", "Writing a finished Titanfall 2 BSP's texture streaming data (.stbsp)"},
+		{"-stream", "Writing a finished Titanfall 2 or Apex BSP's texture streaming data (.stbsp)"},
 		{"-fixaas", "Fixing AAS checksum"},
 		{"-info", "Get info about BSP file"},
 		{"-minimap", "MiniMap"},

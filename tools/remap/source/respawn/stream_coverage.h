@@ -1,5 +1,5 @@
 /* Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
- * Titanfall 2 texture streaming data (STBSP v8.0), computed from a finished BSP.
+ * Titanfall 2 and Apex Legends texture streaming data (STBSP v8.0 and v8.1), computed from a finished BSP.
  *
  * The game streams a world material's large mips only where <map>.stbsp says they are seen; without
  * records a streamed texture stays at its resident mips (docs/respawn/RESPAWN_TEXTURE_STREAMING.md).
@@ -9,6 +9,7 @@
  * covered first. materialsystem_dx11.dll reads a record as
  *     mip = bin + stream_bsp_bucket_bias + log2(texture width) + log2(256 tan(fov/2) / (4096 view width))
  * so a bin is log2 of the UV step per pixel on a 256-pixel, 90-degree view, plus 12.
+ * Apex Season 3 (r5apex.exe) uses the same formula; its v8.1 has 12 bits for the material and 4 for the bin.
  * Respawn's own tool ("rstream") is not in the game. Rounding to the nearest bin is fitted to its files;
  * the viewpoints are this project's own.
  */
@@ -63,6 +64,10 @@ struct Scene {
     Vec mins, maxs;  // of the world model
     bool hasSkyRoom = false;
     Vec skyCamera;
+    unsigned version = 37;  // of the BSP
+
+    unsigned materialBits() const { return version == 47 ? 12 : 10; }
+    std::size_t mostMaterials() const { return std::size_t{1} << materialBits(); }
 };
 
 struct Record {
@@ -183,7 +188,7 @@ public:
 };
 
 struct Options {
-    int faceSize = 16;          // rays per cube face edge
+    int faceSize = 0;           // rays per cube face edge; 0 chooses 6 to 16 by the number of cells
     float cell = 128;           // the grid the game's files use
     int maxHeights = 6;         // viewpoints above one another in a column
     std::size_t maxRecords = 512;
@@ -296,9 +301,8 @@ inline std::vector<float> viewHeights(const Scene& scene, const Bvh& bvh, float 
 }
 
 inline Grid coverage(const Scene& scene, const Options& options = {}) {
-    if (scene.materials.size() > 1024) throw std::runtime_error("More than 1024 drawn materials for the streaming data");
+    if (scene.materials.size() > scene.mostMaterials()) throw std::runtime_error("Too many drawn materials for the streaming data");
     const Bvh bvh(scene.triangles);
-    const Viewer viewer(scene, bvh, options.faceSize);
     Grid grid;
     const auto page = [&](float v, bool up) {
         const float p = v / options.cell / 4;
@@ -310,6 +314,9 @@ inline Grid coverage(const Scene& scene, const Options& options = {}) {
     grid.rows = std::max(4, page(scene.maxs.y, true) - grid.y0);
     if (grid.columns > 1024 || grid.rows > 1024) throw std::runtime_error("World bounds are too large for the streaming data");
     grid.cells.resize(static_cast<std::size_t>(grid.columns) * grid.rows);
+    // About 200 million rays, or the smallest size. Up to 20,000 cells get all 16.
+    const int affordable = static_cast<int>(std::sqrt(2e8 / 6 / options.maxHeights / static_cast<double>(grid.cells.size())));
+    const Viewer viewer(scene, bvh, options.faceSize ? options.faceSize : std::clamp(affordable, 6, 16));
 
     const unsigned count = options.threads ? options.threads : std::max(1u, std::thread::hardware_concurrency());
     std::atomic<std::size_t> next{0};
@@ -380,7 +387,7 @@ inline std::vector<char> encode(const Scene& scene, const Grid& grid) {
     };
     for (const Material& material : scene.materials) {
         put(infos, static_cast<std::uint32_t>(strings.size()));
-        put(infos, std::uint32_t{0});
+        put(infos, std::uint32_t{scene.version == 47 ? 0x7FFFFFFFu : 0});  // as in retail; not decoded
         put(infos, material.guid);
         put(infos, std::uint64_t{0});
         strings += material.name;
@@ -399,7 +406,7 @@ inline std::vector<char> encode(const Scene& scene, const Grid& grid) {
                 const auto& cell = grid.cells[static_cast<std::size_t>(y + i / 4) * grid.columns + x + i % 4];
                 put(payload, static_cast<std::uint16_t>(cell.size()));
                 for (const Record& r : cell) {
-                    put(payload, static_cast<std::uint16_t>(r.material | r.bin << 10));
+                    put(payload, static_cast<std::uint16_t>(r.material | r.bin << scene.materialBits()));
                     put(payload, static_cast<std::uint16_t>(std::clamp(std::lround(r.coverage / scale), 1L, 65535L)));
                 }
             }
@@ -414,7 +421,7 @@ inline std::vector<char> encode(const Scene& scene, const Grid& grid) {
     const std::uint64_t names = headerSize + infos.size(), cols = names + strings.size(), data = cols + columns.size();
     std::vector<char> out;
     put(out, std::uint32_t{0xCB00CBB5});
-    put(out, std::uint32_t{8});  // 8.0
+    put(out, std::uint32_t{scene.version == 47 ? 0x10008u : 8});  // 8.1 or 8.0
     for (int v : {grid.x0, grid.y0, grid.columns, grid.rows, 4}) put(out, static_cast<std::int32_t>(v));
     put(out, 128.0f);
     put(out, 128.0f);
@@ -456,17 +463,21 @@ T at(const std::vector<char>& data, std::size_t offset) {
 }
 }
 
-// Drawn world meshes of a Titanfall 2 BSP (v37). `entities` is the text of any entity file that may hold the sky_camera.
+// Drawn world meshes of a Titanfall 2 (v37) or Apex Legends Season 3 (v47) BSP. `entities` is the text of any entity file that may hold the sky_camera.
 inline Scene readScene(const std::string& path, const std::string& entities) {
     using detail::at;
     BspReader bsp(path);
-    if (bsp.header().version != 37 || bsp.header().bigEndian) throw std::runtime_error("Streaming data is written for Titanfall 2 BSPs (v37) only");
+    const unsigned version = bsp.header().version;
+    const bool apex = version == 47;
+    if ((version != 37 && !apex) || bsp.header().bigEndian)
+        throw std::runtime_error("Streaming data is written for Titanfall 2 (v37) and Apex Season 3 (v47) BSPs only");
     const auto lump = [&](std::size_t i) { return bsp.readLump(i); };
-    const auto points = lump(0x03), textures = lump(0x02), strings = lump(0x2B), table = lump(0x2C), meshes = lump(0x50), sorts = lump(0x52),
+    const auto points = lump(0x03), textures = lump(0x02), strings = lump(apex ? 0x0F : 0x2B), table = apex ? std::vector<char>() : lump(0x2C), meshes = lump(0x50), sorts = lump(0x52),
                indices = lump(0x4F), models = lump(0x0E);
     const std::array<std::vector<char>, 4> pools{lump(0x48), lump(0x49), lump(0x47), lump(0x4A)};
-    constexpr std::array<std::size_t, 4> strides{36, 44, 20, 28};
+    const std::array<std::size_t, 4> strides = apex ? std::array<std::size_t, 4>{20, 32, 20, 24} : std::array<std::size_t, 4>{36, 44, 20, 28};
     Scene scene;
+    scene.version = version;
     scene.mins = {at<float>(models, 0), at<float>(models, 4), at<float>(models, 8)};
     scene.maxs = {at<float>(models, 12), at<float>(models, 16), at<float>(models, 20)};
     std::map<std::string, int> known;
@@ -480,15 +491,16 @@ inline Scene readScene(const std::string& path, const std::string& entities) {
         const auto texture = at<std::uint16_t>(sorts, sort * std::size_t{12});
         const auto base = at<std::int32_t>(sorts, sort * std::size_t{12} + 8);
         int material = -1;
-        if (!((flags | at<std::uint32_t>(textures, texture * std::size_t{36} + 32)) & 0x6)) {
-            const auto start = at<std::uint32_t>(table, at<std::uint32_t>(textures, texture * std::size_t{36} + 12) * std::size_t{4});
+        const std::size_t data = texture * std::size_t{apex ? 16u : 36u};
+        if (!((flags | at<std::uint32_t>(textures, data + (apex ? 12 : 32))) & 0x6)) {
+            const auto start = apex ? at<std::uint32_t>(textures, data) : at<std::uint32_t>(table, at<std::uint32_t>(textures, data + 12) * std::size_t{4});
             std::string name;
             for (std::size_t i = start; at<char>(strings, i); ++i) {
                 const char c = strings[i];
                 name += c == '\\' ? '/' : c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
             }
             const auto [it, added] = known.emplace(name, static_cast<int>(scene.materials.size()));
-            if (added) scene.materials.push_back({name, assetGuid("material/" + name + "_wld.rpak")});
+            if (added) scene.materials.push_back({name, assetGuid("material/" + name + (apex ? "_wldc.rpak" : "_wld.rpak"))});
             material = it->second;
         }
         const std::size_t kind = flags >> 9 & 3;

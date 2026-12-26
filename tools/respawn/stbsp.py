@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read Titanfall 2 STBSP (v8.0) streaming data, and write files without records.
+"""Read Titanfall 2 (v8.0) and Apex Season 3 (v8.1) STBSP streaming data, and write v8.0 files without records.
 
 Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 Layout from retail mp_coliseum.stbsp and the apex-to-titanfall-2 converter: a
@@ -69,8 +69,8 @@ def ensure(path, materials, mins, maxs):
 def read(path):
     data = path.read_bytes()
     magic, major, minor = struct.unpack_from("<IHH", data)
-    if magic != MAGIC or (major, minor) != (8, 0):
-        raise ValueError("not a v8.0 STBSP")
+    if magic != MAGIC or (major, minor) not in ((8, 0), (8, 1)):
+        raise ValueError("not a v8.0 or v8.1 STBSP")
     descriptors = [struct.unpack_from("<2Q", data, 168 + 16 * i) for i in range(6)]
     (string_at, string_bytes), (info_at, info_count) = descriptors[0], descriptors[1]
     if string_at + string_bytes > len(data) or info_at + info_count * 24 > len(data):
@@ -86,4 +86,4 @@ def read(path):
     for offset, length, *_ in columns:
         if offset + length > payload_bytes:
             raise ValueError("STBSP column outside its payload")
-    return {"materials": materials, "columns": columns, "grid": struct.unpack_from("<4i", data, 8)}
+    return {"version": (major, minor), "materials": materials, "columns": columns, "grid": struct.unpack_from("<4i", data, 8)}

@@ -123,7 +123,17 @@ because a retail-complete map needs AI and titan navigation.
     76 (ApexLegends). It lists each retail key, with a default only where most
     retail entities share the value.
   - Radiant lists every class of each gamepack with no XML error (HV-03).
-  - Still open: key meanings, spawnflags and editor models.
+  - 26 December 2026: every key and spawnflag of the four packs is described
+    (`tools/respawn/entity_keys.py`), from the 441 key fields in TF2's `server.dll`, the
+    game scripts and Valve's public code. Each text says when a meaning is inferred or
+    when nothing in the games reads the key. Spawnflags are checkboxes.
+  - TF2 triggers and `envmap_volume` were listed as points, so nobody could draw them as
+    brushes. They are brush classes now.
+  - Spawns, drop pods, dropships, hardpoints and flags show our own marker shapes with
+    their size and direction (`build_editor_models.py`); the models named before were in
+    no download. Seen in the editor with the shapes in the project folder
+    (`F:/mrvn-light-ab/bm/models-tf2.png`). Left: the same from the gamepack folder,
+    which needs the next CI build.
 - [x] **ALL-07 Separate TF1 gamepack** `[missing]`: TF1 and TFO share the
   `TitanfallOnline` gamepack. R1Delta requires things TFO doesn't, such as
   `info_intermission`, the ±16384 envelope and per-map model VPKs.

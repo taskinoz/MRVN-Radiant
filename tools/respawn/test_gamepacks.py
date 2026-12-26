@@ -3,6 +3,9 @@ from pathlib import Path
 import unittest
 import xml.etree.ElementTree as ElementTree
 
+import build_editor_models
+import entity_keys
+
 PACKS = Path(__file__).resolve().parents[2] / 'install' / 'gamepacks'
 
 
@@ -31,6 +34,29 @@ class GamepackTests(unittest.TestCase):
         r1, tfo = classes('Titanfall1'), classes('TitanfallOnline')
         self.assertEqual(set(r1), set(tfo))
         self.assertEqual([name for name in r1 if r1[name] != tfo[name]], ['info_intermission'])
+
+    def test_retail_keys_are_described(self):
+        for pack in ('ApexLegends', 'Titanfall1', 'Titanfall2', 'TitanfallOnline'):
+            path = PACKS / f'{pack}.game' / pack / 'retail_entities.ent'
+            text = path.read_text(encoding='utf-8')
+            self.assertEqual(entity_keys.annotate(text), text, f'run entity_keys.py {path}')
+            for entity in ElementTree.fromstring(text.encode()):
+                bits = [e.get('bit') for e in entity.iter('flag')]
+                self.assertEqual(len(bits), len(set(bits)))
+                self.assertEqual(entity.tag == 'group', entity.get('box') is None)
+                for key in entity:
+                    with self.subTest(pack=pack, entity=entity.get('name'), key=key.get('key')):
+                        self.assertFalse(key.text.startswith('Set on'))     # retail counts alone
+
+    def test_marker_models(self):
+        for pack, names in build_editor_models.USED.items():
+            root = PACKS / f'{pack}.game' / pack
+            for path in root.glob('*.ent'):
+                for entity in ElementTree.parse(path).getroot():
+                    if entity.get('model'):
+                        with self.subTest(pack=pack, entity=entity.get('name')):
+                            self.assertEqual((root / entity.get('model')).read_text(encoding='utf-8'),
+                                             build_editor_models.obj(build_editor_models.MODELS[entity.get('model')]))
 
     def test_game_files(self):
         for path in (PACKS / 'games').glob('*.game'):

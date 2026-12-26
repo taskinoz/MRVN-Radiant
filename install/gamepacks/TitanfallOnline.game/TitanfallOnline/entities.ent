@@ -329,6 +329,8 @@ You can also use move_rope and keyframe_rope to make decorative cables
 Titanfall ziplines use a generic texture, unlike the Yellow texture used in Apex
 Source Engine guides recommend using one move_rope then a series of keyframe_rope for each key
 IIRC move_rope ends can be used to create loose cable ends
+<integer key="spawnflags" name="spawnflags" value="1">Sum of the options below. Retail mostly has 1.</integer>
+<flag key="AutoResize" name="AutoResize" bit="0">Fits the length to the distance between the ends.</flag>
 </point>
 
 <!--
@@ -352,6 +354,9 @@ this is basically a clientside target ent.
 <MenuTypes key="script_name" name="Script Name" value="menu_scene_ref">The script name of the clientside ent</MenuTypes>
 -------- NOTES --------
 the clients have access to this target ent.
+<integer key="spawnflags" name="spawnflags" value="2">Sum of the options below. Retail mostly has 2.</integer>
+<flag key="Transmit" name="Transmit" bit="0">Clients near it know it.</flag>
+<flag key="AlwaysTransmit" name="AlwaysTransmit" bit="1">Every client knows it, wherever it is.</flag>
 </point>
 
 <!--
@@ -405,6 +410,9 @@ target ent
 <integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
 <targetname key="targetname" name="Target Name" value="">Target name</targetname>
 <string key="editorclass" name="Editor Class" value="">The editorclass for the entity</string>
+<integer key="spawnflags" name="spawnflags" value="0">Sum of the options below. Retail mostly has 0.</integer>
+<flag key="Transmit" name="Transmit" bit="0">Clients near it know it.</flag>
+<flag key="AlwaysTransmit" name="AlwaysTransmit" bit="1">Every client knows it, wherever it is.</flag>
 </point>
 
 <point name="script_ref" color=".3 .3 1" box="-8 -8 -8 8 8 8">
@@ -434,6 +442,11 @@ Deals damage to entities
 <flag key="BOTS" name="Disallow Bots" bit="12">Tell AI to stay out of here?</flag>
 -------- NOTES --------
 CLIENTS spawnflag must be set
+<integer key="spawnflags" name="spawnflags" value="4099">Sum of the options below. Retail mostly has 4099.</integer>
+<flag key="Clients" name="Clients" bit="0">Players trigger it.</flag>
+<flag key="NPCs" name="NPCs" bit="1">NPCs trigger it.</flag>
+<flag key="Everything" name="Everything" bit="6">Anything but physics debris triggers it.</flag>
+<flag key="NoBots" name="NoBots" bit="12">Valve's option against bots. Retail sets it on nearly every trigger.</flag>
 </group>
 
 <group name="trigger_out_of_bounds">
@@ -446,12 +459,22 @@ Triggers the out of bounds timer when player is inside
 <flag key="BOTS" name="Disallow Bots" bit="12">Tell AI to stay out of here?</flag>
 -------- NOTES --------
 CLIENTS spawnflag must be set
+<integer key="spawnflags" name="spawnflags" value="4099">Sum of the options below. Retail mostly has 4099.</integer>
+<flag key="Clients" name="Clients" bit="0">Players trigger it.</flag>
+<flag key="NPCs" name="NPCs" bit="1">NPCs trigger it.</flag>
+<flag key="Everything" name="Everything" bit="6">Anything but physics debris triggers it.</flag>
+<flag key="NoBots" name="NoBots" bit="12">Valve's option against bots. Retail sets it on nearly every trigger.</flag>
 </group>
 
 <group name="trigger_multiple">
 -------- KEYS --------
 -------- SPAWNFLAGS --------
 -------- NOTES --------
+<integer key="spawnflags" name="spawnflags" value="4097">Sum of the options below. Retail mostly has 4097.</integer>
+<flag key="Clients" name="Clients" bit="0">Players trigger it.</flag>
+<flag key="NPCs" name="NPCs" bit="1">NPCs trigger it.</flag>
+<flag key="Everything" name="Everything" bit="6">Anything but physics debris triggers it.</flag>
+<flag key="NoBots" name="NoBots" bit="12">Valve's option against bots. Retail sets it on nearly every trigger.</flag>
 </group>
 
 <!--

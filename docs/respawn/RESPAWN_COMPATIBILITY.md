@@ -58,8 +58,8 @@ small-mesh path, and opt-in worldspawn `_viewportals "1"` builds structural
 cells/portals and per-cell access trees (the default for brush-built maps since
 23 December 2026, on Apex since 26 December 2026). Otherwise visibility keeps one cell with authored sky polygons. Dedicated read-only inspectors and original compiler
 fixtures check these records. These features remain experimental pending native
-collision/culling verification; packed large-mesh nodes, bevel generation and
-water portals are unfinished. See
+collision verification; packed large-mesh nodes and bevel generation
+are unfinished. Culling is checked in game; TF1 maps get water portals, and no retail TF2 map has one. See
 [RESPAWN_TRICOLL_PORTALS.md](RESPAWN_TRICOLL_PORTALS.md).
 
 - `tools/remap/source/respawn/bsp_reader.h`: bounded native directory and opaque

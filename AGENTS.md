@@ -304,9 +304,10 @@ The full list, with the error text each one prints, is
    `light_spot` (baked unless `realtime`), and `env_cubemap` in each distinct space
    (`envmap_volume` overrides the nearest one). Without cubemaps remap places one.
 4. **A sky.**
-   - *TF1, TF2:* worldspawn `skyname` (or the sky is black), and for a 3D sky a sealed room
-     outside the map with a `sky_camera` (`targetname skybox_cam_level`, `skyscale 1000`)
-     compiled with visibility cells (see 11). The TF2 ports draw a textured dome instead.
+   - *TF1, TF2:* a sealed room outside the map with a `sky_camera` (`targetname skybox_cam_level`,
+     `skyscale 1000`), compiled with visibility cells (see 11). TF1 also needs worldspawn `skyname`, or the
+     sky is black. No retail TF2 map sets `skyname`; a TF2 map with neither keeps old frames in
+     its sky. The TF2 ports draw a textured dome instead.
    - *Apex S3, Flowstate:* a closed, lit room with a `sky_camera`
      (`apex_native_regression.sky_backdrop`). Without it, sky pixels keep old frames.
 5. **A menu stage** (TF2): `mrvn_mp_menu`, which remap expands into the script anchors

@@ -47,8 +47,8 @@ serialization, so it cannot overwrite the generated graph.
 
 Limits are checked before narrowing indices/counts. Unrepresentable portal
 vertices/edges, reference totals, incidence degree and access trees fail with an
-error. Leaks, water portals, global environment-cell generation, runtime culling
-parity and full texture-streaming behavior remain open. Brush portal planes
+error. Culling on a dense town, sky-room cells and leaks are
+[checked in Northstar](#a-dense-town-in-northstar-26-december-2026). Brush portal planes
 partition space; these are not render-to-texture or teleportation portals.
 
 ## Triangle collision records
@@ -660,8 +660,9 @@ vertices can lie inside an edge, rather than at an endpoint. The writer merges
 overlapping collinear segments and includes these T-junctions in incidence and
 intersection tables. It does not assume one intersection block per edge.
 
-The first `len(CELLS)` access nodes are per-cell roots. Retail's final special
-environment cells use flags 3 with infinite access-root bounds; validators
+The first `len(CELLS)` access nodes are per-cell roots. Retail's last cells with
+flags 3 are the 3D sky rooms, one per `sky_camera` on all 65 retail TF1 and TF2
+maps checked, with infinite access-root bounds; validators
 permit this specific pattern, while rejecting nonfinite ordinary bounds.
 
 ## Tools and verification
@@ -911,6 +912,42 @@ view is right. `portals.py` has `closest_corners` and `view_blocks`; the `many-r
 
 Compile time: the split search now scores each plane once, with the same result. UMA takes 99 s,
 Glitch 50 s against 40 s with one cell, and E1M1 7 s.
+
+### A dense town in Northstar (26 December 2026)
+
+The same town with stone balustrades and columns as patches, a 3D sky room and Coliseum's materials, in three
+versions: with cells (72.8% of TF2's 3,145,728 world indices), with one cell (68.7%) and twice as dense (143%;
+retail's heaviest is 141%). 60 views each, with the engine's own count of the world indices it submits
+(`engine.dll` RVA `0x12208E80`, written by `0xB7160`; SHA-256 below).
+
+- **Same picture.** With cells and with one cell, 60 of 60 views match. The worst has 0.03% of its pixels off by more
+  than 40 levels.
+- **A bug found and fixed.** With a small sky room, whole walls and floors were missing. Over the cell budget, remap
+  treats thin brushes as detail, and the room's own walls were among them. Its cell then became all the space around the
+  map. Brushes around a sky room now always stay walls. The pass that splits the meshes also merged cells in
+  another order than the final one (149 cells against 129). Both now make the same cells. Which of the two hid the walls
+  was not separated: thick room walls cured both at once.
+- **How much culling saves.** Share of all world indices submitted per view, with the camera at player height:
+
+  | Map | Views | Median | 90th percentile | Highest |
+  | --- | --- | --- | --- | --- |
+  | Eden (117% of the limit) | 80 | 21% | 38% | 59% |
+  | Drydock (68%) | 80 | 13% | 32% | 62% |
+  | Town with cells (73%) | 60 | 26% | 69% | 99% |
+
+  In this town cells save almost nothing over the view frustum: at the median the count is 8% *higher* than with one cell,
+  because splitting meshes along cells adds triangles. Its streets are open and low, so nearly everything in the
+  frustum is in sight. Retail maps are built to block long views.
+- **Over the limit.** The dense town reaches the limit in 6 of 60 views. The engine then drops the last meshes without a
+  message: columns are gone while their shadows stay. remap warns about such a map; block its long views.
+- **Leaks.** With a 64-unit hole in the sky, the town still draws right (60 of 60 views). Until now remap never
+  reported a leak for these games, because their maps skip the Quake path that tests for one. It now floods
+  from the player spawns, prints `******* leaked *******` and the hole's position, and writes a `.lin` point file
+  for the editor. `build_map.py` stops on it unless `allow_leak` is set. A map with `_viewportals "0"` is not tested.
+- **Water.** None of the 32 retail TF2 maps has a water cell or water portal, so TF2 needs none.
+
+Evidence: `F:/mrvn-light-ab/town28/` (`town28.py`, `worst-ao.png`, `worst-a-detail-room.png`, `limit.png`, `run-*/`),
+`F:/mrvn-light-ab/vis28.py`. The `portal-budget-sky` and `leak-*` regression fixtures fail on the compiler before this.
 
 ## Provenance and attribution
 

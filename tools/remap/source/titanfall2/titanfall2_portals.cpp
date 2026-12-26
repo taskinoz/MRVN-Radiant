@@ -35,6 +35,69 @@ bool g_multiCell = false;
 
 struct CellLimit : std::runtime_error { using std::runtime_error::runtime_error; };
 
+// Report a leak: the shortest way from a player spawn to the outside of the world. Maps for
+// Respawn's games skip ProcessWorldModel and its flood test, so this is their only one.
+// `occupied` is the distance in leaves plus one, as LeakFile expects for its point file.
+void ReportLeak(tree_t &tree) {
+    static bool done = false;  // the cells can be built twice
+    if (done) return;
+    done = true;
+    std::queue<node_t *> open;
+    for (const entity_t &e : entities) {
+        if (!e.brushes.empty() || e.patches) continue;
+        if (!e.classname_is("info_player_start") && !striEqualPrefix(e.classname(), "info_spawnpoint_")) continue;
+        Vector3 origin;
+        if (!e.read_keyvalue(origin, "origin")) continue;
+        origin.z() += 1;  // off the floor
+        node_t *node = tree.headnode;
+        while (node->planenum != PLANENUM_LEAF) {
+            const auto &plane = mapplanes[node->planenum].plane;
+            node = node->children[vector3_dot(origin, plane.normal()) - plane.dist() >= 0 ? 0 : 1];
+        }
+        if (node->opaque || node->occupied) continue;
+        node->occupied = 1; node->occupant = &e;
+        open.push(node);
+    }
+    while (!open.empty()) {
+        node_t *leaf = open.front(); open.pop();
+        for (const portal_t *p = leaf->portals; p;) {
+            const int side = p->nodes[1] == leaf;
+            node_t *other = p->nodes[1 - side];
+            if (other == &tree.outside_node) {
+                other->occupied = leaf->occupied + 1;
+                const Vector3 exit = WindingCenter(p->winding);
+                Leak_feedback(tree);
+                Sys_Warning("A player spawn sees out of the world near ( %g %g %g ). Load the point file in the editor and close the hole\n",
+                            exit.x(), exit.y(), exit.z());
+                return;
+            }
+            if (!other->opaque && !other->occupied) { other->occupied = leaf->occupied + 1; open.push(other); }
+            p = p->next[side];
+        }
+    }
+}
+
+// The open leaves connected to the one at `point`, and whether they reach the outside of the world.
+std::vector<const node_t *> OpenRegion(const tree_t &tree, const Vector3 &point, bool *outside) {
+    const node_t *node = tree.headnode;
+    while (node->planenum != PLANENUM_LEAF) {
+        const auto &plane = mapplanes[node->planenum].plane;
+        node = node->children[vector3_dot(point, plane.normal()) - plane.dist() >= 0 ? 0 : 1];
+    }
+    if (node->opaque) return {};
+    std::vector<const node_t *> region{node};
+    std::unordered_set<const node_t *> seen{node};
+    for (std::size_t i = 0; i < region.size(); ++i)
+        for (const portal_t *p = region[i]->portals; p;) {
+            const int side = p->nodes[1] == region[i];
+            const node_t *other = p->nodes[1 - side];
+            if (other == &tree.outside_node) *outside = true;
+            else if (!other->opaque && seen.insert(other).second) region.push_back(other);
+            p = p->next[side];
+        }
+    return region;
+}
+
 [[noreturn]] void CellError(const std::string &message) {
     if (g_cellsOptional) throw CellLimit(message);
     Error("%s", message.c_str());
@@ -272,7 +335,7 @@ std::size_t RefCount(const Shared::visNode_t &node) {
 // then draws both rooms when it sees one. Separate regions (a sky room) never merge.
 std::vector<MinMax> CollapseVisibilityCells(node_t *headnode, const std::vector<node_t *>& leaves,
                                            std::unordered_map<const node_t *, std::size_t>& ids,
-                                           std::size_t maxCells, bool acrossWalls) {
+                                           std::size_t maxCells, bool acrossWalls, const MinMax &world) {
     const std::size_t count = leaves.size();
     struct Edge { std::size_t other; bool protect; };
     std::vector<std::vector<Edge>> edges(count);
@@ -347,8 +410,11 @@ std::vector<MinMax> CollapseVisibilityCells(node_t *headnode, const std::vector<
                 else here.sameRegion = region[i] == only;
             }
         }
-        const Vector3 size = node->minmax.maxs - node->minmax.mins;
-        here.volume = double(size.x()) * size.y() * size.z();
+        // Only the part inside the brushes' bounds: the tree also covers the objects, which the
+        // pass that splits the meshes doesn't know yet, and both passes must merge alike.
+        here.volume = 1;
+        for (int a = 0; a < 3; ++a)
+            here.volume *= std::max(0.f, std::min(node->minmax.maxs[a], world.maxs[a]) - std::max(node->minmax.mins[a], world.mins[a]));
         info.push_back(here);
         return int(info.size() - 1);
     };
@@ -656,6 +722,8 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
     const bool probe = g_cellsOptional && thresholds.size() > 2;
     if (probe) thresholds.insert(thresholds.begin() + 1, thresholds.back());
     const std::size_t acrossWalls = thresholds.size();  // attempts from here on
+    MinMax brushBounds;
+    std::vector<MinMax> skyRooms;  // the open space around each sky_camera
     for (float step : {requested, 64.f, 512.f})
         if (step >= requested) thresholds.push_back(step);
     for (std::size_t attempt = 0; attempt < thresholds.size(); ++attempt) {
@@ -676,7 +744,10 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
             // Thin in two axes (pillars, trim), not one (walls, floors).
             float dims[3] = {size.x(), size.y(), size.z()};
             std::sort(dims, dims + 3);
-            if (dims[1] < visDetail) brush.detail = true;
+            // The walls of a sky room stay: without one its cell becomes the space around the map.
+            if (dims[1] < visDetail && std::none_of(skyRooms.begin(), skyRooms.end(), [&](const MinMax &room) {
+                    return room.test(source.minmax); }))
+                brush.detail = true;
             // Sky always bounds a cell (it becomes a sky aperture), even when its
             // editor shader is see-through: Apex's tools/toolsskybox is %trans.
             brush.opaque = (flags & C_SKY) || (!(flags & C_TRANSLUCENT) && (contents & CONTENTS_SOLID));
@@ -696,6 +767,7 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
         std::fill(blockSize, blockSize + 3, VisibilityGrid);
         tree = FaceBSP(faces);
         std::copy(grid.begin(), grid.end(), blockSize);
+        brushBounds = tree.minmax;
         for (const MinMax &box : objects) tree.minmax.extend(box);
         MakeTreePortals(tree);
         FilterStructuralBrushesIntoTree(structural, tree);
@@ -705,6 +777,19 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
             } else { collect(node->children[0]); collect(node->children[1]); }
         };
         collect(tree.headnode);
+        if (!attempt) {  // later attempts turn thin brushes into detail
+            ReportLeak(tree);
+            for (const entity_t &e : entities) {
+                Vector3 origin;
+                if (!e.classname_is("sky_camera") || !e.read_keyvalue(origin, "origin")) continue;
+                bool outside = false;
+                MinMax room;
+                for (const node_t *leaf : OpenRegion(tree, origin, &outside)) room.extend(leaf->minmax);
+                if (outside || !room.valid()) continue;
+                room.mins -= Vector3(1); room.maxs += Vector3(1);
+                skyRooms.push_back(room);
+            }
+        }
         // Open regions no point entity can see into (sealed hollows inside
         // geometry) become solid, like the outside after a leak test: each
         // would otherwise need a cell of its own. Reachability follows portals,
@@ -743,7 +828,7 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
         leafIds = ids;
         // Two sentinel cells occupy the last two bits of the native fixed masks.
         cellBounds = CollapseVisibilityCells(tree.headnode, leaves, ids, Respawn::MaxVisibilityCells,
-                                             attempt >= acrossWalls);
+                                             attempt >= acrossWalls, brushBounds);
         if (probe && attempt == 1) {
             if (cellBounds.empty()) { attempt = acrossWalls - 1; continue; }
             cellBounds.clear();
@@ -862,7 +947,7 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
         if (cellLimit <= tooFew) cellLimit = (tooFew + cellBounds.size()) / 2;
         if (cellLimit <= tooFew) break;
         ids = leafIds;
-        fewer = CollapseVisibilityCells(tree.headnode, leaves, ids, cellLimit, true);
+        fewer = CollapseVisibilityCells(tree.headnode, leaves, ids, cellLimit, true, brushBounds);
         if (!fewer.empty()) break;
         tooFew = cellLimit;
     }

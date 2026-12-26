@@ -82,7 +82,8 @@ from the gamepack's `default_build_menu.xml`.
 Building the same map again gives the same files, except for the compile time, which remap writes behind the BSP
 header and RePak into its paks. So a BSP's hash changes with every build although its lumps do not.
 
-The build stops on a leak, a compile error or a BSP that fails `validate_records.py`. Missing spawns are warnings.
+The build stops on a leak (a player spawn that sees out of the world; the log gives the hole's position, and the
+`.lin` file beside the map shows the way there in the editor), a compile error or a BSP that fails `validate_records.py`. Missing spawns are warnings.
 For Northstar it writes the level script from the map's entities: no dropship intro without dropship points, no
 evacuation without its points, no Titans without a Titan navmesh and spawn.
 

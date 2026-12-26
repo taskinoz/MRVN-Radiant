@@ -467,6 +467,15 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         graph = generate(nodes([(-32, 0, 65), (200, 0, 1)]) + added, w, extra_links=[(2, 3, [32, 0, 0, 0, 0], 2)])
         self.assertIn((2, 3, [32, 0, 0, 0, 0]), graph['links'])
+        # Both nodes name their hint record; every other node holds -1 (all 17 retail graphs).
+        self.assertEqual([n[22] for n in read_graph(serialize(1, 2, graph))['nodes']], [-1, -1, 0, 0])
+
+    def test_traverse_node_yaw_and_skipped_hints(self):
+        w = world([((-512, -512, -32), (512, 512, 0))])
+        profile = {'types': {'0': {'start': [0, 0], 'end': [50, 0], 'start_yaw': 0, 'end_yaw': -180, 'move': 32}}}
+        ents = [{'classname': 'traverse', 'origin': '0 0 64', 'angles': '0 0 0', 'traversetype': t} for t in ('99', '0')]
+        added, _ = find_traverse_nodes(find_traverses(ents), profile, w, 1, [])
+        self.assertEqual([(n['yaw'], n['hint']) for n in added], [(0, 1), (180, 1)])
 
     def test_tilted_traverse_turns_its_offsets(self):
         # Retail mp_boneyard: a traverse with pitch places its nodes with the entity's whole

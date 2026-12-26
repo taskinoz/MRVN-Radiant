@@ -44,8 +44,8 @@ Decoded from the 17 retail TF1 graphs and the engine-built fixture graphs.
 | Block | Layout | Notes |
 | --- | --- | --- |
 | Header | `int version (54), int map revision, uint entity CRC, int node count` | CRC as in `tf1_navigation_crc.py` |
-| Node (68 bytes) | `float x, y, z, yaw; float floor offset[5]; u8 type; int flags; short zone[5]; u8 enclosed[5]; short cluster; short unknown (-1); u8 extra[8]` | type 2 = ground (every retail node). Zones start at 4; 1 = no link for that hull, 2 = hull doesn't fit, 3 = universal. Offsets: see placement below. `enclosed`: Respawn's safety value, how enclosed the node is, 0-10, for the human (slot 0) and the titan (slot 4); the rest, and all of TFO's, hold the 10 `CAI_Node`'s constructor sets (Safety, below). `extra` holds the flight-path bits, one byte per script analysis. Flags: 0x80000 inside a `trigger_indoor_area` brush (retail only), 0x800000 / 0x1000000 traverse start / end (retail only), 0x2000000 spectre node (spawnflag 0x100000), 0x4000000 reachable on foot from a spectre node (retail only, below) |
-| Links | `int count; {short a, b; u8 way; u8 hull[5]}` | `way` is 255 for a traverse only `a` can start (types 4 and 5), else 0. By start node: its traverses, then walk links by end node (a < b), then cluster joins (a can be the higher). 1 = that hull may use it (retail also uses 32/64 in slot 0). Retail lengths stop at 720 units; at most 14 links per node |
+| Node (68 bytes) | `float x, y, z, yaw; float floor offset[5]; u8 type; int flags; short zone[5]; u8 enclosed[5]; short cluster; short hint; u8 extra[8]` | type 2 = ground (every retail node). Zones start at 4; 1 = no link for that hull, 2 = hull doesn't fit, 3 = universal. Offsets: see placement below. `enclosed`: Respawn's safety value, how enclosed the node is, 0-10, for the human (slot 0) and the titan (slot 4); the rest, and all of TFO's, hold the 10 `CAI_Node`'s constructor sets (Safety, below). `hint`: on both nodes of a traverse, its index in the traverse hints below; -1 on every other node (all 17 retail graphs). `extra` holds the flight-path bits, one byte per script analysis. Flags: 0x80000 inside a `trigger_indoor_area` brush (retail only), 0x800000 / 0x1000000 traverse start / end (retail only), 0x2000000 spectre node (spawnflag 0x100000), 0x4000000 reachable on foot from a spectre node (retail only, below) |
+| Links | `int count; {short a, b; u8 way; u8 hull[5]}` | `way` is 255 for a traverse only `a` can start (types 4, 5 and 6), else 0. By start node: its traverses, then walk links by end node (a < b), then cluster joins (a can be the higher). 1 = that hull may use it (retail also uses 32/64 in slot 0). Retail lengths stop at 720 units; at most 14 links per node |
 | Per node | `int[node count]` | each node entity's `nodeid` key (every retail entity has 1); Respawn's traverse nodes count on from the largest |
 | Traverse hints | `short count; {float x, y, z, yaw; int type}` | one per `traverse` entity, in entity order (TFO's builder writes them too); retail 0-242 records |
 | Zones | per hull: `int zones; short bits (zones^2); short words; uint bitset[words]` | zone-to-zone reachability, bit `a * zones + b`: zone a reaches b; the identity plus one-way traverses (rules below) |
@@ -122,7 +122,7 @@ function addresses are RVAs in TFO's `server_local.dll`.
   it, it fits and can stand at both, and it walks both ways (Move test, below).
 - Zones, as Respawn's tools wrote them (graphs TFO's builder writes give every node
   zone 3, universal, and empty zone tables). Per hull, walk links join zones,
-  numbered from 4 in node order. A traverse of type 4 or 5 does not join zones: it
+  numbered from 4 in node order. A traverse of type 4, 5 or 6 does not join zones: it
   lets the start's zone reach the end's in the reachability table, for every hull,
   closed over chains. Other traverse types join zones, for the human hull only.
   From retail's own links this rebuilds the zones and zone tables of all 17 retail
@@ -768,7 +768,38 @@ Retail is TFO's builder plus what Respawn's tools added
 `tf1_traverse_profile.py --dump ASSETS_DUMP --output profile.json` measures each
 type's offsets and move value from the retail graphs in the user's own TFO
 `assets_dump`; the profile is game-derived and stays local. Without it the
-builder writes TFO's graph: entity nodes only.
+builder writes TFO's graph: entity nodes only, and warns when the map has `traverse` entities.
+
+#### Traverses in your own map (26 December 2026)
+
+A `traverse` entity is a spot where soldiers or spectres climb, drop or jump.
+
+1. Make the profile once (command above). `build_map.py` finds it as `.local/respawn/tf1_traverse_profile.json`
+   or through `traverse_profile` in `tools.json`; `build_tf1_package.py` takes `--traverse-profile`.
+2. Place the entity on the **upper** floor, at least 16 units back from the edge, with its yaw pointing out over the drop.
+3. Put `info_node`s near it above and below. The build warns when nothing can walk to its start.
+4. Pick the type nearest to your height:
+
+| Type | Move | Drop on retail maps (median; 5% to 95%) | Who |
+| --- | --- | --- | --- |
+| 0 | over a low wall or window sill | 0 (-16 to 28) | soldiers, both ways |
+| 1 | ledge | 42 (19 to 69) | soldiers, both ways |
+| 2 | ledge | 57 (37 to 72) | soldiers, both ways |
+| 3 | across a gap, 250 long | 4 (-35 to 26) | soldiers, both ways |
+| 4 | drop | 140 (79 to 200) | soldiers, down only |
+| 5 | drop | 278 (196 to 320) | soldiers, down only |
+| 8, 9, 10 | jump | 160, 304, 516 | spectres, both ways |
+| 11, 12, 13 | jump across 560, 560, 1072 | 0, 128, 261 | spectres, both ways |
+| 14, 15 | jump through a window | 152, 260 | spectres, both ways |
+
+- **Who:** a link's value 32 is for soldiers, 64 for spectres. TFO's own scripts call types 8 to 10 the spectre
+  jumps "up/down" 160, 320 and 512 (`_gamemode_scavenger.nut`).
+- Types 6 (down only) and 7 are used twice each on all retail maps, so little is known about them.
+- **The hint index matters.** Until 26 December 2026 both traverse nodes held -1 at byte 58. A soldier then walked to
+  the start of the climb and stopped there. With the index he crosses, as on retail's graph.
+- **Checked in TFO** on retail mp_airbase and on a small map of our own
+  (types 0, 2 and 9, both ways): [TF1-27](GOALS.md).
+- **Don't slide a solid thing onto a route.** Soldiers often stall behind it, on retail's graph as well.
 
 Built from each BSP with the profile and compared with retail
 (`compare_retail_full.py`, `run_decoded.sh`, 19 December 2026, with the clusters, cluster links

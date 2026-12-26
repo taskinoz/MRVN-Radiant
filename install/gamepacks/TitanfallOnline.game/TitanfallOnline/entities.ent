@@ -460,5 +460,33 @@ CLIENTS spawnflag must be set
 =============================================================================
 -->
 
+<list name="TraverseTypes">
+    <item name="Over a low wall or window sill" value="0"/>
+    <item name="Down or up 40" value="1"/>
+    <item name="Down or up 64" value="2"/>
+    <item name="Across a gap of 250" value="3"/>
+    <item name="Down 128 (one way)" value="4"/>
+    <item name="Down 256 (one way)" value="5"/>
+    <item name="Spectre: jump 160" value="8"/>
+    <item name="Spectre: jump 320" value="9"/>
+    <item name="Spectre: jump 512" value="10"/>
+    <item name="Spectre: across 560" value="11"/>
+    <item name="Spectre: across 560, down 128" value="12"/>
+    <item name="Spectre: across 1072, down 256" value="13"/>
+    <item name="Spectre: window, down 160" value="14"/>
+    <item name="Spectre: window, down 256" value="15"/>
+</list>
+
+<point name="traverse" color="0.3 1 0.3" box="-8 -8 -8 8 8 8">
+A place where soldiers or spectres climb, drop or jump. Put it on the upper edge, with its angle pointing out over the
+drop. The map needs info_nodes above and below, and the package a traverse profile (tf1_traverse_profile.py).
+-------- KEYS --------
+<angles key="angles" name="Angles">Yaw points away from the upper floor.</angles>
+<TraverseTypes key="traverseType" name="Type" value="2">Which move to play. Pick the nearest height; on retail maps the real one differs by up to a third.</TraverseTypes>
+<targetname key="targetname" name="Name"></targetname>
+</point>
+
 <group name="func_occluder" color="1 0 1">
 </group>
+
+</classes>

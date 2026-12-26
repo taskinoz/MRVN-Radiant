@@ -53,6 +53,8 @@ TOOLS = {  # name: (what it is for, places to look relative to a checkout)
     'tf2vpk': ('models inside VPKs in the asset check', ('.local/respawn/tf2vpk.exe',)),
     'rsx': ('asset check (Titanfall 2)', ('.local/respawn/tools/rsx-2.4.0/rsx_nogui.exe',)),
     'repak': ('minimap and loading screen (Titanfall 2, Apex)', ('.local/respawn/tools/repak/bin/Release/repak.exe',)),
+    'flight_profile': ('dropship paths of soldiers (Titanfall 1)', ('.local/respawn/tf1_flight_profile.json',)),
+    'traverse_profile': ('climbs and drops of soldiers (Titanfall 1)', ('.local/respawn/tf1_traverse_profile.json',)),
     'navbake': ('folder of the navmesh libraries (Titanfall 2, Apex)', ('.local/respawn/navbake-build/Release',)),
 }
 
@@ -344,7 +346,9 @@ class Build:
         if base is None:
             self.warn('the retail VPKs are not known (games.r1delta in tools.json), so missing materials cannot be told')
         manifest = tf1.package(self.bsp.parent, self.level, self.name, self.version, package, self.description, self.path('ship'),
-                               strict=self.settings.get('strict', False), base_vpk=base, asset_source=self.path('asset_source'))
+                               strict=self.settings.get('strict', False), base_vpk=base, asset_source=self.path('asset_source'),
+                               **{key: read_json(self.tools[key]) for key in ('flight_profile', 'traverse_profile')
+                                  if key in self.tools})
         for name in manifest['missing']:
             self.warn(f'missing: {name}')
         self.root = package / self.target / self.name

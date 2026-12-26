@@ -361,11 +361,8 @@ Deals damage to entities
 <targetname key="targetname" name="Target Name" value="trigger_hurt_">Target name</targetname>
 <integer key="damage" name="Damage" value="0">Damage inflicted</integer>
 -------- SPAWNFLAGS --------
-<flag key="CLIENTS" name="Affects Players" bit="0">Give players a warning to return to the map</flag>
-<flag key="NPCS" name="Affects NPCs" bit="1">Might affect AI Minions &amp; Titans; need to test with navmeshes</flag>
-<flag key="BOTS" name="Disallow Bots" bit="12">Tell AI to stay out of here?</flag>
 -------- NOTES --------
-CLIENTS spawnflag must be set
+The Clients spawnflag must be set
 <integer key="spawnflags" name="spawnflags" value="4099">Sum of the options below. Retail mostly has 4099.</integer>
 <flag key="Clients" name="Clients" bit="0">Players trigger it.</flag>
 <flag key="NPCs" name="NPCs" bit="1">NPCs trigger it.</flag>
@@ -378,11 +375,8 @@ Triggers the out of bounds timer when player is inside
 -------- KEYS --------
 <boolean key="startDisabled" name="Start Disabled" value="0">Starts inactive, can be activated later with a script</boolean>
 -------- SPAWNFLAGS --------
-<flag key="CLIENTS" name="Affects Players" bit="0">Give players a warning to return to the map</flag>
-<flag key="NPCS" name="Affects NPCs" bit="1">Might affect AI Minions &amp; Titans; need to test with navmeshes</flag>
-<flag key="BOTS" name="Disallow Bots" bit="12">Tell AI to stay out of here?</flag>
 -------- NOTES --------
-CLIENTS spawnflag must be set
+The Clients spawnflag must be set
 <integer key="spawnflags" name="spawnflags" value="4099">Sum of the options below. Retail mostly has 4099.</integer>
 <flag key="Clients" name="Clients" bit="0">Players trigger it.</flag>
 <flag key="NPCs" name="NPCs" bit="1">NPCs trigger it.</flag>

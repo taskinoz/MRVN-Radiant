@@ -23,6 +23,13 @@ class GamepackTests(unittest.TestCase):
                             seen.add(entity.get('name'))
                             for key in entity:
                                 self.assertTrue(key.tag.islower() or key.tag in lists, key.tag)
+                            # The editor stops at startup on these (radiant/eclass_xml.cpp).
+                            bits = [int(f.get('bit')) for f in entity.iter('flag')]
+                            self.assertEqual(sorted(set(bits)), sorted(bits), 'flag bit used twice')
+                            self.assertTrue(all(0 <= bit < 32 for bit in bits))
+                            for key in entity:
+                                if key.tag != 'n':
+                                    self.assertTrue(key.get('key') and key.get('name'), ElementTree.tostring(key))
             self.assertTrue(seen, pack)
 
     def test_tf1_packs_agree(self):

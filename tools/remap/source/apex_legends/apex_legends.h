@@ -314,7 +314,10 @@ namespace ApexLegends {
     std::vector<std::string> CubemapNames();
     void        BuildLightOccluders(const entity_t &world);
     // A world-space triangle that blocks baked light (static prop geometry).
-    void        AddBakeOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c);
+    void        AddBakeOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c, int outward = 0);
+    // One prop's triangles in the world, with their materials: they block and reflect light.
+    struct BakeTriangle_t { Vector3 a, b, c; const shaderInfo_t *shader; };
+    void        AddBakeProp(const std::vector<BakeTriangle_t> &triangles);
 
     // Object tree shared by the visibility (0x77) and CSM (0x63) trees:
     // median splits on the longest axis, leaves of at most 64 references,

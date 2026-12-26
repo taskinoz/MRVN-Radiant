@@ -803,6 +803,42 @@ std::vector<Respawn::Bake::Brush> g_propOccluders;
 struct PropTriangle { V3 a, b, c, normal; };
 std::vector<PropTriangle> g_propTriangles;
 
+// A panel set into a wall has its illumination position inside the wall, where a probe is black and
+// so is the prop. Retail TF2 has light on such props (116 on Stacks); retail TF1 has black ones. Take
+// the nearest free point; retail's own rule is not known. Unchanged when none is within 64 units.
+Respawn::Bake::V3 OutsideWorld(Respawn::Bake::V3 p, const Respawn::Bake::Occluders &world) {
+    using Respawn::Bake::V3;
+    const bool triangles = world.hasTriangles();
+    const auto buried = [&](V3 from) {
+        if (world.inside(from)) return true;
+        if (!triangles) return false;
+        // Inside the shell of a recovered mesh most rays first meet back faces.
+        int back = 0;
+        for (int k = 0; k < 16; ++k) {
+            const double z = 1 - (2 * k + 1) / 16.0, r = std::sqrt(1 - z * z), a = 2.39996323 * k;
+            const V3 dir{r * std::cos(a), r * std::sin(a), z};
+            double fraction;
+            V3 normal;
+            int hit = -1;
+            if (world.firstHit(from, from + dir * 16384.0, fraction, normal, &hit))
+                back += Respawn::Bake::dot(world.brush(hit).facing, dir) > 0;
+        }
+        return back >= 9;
+    };
+    if (!buried(p)) return p;
+    for (double distance = 2; distance <= 64; distance *= 1.41421356)
+        for (int corner = 1; corner <= 3; corner++)  // along axes, then edges, then corners
+            for (int z = 1; z >= -1; z--)
+                for (int y = -1; y <= 1; y++)
+                    for (int x = -1; x <= 1; x++) {
+                        if (x * x + y * y + z * z != corner) continue;
+                        const V3 way = V3{double(x), double(y), double(z)} * (1 / std::sqrt(corner)), q = p + way * distance;
+                        if (buried(q)) continue;
+                        return buried(q + way * 4) ? q : q + way * 4;  // clear of the surface itself
+                    }
+    return p;
+}
+
 // Points every ~`spacing` units over the triangles, each standing for the same area; wider
 // apart on maps with huge props (Forwardbase Kodai's rocks would take 6 million).
 std::vector<Respawn::Bake::Options::Reflector> PropReflectors(double spacing, double albedo) {
@@ -1043,6 +1079,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     Respawn::Bake::Options options;
     // Honour the compiler-wide CPU budget for both TF1 and TF2 baking.
     options.threads = static_cast<unsigned>(std::max(1, numthreads));
+    if (!tf1) options.probeNoSun = 1;
     if (tf1) {
         options.sunSlots = false;
         options.hardwareSlots = true;
@@ -1209,7 +1246,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     // each prop to its probe.
     std::vector<V3> propPoints;  // see EmitPropLighting
     for (const Vector3 &p : Titanfall2::Bsp::propLightingPoints)
-        propPoints.push_back({p.x(), p.y(), p.z()});
+        propPoints.push_back(tf1 ? V3{p.x(), p.y(), p.z()} : OutsideWorld({p.x(), p.y(), p.z()}, occluders));
     std::vector<std::vector<int>> ownHulls(propPoints.size());
     for (std::size_t i = 0; i < propPoints.size(); ++i)
         for (std::size_t h = 0; h < Titanfall2::Bsp::propHulls.at(i)[1]; ++h)

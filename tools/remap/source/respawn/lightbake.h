@@ -4,7 +4,7 @@
  *
  * Per page the engine reads:
  *   SKY  A  RGBM: srgb(rgb) * (a/255 * 3.984375 + 0.015625); no sky term
- *   SKY  B  bent sky direction scaled by cbrt(sky visibility): rgb/127 - 1, alpha 255
+ *   SKY  B  bent sky direction scaled by skyLength(sky visibility): rgb/127 - 1, alpha 255
  *           (TF1: alpha is baked sun occlusion, 0 sunlit, 255 blocked or facing away).
  *           The shader applies the ambient world light through this vector.
  *   RTL  A  four 6-bit slots into an RTL page (63 = unused), page in the top byte;
@@ -478,7 +478,7 @@ struct Chart {
 struct PageSize { std::uint32_t width, height; };
 
 struct Options {
-    int ambientSamples = 16;       // cosine-weighted sky visibility rays per texel
+    int ambientSamples = 16;       // sky visibility rays per texel, evenly over the hemisphere
     bool ambientOcclusion = true;  // false: treat the sky as fully visible
     bool ambientFixedPattern = false;  // same rays per texel: bands, not noise, in deep shade
     // SKY A fill = ambient * scale * (0.4 + 0.6 * sky visibility). Off: the engine adds the
@@ -520,6 +520,10 @@ struct Options {
     // never stores the sun (CSM shadows it) and does store unshadowed realtime
     // lights: retail TF1 slots hold flag-14 and flag-30 lights, never the sun.
     bool sunSlots = true;
+    // Raw sun value of a probe that does not see the sun. Titanfall 2 draws no sun at all on a
+    // prop whose probe holds 0, sunlit or not; its five retail maps checked hold 1 (1/8192) and
+    // never 0. Titanfall 1 and Apex hold 0.
+    std::int16_t probeNoSun = 0;
     // Titanfall 1: RTL A holds each light's own hardware index, one byte per slot (255: none),
     // so a chart may use any number of lights. Titanfall 2 stores 6-bit slots of a page that
     // lists at most 63 lights.
@@ -716,6 +720,17 @@ struct Sample {
     bool buried = false;  // no point of the texel lies outside solid brushes
 };
 
+
+/*
+    Length of SKY B for the open share `u` of the hemisphere: the sine of the cone that covers
+    this share, so its square is the light such a cone lets in, as the shader uses it. Fitted to
+    five retail TF1 and TF2 maps (RESPAWN_LIGHTING.md, 26 December 2026): half the spread of the
+    cube root of a cosine-weighted share.
+*/
+inline double skyLength(double u) {
+    u = std::clamp(u, 0.0, 1.0);
+    return std::sqrt(u * (2 - u));
+}
 
 inline void parallelFor(std::size_t count, unsigned threads, const std::function<void(std::size_t)>& body) {
     if (!threads) threads = std::max(1u, std::thread::hardware_concurrency());
@@ -1278,10 +1293,10 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
         std::vector<V3> directLight(samples[p].size());
         const std::size_t texels = std::size_t(pages[p].width) * pages[p].height;
 
-        // Sky visibility (fraction of cosine-weighted rays that escape) and the
-        // mean open direction, smoothed across each chart before use: 16 rays
+        // Sky visibility (fraction of evenly spread rays that escape, and the light those let in)
+        // and the mean direction of that light, smoothed across each chart before use: 16 rays
         // per texel alone leave visible speckle in SKY A and SKY B.
-        std::vector<double> skyFraction(texels, 1.0);
+        std::vector<double> skyFraction(texels, 1.0), skyLight(texels, 1.0);
         std::vector<V3> skyDirection(texels);
         const Occluders& skyOccluders = options.skyOccluders ? *options.skyOccluders : occluders;
         bool skyLit = luminance(ambient) > 0;
@@ -1299,27 +1314,31 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                     const V3 start = V3{s.px, s.py, s.pz} + n * options.rayOffset;
                     V3 t, b;
                     detail::basis(n, t, b);
-                    double visible = 0;
+                    double visible = 0, light = 0;
                     V3 openDirection{};
                     const std::uint32_t seed = detail::hash(std::uint32_t(i * 2654435761u + p));
                     const double rotate = options.ambientFixedPattern ? 0.0 : (seed & 0xffff) / 65536.0;
                     for (int k = 0; k < ambientSamples; ++k) {
-                        const double u = (k + 0.5) / ambientSamples;
+                        const double cosine = (k + 0.5) / ambientSamples;
                         const double phi = 2 * 3.14159265358979323846 * std::fmod(k * 0.6180339887498949 + rotate, 1.0);
-                        const double r = std::sqrt(u);
-                        const V3 dir = t * (r * std::cos(phi)) + b * (r * std::sin(phi)) + n * std::sqrt(1 - u);
+                        const double r = std::sqrt(1 - cosine * cosine);
+                        const V3 dir = t * (r * std::cos(phi)) + b * (r * std::sin(phi)) + n * cosine;
                         if (!skyOccluders.blocked(start, start + dir * far)) {
                             visible += 1;
-                            openDirection = openDirection + dir;
+                            light += 2 * cosine;
+                            openDirection = openDirection + dir * cosine;
                         }
                     }
                     skyFraction[i] = visible / ambientSamples;
+                    skyLight[i] = light / ambientSamples;
                     skyDirection[i] = visible > 0 ? normalize(openDirection) : n;
                 }
             });
             if (options.ambientOcclusion) {
                 skyFraction = detail::smooth(skyFraction, samples[p], pages[p].width, pages[p].height,
                                              options.skyFilterRadius, options.threads);
+                skyLight = detail::smooth(skyLight, samples[p], pages[p].width, pages[p].height,
+                                          options.skyFilterRadius, options.threads);
                 skyDirection = detail::smooth(skyDirection, samples[p], pages[p].width, pages[p].height,
                                               options.skyFilterRadius, options.threads);
             }
@@ -1348,16 +1367,17 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                     V3 t, b;
                     detail::basis(n, t, b);
                     V3 baked{};
-                    V3 sky = n;  // SKY B: bent sky direction scaled by cbrt(visibility)
+                    V3 sky = n;  // SKY B: bent sky direction scaled by skyLength(visibility)
                     const int environment = environmentAt(pos);
                     const V3 texelAmbient = ambientAt(environment);
 
-                    // Sky ambient: smoothed cosine-weighted visibility of the sky.
+                    // Sky ambient: smoothed visibility of the sky.
                     if (skyLit && luminance(texelAmbient) > 0) {
                         const double fraction = std::max(options.minimumSkyVisibility, skyFraction[i]);
-                        baked = baked + texelAmbient * (options.ambientScale * (0.4 + 0.6 * fraction));
-                        directLight[i] = directLight[i] + texelAmbient * fraction;
-                        sky = normalize(skyDirection[i]) * std::cbrt(fraction);
+                        const double arriving = std::max(options.minimumSkyVisibility, skyLight[i]);
+                        baked = baked + texelAmbient * (options.ambientScale * (0.4 + 0.6 * arriving));
+                        directLight[i] = directLight[i] + texelAmbient * arriving;
+                        sky = normalize(skyDirection[i]) * detail::skyLength(fraction);
                     }
 
                     // Static (non-realtime) local lights.
@@ -1788,7 +1808,7 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
         probe.values[12] = fixed(skyVector.x);
         probe.values[13] = fixed(skyVector.y);
         probe.values[14] = fixed(skyVector.z);
-        probe.values[15] = fixed(sun && sees(i, p - sun->direction * far) ? 1.0 : 0.0);
+        probe.values[15] = sun && sees(i, p - sun->direction * far) ? fixed(1.0) : options.probeNoSun;
     });
     return probes;
 }

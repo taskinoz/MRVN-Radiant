@@ -100,6 +100,12 @@ because a retail-complete map needs AI and titan navigation.
     albedo 0.9. Shadows now match retail, but the default bounce still leaves the
     image 1.5-4x too bright (0.19-0.34); `_bouncescale 0.2` gives 0.05-0.11. See
     [RESPAWN_LIGHTING.md](RESPAWN_LIGHTING.md#rebake-against-retail-stacks-3-december-2026).
+  - 27 December 2026: Stacks again, seven cameras, default bounce: 0.020-0.030 error, luminance 0.98-1.08
+    (3 December: 0.19-0.34). It found props without sunlight and black props in TF2, both fixed
+    ([notes](RESPAWN_LIGHTING.md#sky-vector-and-prop-light-27-december-2026)). In Apex the retail
+    Firing Range, rebuilt, was compared at eight cameras (APEX-19).
+    Evidence: `F:/mrvn-light-ab/apex19/` (`stacks-final.png`, `fr-sheet6.png`).
+    Still open: no retail TF1 map has been rebaked and compared in TFO.
 - [x] **ALL-05 Editor-to-game workflow** `[missing]`: one editor action per
   target profile that compiles, bakes, packages and stages the map, with clear
   errors and a reproducible manifest.
@@ -148,10 +154,14 @@ because a retail-complete map needs AI and titan navigation.
   - Opened in the editor: 68 of 68 classes listed, no XML error, and each
     pack's Build menu shows its own two entries
     (`F:/mrvn-light-ab/bm/all07*`, `all07-menus.png`).
-- [ ] **ALL-08 Asset browsers** `[missing]`: browse and place retail materials
+- [x] **ALL-08 Asset browsers** `[missing]`: browse and place retail materials
   and models from VPK (TF1/TFO), RPak v7 (TF2) and RPak v8 (Apex) without
   extracting them by hand. Apex props need RSX Cast exports converted with
   `cast_to_obj.py` today.
+  - Done 26 December 2026: `asset_library.py` ([notes](RESPAWN_ASSET_LIBRARY.md)) fills the project's
+    `assets` folder with a level's retail materials and models. Seen in the editor's browsers for TF1,
+    TF2 and Apex (build 3d99f14), and maps made with them checked in TFO, Northstar and R5Reloaded.
+    Evidence: `F:/mrvn-light-ab/all08/` (`ed-tf1-0.png`, `ed-tf2-0.png`, `ed4-apex-0.png`, `sheet.png`).
 - [x] **ALL-12 Entity partitions match retail** `[wrong]`: the writers routed
   classes to the BSP lump and `.ent` files by hand-written prefix rules. TF2
   used TF1's rules, putting 43 of 90 retail classes in the wrong place
@@ -1975,9 +1985,15 @@ shadows and trigger touch also work.
       0.074 (sun 1.95). Same order; no identical scene was compared.
     - **Regression:** 76 results pass; `apex-bake` covers the patch shadow,
       patch self-shadowing and bounce.
+  - 27 December 2026: a like-for-like comparison with the retail Firing Range, rebuilt from its own
+    meshes, props and lights ([notes](RESPAWN_LIGHTING.md#sky-vector-and-prop-light-27-december-2026)).
+    Props now reflect light, transparent prop materials let it through, and the sky vector follows
+    retail's rule. Baked light on sunlit walls is 0.8-0.98 of retail's (the old baker gave a fifth
+    over the whole range); the sun agrees on 97.6% of visible texels.
+  - Same day: every static prop has a light probe of its own, as in retail. Rocks and canyon walls that
+    drew black in R5Reloaded now look like retail's (`F:/mrvn-light-ab/apex19/fr-sheet6.png`).
   - Still open:
     - the user has not looked at the new shots;
-    - a like-for-like retail comparison;
     - a faint half-shadow on the outermost texel row of sharply bent patches.
 
 ### Materials, models and packaging

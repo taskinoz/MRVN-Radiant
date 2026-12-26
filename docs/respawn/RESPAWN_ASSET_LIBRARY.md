@@ -10,6 +10,7 @@ python tools/respawn/asset_library.py --game titanfall2  --install C:/Games/Tita
 python tools/respawn/asset_library.py --game apexlegends --install R5Reloaded --level mp_rr_canyonlands_staging --output PROJECT/assets
 ```
 
+- Apex: run `--level common` once before a level. Models of a level also use the materials every level shares.
 - `--list` shows the levels. `--only "world/concrete/*"` (repeatable) limits what is written; another run adds to it.
 - `--remove --level LEVEL --output PROJECT/assets` deletes what was written for a level. Your own files are never
   replaced or deleted. `retail_LEVEL.json` lists the files.
@@ -58,7 +59,7 @@ A test map with a panel of each material and a row of props, built from the libr
 | --- | --- | --- | --- |
 | Titanfall 1, mp_angel_city | 413 materials, 772 models, 35 s | Titanfall Online: 16 materials and the props draw | Brushes, textures and textured props; one lamp texture missing |
 | Titanfall 2, mp_lf_stacks and common | 32 materials; 270 models, 30 s | Northstar: materials and props draw, no error | Brushes, textures and textured props |
-| Apex, mp_rr_canyonlands_staging | 18 materials, 141 models, 16 s | R5Reloaded: materials and props draw, one fault below | Brushes and models load; model textures need an editor newer than build 450dc41 (not checked yet) |
+| Apex, mp_rr_canyonlands_staging | 18 materials, 141 models, 16 s | R5Reloaded: materials and props draw, one fault below | Brushes, textures and textured props (editor build 3d99f14) |
 
 **Known fault:** `world/thunderdome/thunderdome_fence_tiling_01_opa` glows white on a brush of our map in R5Reloaded. Its
 mesh flags and vertex format are the ones the retail Firing Range has, so the cause is elsewhere and not

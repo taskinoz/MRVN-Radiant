@@ -722,8 +722,9 @@ diffuse ambient = A * dot(N, Ng)
 specular scale  = saturate(cubemap ambient * (lum(A) + L * lum(c_skyColor)))
 ```
 
-- **SKY B:** for a surface facing along B the sky factor is L squared. remap writes
-  L = cbrt(sky fraction), so such a surface gets the fraction to the power 2/3.
+- **SKY B:** for a surface facing along B the sky factor is L squared. remap wrote
+  L = cbrt(sky fraction) until 26 December 2026, so such a surface got the fraction to the power
+  2/3. The rule is now [another](#sky-vector-and-prop-light-27-december-2026).
   Computed per charted texel with each texel's normal (`lighting-survey/skyterm.py`), the
   factor on retail Stacks is mean 0.338 (up 0.499, side 0.287, down 0.112) and on remap's
   bounce-0 rebake 0.322 (0.504, 0.240, 0.130). So SKY B is not the term that makes remap's
@@ -1442,6 +1443,115 @@ with one direct term, no bounces and no PBR lights. It now draws the bake's radi
 
 Evidence: `.local/respawn/light-ab/` (`tfo-*.png`, `tf1probe.py`, `sheetE.png`, `s3cube.py`,
 `apex-ab.png`, `fill.py`).
+
+## Sky vector and prop light (27 December 2026)
+
+**Length and direction of the sky vector.** These rules are fitted: rays were traced from retail
+lightmap texels and compared with the stored vector. `u` is the open share of rays spread evenly
+over the hemisphere, not weighted by the cosine.
+
+| | Length | Direction |
+| --- | --- | --- |
+| TF1, TF2 (SKY B) | sqrt(u(2-u)) | mean of the open rays, weighted by the cosine |
+| Apex S3 (plane B) | sqrt(u) | mean of the open rays, unweighted |
+
+The TF1/TF2 length is the sine of the cone that covers the share `u`. Its square is the light such a
+cone lets in, which is how the shader uses it. remap wrote the cube root of the cosine-weighted share.
+
+| Map | Spread of the error, before | After | Direction, median |
+| --- | --- | --- | --- |
+| Stacks (TF2) | 0.076 | 0.031 | 1.3-1.7 degrees on these four |
+| Colony (TF2) | 0.039 | 0.022 | |
+| Township (TF2) | 0.090 | 0.030 | |
+| Angel City (TF1) | 0.060 | 0.029 | |
+| Aqueduct (S3) | 0.087 | 0.020 | 2.1 degrees (cosine-weighted: 9.6) |
+| Firing Range (S3) | | | 2.2 degrees (cosine-weighted: 5.5) |
+
+The spread is the interquartile range of stored minus predicted length. Angel City's rms error did not
+improve (0.068, 0.069): some of its texels see blockers that the trace lacked. Probes keep the cube
+root, which was measured on probes.
+
+**The retail Firing Range, rebuilt.** Its meshes, 5,076 props and 45 lights went through remap, and
+17,111 lightmap texels were compared at the same points. The old baker gave a fifth of retail's baked
+light. Causes, all fixed:
+
+- Props blocked light but did not reflect it. In a map built from props, bounced light died on them.
+  They now reflect with their material's average colour; worldspawn `_propalbedo` overrides it, and 0
+  turns it off.
+- Glass, effects, foliage and grates blocked light. A god-ray model covered the whole range. Prop
+  materials with `$compileflag trans`, `alphashadow` or `nodraw` now let light through.
+- A recovered scene (`_remap_mesh`) did not block light in Apex.
+- Ground inside a rock was baked dark, and the dark bled into the visible ground beside it. Texels and
+  sun samples inside a closed prop now take the nearest texel of their chart. Retail also has
+  normal light there; its exact rule is not known.
+
+| Texels outside props (10,280) | Retail | Old | New |
+| --- | --- | --- | --- |
+| Sun, on faces towards it | 0.140 | 0.110 | 0.127 |
+| Those whose sun agrees | | 95.8% | 97.6% |
+| Correlation of baked light | | 0.77 | 0.86 |
+| Baked light, sunlit canyon walls | 1 | | 0.8-0.98 |
+| Baked light, all | 1 | 0.29 | 0.66 |
+
+What is left of the difference has two known parts. The rebuilt scene is a crop, so walls at its edge
+miss light from outside (19% of retail's light). And a strip of the lower range has a bluish light that
+no light in the shipped records explains, with 12% of the light. Deep indoor areas stay at 0.4-0.8.
+
+The bake of this scene takes 11 minutes (6.5 before).
+
+Evidence: `F:/mrvn-light-ab/apex19/` (`rec.py`, `cmp.py`, `sun6.py`, `bake.py`, `s3sky.py`, `tfsky.py`,
+`p1/` old, `p4/` new).
+
+**Apex: a probe for every static prop.** remap pointed each prop at the nearest probe in space. That
+probe often sat inside the next rock, so whole canyon walls drew black in R5Reloaded. Retail gives
+nearly every prop a probe of its own that no reference names, and remap now does too. Where retail
+samples it is fitted, from the eight corners of the prop's box, 8 units out:
+
+- sun: 1 if any corner sees it;
+- sky: the mean of the eight, where a corner inside a wall or another prop counts as closed;
+- reflected light and light links: those of the corner with the most open sky.
+
+| Against retail's prop probes | Firing Range | Aqueduct |
+| --- | --- | --- |
+| Sun agrees, any corner | 89% | 89% |
+| Sun agrees, middle of the box | 79% | 79% |
+| Props the sun lights, retail and rule | 39%, 40% | 25%, 26% |
+| Sky length, rms error, mean of the corners | 0.17 | 0.16 |
+| Sky length, rms error, middle of the box | | 0.40 |
+
+| Firing Range as built, 3,798 props | Retail | Nearest probe | Own probe |
+| --- | --- | --- | --- |
+| Black | 5.9% | 15.6% | 3.9% |
+| Lit by the sun (all props) | 40.2% | 27.7% | 39.8% |
+| Mean sky length | 0.542 | 0.564 | 0.501 |
+| Its correlation with retail | | 0.57 | 0.78 |
+
+In R5Reloaded the rocks and walls that were black now look like retail's (`fr-sheet6.png`: retail,
+nearest probe, own probe). Reflected light on props is 20% under retail's, as on the lightmaps.
+Evidence there too: `pprobe.py`, `pp7.py`, `pp8.py`, `s3prop.py`, `p6/`.
+
+**Titanfall 2: props without sun, and black props.** Two faults:
+
+- The engine draws no sun at all on a prop whose probe holds the sun value 0, although the shadow map
+  decides where the sun falls. Retail never stores 0: its lowest value is 1 (1/8192) on Stacks, Colony,
+  Kodai, Township and Wargames. remap has written 0 since 25 December 2026; maps compiled since then
+  need a recompile. TF1 and Apex retail do store 0.
+- A prop set into a wall or floor had its probe inside the solid and drew black. The probe now moves
+  to the nearest free point within 64 units. Of the props on Stacks, 133 were dark only in remap's
+  build and 18 are now. TF1 is unchanged: retail TF1 has such black props too.
+
+Stacks in Northstar, seven cameras, difference from the retail BSP (sRGB):
+
+| Build | Error | Luminance |
+| --- | --- | --- |
+| 25 December | 0.029-0.088 | 0.88-1.08 |
+| Sky vector rule | 0.024-0.084 | 0.86-1.07 |
+| and a sun value of 1 | 0.023-0.054 | 0.93-1.07 |
+| and probes out of the walls | 0.020-0.030 | 0.98-1.08 |
+
+Two captures of one build differ by 0.001-0.006. Bounce uses retail's mean colour per material.
+Evidence: `.local/respawn/parity/mp_lf_stacks/` (`compiled-sky-old`, `-sky-new`, `-sun-new`, `-out-new`,
+`-final-new` and their captures), `.local/respawn/lighting-survey/` (`sunraw.py`, `pp2.py`-`pp5.py`).
 
 ## Remaining work
 

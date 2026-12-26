@@ -744,7 +744,8 @@ def prop_light_fixture(folder, command, reports, game):
     prop = lambda x, **keys: entity(classname='prop_static', model=model, origin=f'{x} 0 64', _cullradius='64', **keys)
     props = (prop(-512), prop(-128, disableshadows='1'), prop(256, modelscale='2', angles='0 90 0', skin='3', solid='0'),
              prop(700, flags='6', _remap_prop_lighting_origin='700 0 300'),
-             entity(classname='prop_static', model=model, origin='900 -300 64', angles='0 90 0', modelscale='2', disableshadows='1'))
+             entity(classname='prop_static', model=model, origin='900 -300 64', angles='0 90 0', modelscale='2', disableshadows='1'),
+             prop(-400, flags='22', _remap_prop_lighting_origin='-400 -300 -8'))  # inside the floor
     found = {}
     for name, extra in (('prop-light', ''), ('prop-light-all', '"_remap_all_shadow_casters" "1"\n')):
         path = folder / f'{name}.map'
@@ -782,12 +783,16 @@ def prop_light_fixture(folder, command, reports, game):
             at = [p for p, probe in refs if probe == own[i] and abs(p[1]) < 1000]  # not a far corner
             if len(at) != 1 or max(abs(a - b) for a, b in zip(at[0], spot)) > 0.01 or sunlit[own[i]] != 1:
                 raise RuntimeError(f'{game} {name}: probe of prop {i} at {at}, sun {sunlit[own[i]]}')
+        # TF2 moves a probe out of the wall or floor that holds it, or the prop is black.
+        at = [p for p, probe in refs if probe == own[5]]
+        if len(at) != 1 or (at[0][2] > 0) == tf1 or not -40 < at[0][2] < 40:
+            raise RuntimeError(f'{game} {name}: probe of the prop lit from inside the floor at {at}')
         # Outside the references' box TF1's engine lights things with the highest probe.
         low, high = (tuple(f(p[k] for p, _ in refs) for k in range(3)) for f in (min, max))
         if tf1 and not (all(v < -1000 for v in low) and all(v > 1000 for v in high)):
             raise RuntimeError(f'{game} {name}: probe references only span {low} to {high}')
         # The sun travels along +x: a hull 64 to 128 units up shades the floor probes just past it.
-        for x, expected in ((-512, 0), (-128, 1)):
+        for x, expected in ((-512, 0 if tf1 else 1 / 8192), (-128, 1)):
             near = {sunlit[probe] for p, probe in refs if 0 <= p[0] - x <= 64 and abs(p[1]) < 20 and 20 < p[2] < 30}
             if near != {expected}:
                 raise RuntimeError(f'{game} {name}: sun {near} on the probes under the prop at {x}')
@@ -795,7 +800,7 @@ def prop_light_fixture(folder, command, reports, game):
             start = parse_directory(lump(0x23), lumps[0x23]['offset'])[0]['relative_offset']
             sprp = decode_sprp_v12(lump(0x23)[start:])['placements']
             fields = [(p[9], p[10], p[11], p[28]) for p in sprp]
-            if fields != [(6, 4, 0, 1), (6, 0x14, 0, 1), (0, 4, 3, 2), (6, 6, 0, 1), (6, 0x14, 0, 2)]:
+            if fields != [(6, 4, 0, 1), (6, 0x14, 0, 1), (0, 4, 3, 2), (6, 6, 0, 1), (6, 0x14, 0, 2), (6, 0x16, 0, 1)]:
                 raise RuntimeError(f'TF1 static prop solid, flags, skin and scale: {fields}')
     lit, every = found['prop-light'], found['prop-light-all']
     bottom = lambda tris, z: sum(all(abs(v[2] - z) < 0.01 for v in t) for t in tris)
@@ -1608,7 +1613,8 @@ def lit_fixture_checks(bsp):
         raise RuntimeError(f"menu-stage probe lacks its environment's sun or spotlight: {stage}")
     if probe_near(256, -256, 64)[16] == 0 or 4 not in probe_near(256, -256, 64)[20:24]:
         raise RuntimeError("probe beside the realtime point light has no link to it")
-    if probe_near(-300, 0, 64)[15] != 0 or probe_near(400, 0, 64)[15] != 8192:
+    # 1, not 0: the engine draws no sun on a prop whose probe holds 0.
+    if probe_near(-300, 0, 64)[15] != 1 or probe_near(400, 0, 64)[15] != 8192:
         raise RuntimeError("probe sun visibility does not follow the roof")
     # Retail links baked lights from probes too (characters have no lightmap).
     if 5 not in probe_near(-256, 0, 64)[20:24]:
@@ -1672,8 +1678,8 @@ def lit_fixture_checks(bsp):
         i = (texels + texel(x, y)) * 4
         return math.dist([v / 127 - 1 for v in sky[i:i + 3]], (0, 0, 0))
 
-    if not sky_b(400, 0) > sky_b(-448, 400) + 0.05:
-        raise RuntimeError(f"roof does not reduce the sky: {sky_b(400, 0)} vs {sky_b(-448, 400)}")
+    if not sky_b(400, 0) > sky_b(-256, 0) + 0.05:
+        raise RuntimeError(f"roof does not reduce the sky: {sky_b(400, 0)} vs {sky_b(-256, 0)}")
 
 
 def tf2_light_class_checks(bsp):
@@ -1785,9 +1791,9 @@ def tf2_env_volume_checks(bsp):
     stage = probe_near(5005, 0, 64)
     gameplay = probe_near(5, 0, 64)
     # Hardware indices: gameplay sun 0, stage sun 1, gameplay point 2, stage point 3.
-    if stage[15] == 0 or 3 not in stage[20:24] or 2 in stage[20:24]:
+    if stage[15] <= 1 or 3 not in stage[20:24] or 2 in stage[20:24]:
         raise RuntimeError(f"stage probe lacks only environment-1 links: {stage}")
-    if gameplay[15] == 0 or 2 not in gameplay[20:24] or 3 in gameplay[20:24]:
+    if gameplay[15] <= 1 or 2 not in gameplay[20:24] or 3 in gameplay[20:24]:
         raise RuntimeError(f"gameplay probe lacks only environment-0 links: {gameplay}")
     return {"world_lights": found, "shadow_environments": envs,
             "stage_probe_links": list(stage[20:24]),
@@ -2127,7 +2133,7 @@ def apex_probe_placement_fixture(folder, command, reports, game):
     saw the sun), and the spot room's probes must link the spot even outside its
     narrow cone. A large closed prop stands in the spawn room: no probe may sit inside it
     (such a probe sees only the prop, bakes black and lit the prop black), and the prop
-    must take its light from a probe outside it."""
+    must take its light from a probe outside it, as must a second box in the spot room."""
     models = folder.parent / 'assets/models/compat'
     models.mkdir(parents=True, exist_ok=True)
     # Editor copies are Y up: x, z, -y. A 120 x 120 x 180 box.
@@ -2144,7 +2150,8 @@ def apex_probe_placement_fixture(folder, command, reports, game):
         + entity(classname='light_spot', origin='-128 0 240', pitch='-90', angles='90 0 0', realtime='1',
                  _light='255 255 255 400', _distance='500', _cone='25', _inner_cone='15')
         + entity(classname='info_player_start', origin='-1024 0 16', angles='0 0 0')
-        + entity(classname='prop_static', model='models/compat/probe_box.obj', origin=f'{box_centre[0]} {box_centre[1]} 0'), encoding='utf-8')
+        + ''.join(entity(classname='prop_static', model='models/compat/probe_box.obj', origin=f'{x} {box_centre[1]} 0')
+                  for x in (box_centre[0], 100)), encoding='utf-8')
     with path.with_suffix('.log').open('wb') as log:
         subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
     bsp = path.with_suffix('.bsp')
@@ -2167,9 +2174,13 @@ def apex_probe_placement_fixture(folder, command, reports, game):
     def in_box(x, y, z):
         return abs(x - box_centre[0]) < 60 and abs(y - box_centre[1]) < 60 and 0 < z < 180
     inside = [r[:3] for r in references if in_box(*r[:3])]
-    lit_from = [r[:3] for r in references if prop_probes and r[3] == prop_probes[0]]
-    if inside or not lit_from or in_box(*lit_from[0]):
-        raise RuntimeError(f'Apex probes inside a static prop {inside} or the prop lit from inside it {lit_from}')
+    if inside:
+        raise RuntimeError(f'Apex probes inside a static prop {inside}')
+    # As in retail a prop has a probe of its own, which no reference names. The second box stands
+    # beside the spotlight: a probe taken inside it would be linked to no light.
+    if (len(prop_probes) != 2 or set(prop_probes) & {r[3] for r in references}
+            or [probes[i][20] == 0xFFFF for i in prop_probes] != [True, False]):
+        raise RuntimeError(f'Apex prop probe {prop_probes}: {[probes[i] for i in prop_probes]}')
     # Retail S3 and S30: brush, cubemap, 0, first reference, references, first node, nodes.
     if parents != [(0, 0, 0, 0, len(references), 0, tree_nodes)]:
         raise RuntimeError(f'Apex probe parent info {parents}')

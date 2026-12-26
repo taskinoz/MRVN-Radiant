@@ -235,7 +235,7 @@ RTL pages and probes:
 - Mesh records (0x50): TF2-like layout after `triCount`; a wrong field had made
   static lights wash a room white.
 - Lightmaps (0x62): plane A RGBM (sRGB colour) static and bounced light, no direct sun or sky; plane B
-  bent sky direction × cbrt(sky visibility), alpha = sun visibility. The rendered
+  bent sky direction × sqrt(open share of the hemisphere), alpha = sun visibility. The rendered
   fixture shows corner darkening and a sun patch with a pillar shadow.
 - RTL (0x69/0x7A): per-page slot plane, two BC5 visibility textures and a BC4
   plane; external sidecars omit BC4. Hardware indices are world index minus

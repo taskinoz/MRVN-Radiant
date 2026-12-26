@@ -669,17 +669,6 @@ Retail class: 10 in 5 map(s) (mp_angel_city, mp_colony, mp_fracture, mp_lagoon, 
 <integer key="useworldfog" name="useworldfog" value="1">Set on 10 of 10; 2 distinct value(s).</integer>
 </point>
 
-<point name="traverse" color="0.3 1 0.3" box="-8 -8 -8 8 8 8">
-Retail class: 707 in 5 map(s) (mp_angel_city, mp_colony, mp_fracture, mp_lagoon, ...); written to the script partition.
--------- KEYS --------
-<integer key="UseableBy" name="UseableBy" value="0">Set on 707 of 707; 1 distinct value(s).</integer>
-<angles key="angles" name="angles" value="">Set on 707 of 707; 214 distinct value(s).</angles>
-<model key="model" name="model" value="models/dev/editor_traverse.mdl">Set on 707 of 707; 1 distinct value(s).</model>
-<real key="scale" name="scale" value="1">Set on 707 of 707; 5 distinct value(s).</real>
-<targetname key="targetname" name="targetname" value="">Set on 707 of 707; 239 distinct value(s).</targetname>
-<integer key="traverseType" name="traverseType" value="">Set on 707 of 707; 15 distinct value(s).</integer>
-</point>
-
 <group name="trigger_capture_point" color="0.8 0.8 0.8">
 Retail class: 20 in 5 map(s) (mp_angel_city, mp_colony, mp_fracture, mp_lagoon, ...); written to the bsp partition.
 -------- KEYS --------

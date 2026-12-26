@@ -96,7 +96,7 @@ NODE_GROUND = 2
 NODE_SPECTRE, SF_NODE_SPECTRE = 0x2000000, 0x100000   # node flag, and the spawnflag it comes from
 NODE_TRAVERSE_START, NODE_TRAVERSE_END = 0x800000, 0x1000000   # retail traverse node pairs
 TRAVERSE_DROP = 32.0   # traverse nodes drop a flat human-wide box from this far above the entity
-TRAVERSE_ONE_WAY = (4, 5)  # traversetypes that only let one zone reach another (all 17 retail graphs)
+TRAVERSE_ONE_WAY = (4, 5, 6)  # traversetypes that only let one zone reach another (all 17 retail graphs)
 NODE_SPECTRE_AREA = 0x4000000    # retail: a node that can be walked to from a spectre node
 # How enclosed a node is, 0-10 ("safety" in Respawn's builder: CAI_NetworkBuilder's "Initializing
 # node safety values", decoded from TF2's server.dll at RVA 0x390ae0, which still holds it). Per hull
@@ -876,7 +876,9 @@ def traverse_nodes(traverses, profile, world, first_nodeid, warnings, tilts=None
     node on the floor under it (the human hull's placement slice, FLOOR_BOX tall,
     dropped from TRAVERSE_DROP above the entity, meeting triangles as engine.dll's
     solid; all 246 retail nodes on mp_airbase and mp_boneyard),
-    and one link between them for the human hull with the profile's move value.
+    and one link between them for the human hull with the profile's move value. Each node
+    names its hint by index (all 2,850 retail traverse nodes): without it an NPC walks to
+    the start and stops there, as it cannot tell which traverse to play.
     Returns (nodes, links): links are (start, end, hulls, traversetype), indices relative
     to the first new node."""
     out, links = [], []
@@ -896,7 +898,7 @@ def traverse_nodes(traverses, profile, world, first_nodeid, warnings, tilts=None
             if floor is None:
                 warnings.append(f'traverse at {x:g} {y:g} {z:g}: no floor under its node at {px:g} {py:g}')
             out.append({'origin': (px, py, z if floor is None else floor),
-                        'yaw': yaw + turn, 'nodeid': nodeid, 'flags': flag})
+                        'yaw': yaw + turn % 360.0, 'nodeid': nodeid, 'flags': flag, 'hint': index})
             nodeid += 1
         links.append((len(out) - 2, len(out) - 1, [spec['move'], 0, 0, 0, 0], kind))
     return out, links
@@ -1845,7 +1847,7 @@ def serialize(revision, crc, graph):
         # CAI_Node's constructor (TFO's builder leaves all five there).
         human, titan = safety_byte(node, 0), safety_byte(node, 1)
         out += struct.pack(NODE_TAIL, NODE_GROUND, node.get('flags', 0), *(zone_table[h][0][i] for h in range(len(HULLS))),
-                           human, 10, 10, 10, titan, owner[i], -1,
+                           human, 10, 10, 10, titan, owner[i], node.get('hint', -1),
                            *graph.get('script_bits', [0] * len(nodes))[i].to_bytes(8, 'little'))
     out += struct.pack('<I', len(graph['links']))
     for i, j, hulls in graph['links']:
@@ -2151,11 +2153,19 @@ def build(bsp, model_roots=(), flight_profile=None, workers=None, traverse_profi
         if inside_volumes(node['origin'], indoor):
             node['flags'] = node.get('flags', 0) | NODE_INDOOR
     graph['hints'] = traverses
+    walked = {n for i, j, hulls in graph['links'] if 1 in (hulls[0], hulls[3]) for n in (i, j)}
+    for start, *_ in extra_links:       # every one of retail's 1,425 start nodes has a walk link
+        if start not in walked:
+            x, y, z, *_ = traverses[nodes[start]['hint']]
+            graph['warnings'].append(f'traverse at {x:g} {y:g} {z:g}: nothing can walk to its start; move it back '
+                                     'from the edge, onto floor with info_nodes near it')
     graph['warnings'][:0] = prop_warnings
     from tf1_flight import Analysis
     points = [dict(e, origin=tuple(float(v) for v in e.get('origin', '0 0 0').split())) for e in ents
               if e.get('classname') in ('info_hardpoint', 'info_spawnpoint_flag')]
     graph['script_bits'], flight = Analysis(nodes, graph['links'], world, points, flight_profile).run()
+    if traverses and traverse_profile is None:
+        graph['warnings'].append(f'no traverse profile: soldiers will not use the {len(traverses)} traverse entities')
     if flight_profile is None:
         graph['warnings'].append('no flight profile: dropship bits left empty, titan impact offset taken as zero')
     crc = calculate(bsp)

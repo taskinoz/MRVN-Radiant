@@ -668,7 +668,7 @@ edges.
   indices directly, and realtime lights past index 254 are baked. In E1M1 built as one cell a
   mesh now holds up to 120 lights, and its light-lit corridor is 7% brighter in TFO
   (`.local/respawn/light-ab/sheetE.png`, view 1). Builds with cells did not lose any there.
-- [ ] **TF1-28 AI graph breadth** `[unproven]`: retail's zones are decoded and
+- [x] **TF1-28 AI graph breadth** `[unproven]`: retail's zones are decoded and
   generated, one-way traverses included: from retail's own links they rebuild
   all 17 retail graphs' zones and zone tables byte for byte (12 December 2026).
   Flag 0x4000000 is every node a human and a spectre can both walk to from a spectre
@@ -812,7 +812,11 @@ edges.
     panels (both block in game), and fixed outpost 1836. Scripted dropships, marvins,
     hardpoints and the railgun don't change the safety rays. Evidence:
     `.local/respawn/tf1-ain-gen/retail/snapshot/`, `retail/var-*/`.
-  - **Still open:** cluster centres differ in their last bits where node positions do by a
+  - **Closed 26 December 2026:** the last unknown node field is the traverse hint index (TF1-27), and traverse type 6 is
+    one-way like 4 and 5. mp_airbase built from its BSP: all 4,659 links, every hint and every node field equal
+    retail's, except the flight bits (built without a flight profile) and four safety bytes. The leftovers below are
+    accepted: no effect in game was seen.
+  - **Leftovers:** cluster centres differ in their last bits where node positions do by a
     few ulp, which shifts the cluster indices after them (232 of 322 clusters equal to the
     byte on mp_airbase). mp_outpost_207 has one cluster more than retail (365 of 387 with
     retail's members); the cause was not found. The last 13 safety bytes on six maps: seven
@@ -907,7 +911,7 @@ edges.
     went around a concrete wall prop and an atlas stepped over a jersey barrier,
     both round trips (`.local/respawn/tf1-ain-gen/tfo-props-grunt`,
     `tfo-props-atlas`).
-- [ ] **TF1-27 AI breadth** `[unproven]`: multiple hulls and routes, moving
+- [x] **TF1-27 AI breadth** `[unproven]`: multiple hulls and routes, moving
   obstacles, combat, spectres and titans. Only grunt and atlas routes are
   recorded.
   - **In game 9 December 2026, routes on a large map (TFO Core 135, Sentry
@@ -938,6 +942,20 @@ edges.
     traverse nodes (`traverse/mp_airbase-ours.pre-zones.ain` af9cb09b...,
     `run-mp_airbase-grunt-oursfull`, report 314e76ea...) it reaches both ends.
     Spectres, combat and moving obstacles are still unchecked.
+  - **Closed 26 December 2026 in TFO**, retail mp_airbase on retail's graph and on ours, each route there and back:
+    - **Climb:** on our graph a soldier stopped at the start of the climb tested. Bytes 58-59 of both traverse nodes are the
+      index of the traverse's hint (all 2,850 retail traverse nodes); ours held -1. Fixed: he crosses in 6 s both ways,
+      as on retail's.
+    - **Spectres** walk 488 units up and jump down and up 360, the same on both graphs. Type 7 and higher are spectre
+      moves: soldiers take the long way, also on retail's graph.
+    - **Combat:** two soldiers and two spectres find, move on and hurt each other on both graphs.
+    - **Moving obstacle:** a container slides onto the route. The soldier passes it on the way out in 8 of 8 runs. On
+      the way back he often stalls behind it: 2 of 4 runs came back on our graph, 1 of 4 on retail's. The game's limit.
+    - **Own map:** a soldier uses a 64-unit ledge and a spectre a 320-unit block, up and down
+      ([how to place them](RESPAWN_TF1_NAVIGATION.md#traverses-in-your-own-map-26-december-2026)). The packager
+      had no way to take a traverse profile, so no packaged map had working traverses until now.
+    - **E1M1's failed route** (9 December) now works in 2 of 3 runs. In one the soldier still snagged on the pool's corner.
+    - Evidence: `F:/mrvn-light-ab/ai27/` (`run-*`, `runs*.txt`, `fixture.py`, `rise.py`).
 
 ---
 
@@ -946,8 +964,15 @@ edges.
 Uses the same v29 writer as TF1. Every TF1 item above also needs its own TFO
 check; only the TFO-specific gaps are listed here.
 
-- [ ] **TFO-01 Unmodified Core 135** `[unproven]`: Hardpoint needs temporary
+- [x] **TFO-01 Unmodified Core 135** `[unproven]`: Hardpoint needs temporary
   dialogue and sound fixes, so there is no claim for unmodified Core 135.
+  - Closed 26 December 2026: it is Core's fault, not our maps'. Without the fixes Hardpoint stops at load with the same
+    script errors on retail Airbase and on ours. 16 other modes ran on Airbase without a fix (TF1-23).
+    - `game_state_dialog.nut` includes `_gamemode_cp_dialogue` twice in Hardpoint: line 12, and again through
+      `GameMode_RunSharedDialogueScripts`. A `case CAPTURE_POINT:` beside `case ATTRITION:` avoids the second.
+    - After that, `diag_hp_mcor_bish_statusupdates_underAttackAlpha doesn't exist!`: line 1441 of
+      `scripts/audio/mp_hardpoints.txt` comments out a closing brace.
+    - Both are for TFORevive to fix. Evidence: `F:/mrvn-light-ab/tfo01/`.
 - [ ] **TFO-02 Physics launch variance** `[research]`: a bad TFO launch sinks
   every crate. Find the cause, then run six launches per variant.
   - 25 December 2026: it is TFO's runtime, not our maps

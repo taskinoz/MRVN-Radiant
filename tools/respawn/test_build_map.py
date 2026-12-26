@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 
 import build_map as b
 
@@ -111,6 +112,19 @@ class BuildMapTest(unittest.TestCase):
             self.tools.write_text(json.dumps(wrong))
             with self.assertRaises(b.BuildError):
                 b.find_tools(self.tools)
+
+    def test_titanfall_1_profiles_reach_the_packager(self):
+        # Without them the packaged graph has no traverse nodes and no dropship paths.
+        profile = self.root / 'traverse.json'
+        profile.write_text('{"types": {}}')
+        self.tools.write_text(json.dumps({'traverse_profile': str(profile)}))
+        with unittest.mock.patch('build_tf1_package.package', return_value={'missing': [], 'name': 'x'}) as package:
+            build = self.build('tfo')
+            build.bsp = self.map.with_suffix('.bsp')
+            build.tools.pop('flight_profile', None)
+            build.package_tf1(self.root / 'out')
+        self.assertEqual(package.call_args.kwargs['traverse_profile'], {'types': {}})
+        self.assertNotIn('flight_profile', package.call_args.kwargs)
 
     def test_compile_errors(self):
         self.assertEqual(b.compile_errors('fine\n', 0), ([], []))

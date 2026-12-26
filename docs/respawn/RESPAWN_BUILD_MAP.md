@@ -37,6 +37,8 @@ step is skipped with a warning, and the build still finishes:
 | `repak` | no minimap (TF2, Apex) and no loading screen (R5Reloaded) |
 | `rsx` and `games.northstar` | TF2 assets are not checked |
 | `games.r1delta` or `games.tfo` | missing TF1 materials cannot be told |
+| `traverse_profile` (JSON from `tf1_traverse_profile.py`) | TF1 soldiers and spectres don't use `traverse` entities |
+| `flight_profile` (JSON from `tf1_flight_profile.py`) | TF1 dropships that look for a path by node don't find one |
 
 ## In the editor
 

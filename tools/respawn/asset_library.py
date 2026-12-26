@@ -49,7 +49,7 @@ GAMES = ('titanfall1', 'titanfall2', 'apexlegends')
 INSTALLS = {'titanfall1': ('r1delta',), 'titanfall2': ('northstar',), 'apexlegends': ('r5reloaded',)}  # in tools.json
 CUT_OUT, TRANSLUCENT = 0x10, 0x02  # glueFlags of an RPak material
 RPAK_MATERIALS = ',-depth/,-_colpass,-titans,-humans,-weapon,_wld,_fix,_rgd'  # brushes and static props
-NOT_PROPS = re.compile(r'models/(titans|humans|weapons)')  # large, and not something to put in a map
+NOT_PROPS = re.compile(r'(models|mdl)/(titans|humans|weapons)', re.I)  # large, and not something to put in a map
 WORLD_TYPES = ('wld', 'wldc', 'wldu')  # shader types for brushes; the rest are for models
 MODEL_PARTS = ('.mdl', '.vvd', '.dx11.vtx', '.phy')  # remap reads the shape and Titanfall 1's collision
 DETAIL, MODEL_DETAIL = 1024, 512  # editor images keep the real size, for the texture scale, but no finer detail than this
@@ -74,7 +74,7 @@ class Library:
     def __init__(self, output, level, only=()):
         self.output, self.level, self.only = output, level, [p.lower() for p in only]
         self.record = output / f'retail_{level}.json'
-        self.files, self.shaders = [], {}
+        self.files, self.shaders, self.paths = [], {}, {}  # paths: an Apex model's materials by GUID
 
     def wanted(self, name):
         return not self.only or any(fnmatch(name.lower(), p) for p in self.only)
@@ -105,13 +105,16 @@ class Library:
             image = image.resize(size, Image.Resampling.BILINEAR)
         extension, buffer = '.png' if cut_out else '.jpg', io.BytesIO()
         image.save(buffer, 'PNG' if cut_out else 'JPEG', **({} if cut_out else {'quality': 80}))
-        if self.put(path + extension, buffer.getvalue()) and (cut_out or not model):
+        if self.put(path + extension, buffer.getvalue()) and (cut_out or translucent or not model):  # remap reads which props let light through
             self.shaders[path] = shader_text(path, extension, surface, cut_out, translucent)
 
     def __enter__(self):
         self.output.mkdir(parents=True, exist_ok=True)
         # Files of any library in this folder may be replaced: levels share materials.
-        self.earlier = {f for r in self.output.glob('retail_*.json') for f in json.loads(r.read_text(encoding='utf-8'))['files']}
+        records = [json.loads(r.read_text(encoding='utf-8')) for r in sorted(self.output.glob('retail_*.json'))]
+        self.earlier = {f for r in records for f in r['files']}
+        for record in records:  # models also use materials of the common paks
+            self.paths.update({int(g, 16): p for g, p in record.get('paths', {}).items()})
         return self
 
     def __exit__(self, kind, *_):
@@ -121,7 +124,7 @@ class Library:
         if kind is None:
             text = '\n'.join(shaders[n] for n in sorted(shaders))
             self.put(f'shaders/retail_{self.level}.shader', f'// Written by asset_library.py from {self.level}; do not publish the images.\n\n{text}'.encode())
-        record = dict(level=self.level, files=sorted({*old.get('files', ()), *self.files}), shaders=shaders)
+        record = dict(level=self.level, files=sorted({*old.get('files', ()), *self.files}), shaders=shaders, paths={f'{g:016x}': p for g, p in sorted(self.paths.items())})
         self.record.write_text(json.dumps(record, indent=1), encoding='utf-8')
 
 
@@ -269,7 +272,7 @@ def models_from_rpak(library, rsx, pak, work, paths):
     source = target if target.is_dir() else work / 'exported_files'
     for cast in sorted(source.rglob('*_LOD0.cast')):
         relative = cast.relative_to(source).as_posix().removesuffix('_LOD0.cast')
-        if not library.wanted(relative):
+        if NOT_PROPS.match(relative) or not library.wanted(relative):
             continue
         out = work / 'model.obj'
         try:
@@ -295,15 +298,16 @@ def build(game, install, level, output, tools, only=(), models=True, materials=T
             found = [p for name in ((level, 'common_mp') if level == 'common' else (level,)) if (p := newest_pak(paks, name))]
             if not found:
                 raise LibraryError(f'{paks} has no pak of {level}')
-            paths = {}
             for pak in found if materials else ():
-                paths |= materials_from_rpak(library, tools['rsx'], pak, work)
+                library.paths |= materials_from_rpak(library, tools['rsx'], pak, work)
             if game == 'titanfall2' and level != 'common' and not level_models:
                 print('Only materials: a custom map cannot use the models of another map. --level common has the ones it can')
             elif models and game == 'titanfall2':
                 count = models_from_vpk(library, vpk_files(tools['tf2vpk'], find_vpk(install, level), ('models',)))
             elif models:
-                count = sum(models_from_rpak(library, tools['rsx'], pak, work, paths) for pak in found)
+                count = sum(models_from_rpak(library, tools['rsx'], pak, work, library.paths) for pak in found)
+                if level != 'common' and not (library.output / 'retail_common.json').is_file():
+                    print('Some models use materials that every level shares: run --level common first, then this level again')
         return sum(s.startswith('textures/') for s in library.shaders), count
 
 

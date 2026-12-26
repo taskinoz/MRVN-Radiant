@@ -89,6 +89,9 @@ class AssetLibraryTests(unittest.TestCase):
             return root
         with mock.patch.object(al, 'run_rsx', rsx), al.Library(self.assets, 'one') as library:
             paths = al.materials_from_rpak(library, None, None, self.root)
+            library.paths |= paths
+        with al.Library(self.assets, 'two') as other:
+            self.assertEqual(other.paths, paths)  # a level finds the common paks' materials
         self.assertEqual(set(library.shaders), {'textures/world/wall', 'textures/world/fence'})
         with Image.open(self.assets / 'textures/world/fence.png') as image:
             self.assertEqual(image.size, (64, 32))

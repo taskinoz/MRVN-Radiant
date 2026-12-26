@@ -337,11 +337,19 @@ void ApexLegends::EmitStaticProp(entity_t &e) {
                                    m[0][1] * local.x() + m[1][1] * local.y() + m[2][1] * local.z() + origin.y(),
                                    m[0][2] * local.x() + m[1][2] * local.y() + m[2][2] * local.z() + origin.z());
                 };
+                std::vector<ApexLegends::BakeTriangle_t> triangles;
                 for (const AssMeshWalker* mesh : meshes) {
+                    // Glass, effects, foliage and grates let light through: the retail Firing Range is
+                    // sunlit through a god-ray model. An editor copy names materials "path@GUID".
+                    std::string material = mesh->getShaderName();
+                    if (const std::size_t at = material.rfind('@'); at != std::string::npos) material.resize(at);
+                    const shaderInfo_t *shader = ShaderInfoForShader(material.c_str());
+                    if (shader->compileFlags & (C_TRANSLUCENT | C_ALPHASHADOW | C_NODRAW)) continue;
                     mesh->forEachFace([&](const Vector3 (&xyz)[3], const Vector2 (&)[3]) {
-                        ApexLegends::AddBakeOccluderTriangle(toWorld(xyz[0]), toWorld(xyz[1]), toWorld(xyz[2]));
+                        triangles.push_back({toWorld(xyz[0]), toWorld(xyz[1]), toWorld(xyz[2]), shader});
                     });
                 }
+                ApexLegends::AddBakeProp(triangles);
             }
 
             uint32_t propIndex = static_cast<uint32_t>(ApexLegends::Bsp::gameLumpProps.size() - 1);

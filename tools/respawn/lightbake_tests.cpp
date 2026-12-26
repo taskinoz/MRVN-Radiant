@@ -139,12 +139,13 @@ int main() {
         const double open = decodeRGBM(litSky).x / (0.8 * options.ambientScale);
         require(open > 0.76 && open < 1.01, "Open sky fill uses ambient * scale * (0.4 + 0.6 * visibility)");
         require(decodeRGBM(shadedSky).x >= 0.8 * options.ambientScale * 0.39, "Fill keeps its 40% floor");
-        // SKY B: bent sky direction scaled by cbrt(visibility).
+        // SKY B: bent sky direction scaled by the sine of the cone that covers the open share.
+        require(near(detail::skyLength(0.5), 0.8660254, 1e-6) && detail::skyLength(0) == 0 && detail::skyLength(1) == 1, "Sky vector length");
         const std::uint8_t* skyB = r.sky.data() + 16 * 16 * 4;
         auto skyVector = [&](std::size_t i) {
             return decodeDirection({skyB[i * 4], skyB[i * 4 + 1], skyB[i * 4 + 2], skyB[i * 4 + 3]});
         };
-        require(length(skyVector(lit)) > length(skyVector(shaded)) + 0.1, "Roof shortens the sky vector");
+        require(length(skyVector(lit)) > length(skyVector(shaded)) + 0.03, "Roof shortens the sky vector");
         require(skyVector(lit).z > 0.5 && length(skyVector(lit)) <= 1.01, "Open sky vector points up");
         require(skyVector(shaded).x > 0, "Roofed sky vector bends towards the open side");
         require(r.chartedTexels >= 64, "Floor covers its texels");
@@ -470,6 +471,10 @@ int main() {
         const std::vector<V3> probePoints{{-100, 0, 50}, {150, 0, 50}};
         const auto probes = bakeProbes(probePoints, {sun, lamp2}, {0.8, 0.8, 0.8}, scene, options);
         require(probes[0].values[15] == 0 && probes[1].values[15] == 8192, "Probe sun visibility");
+        Options noSun = options;
+        noSun.probeNoSun = 1;
+        const auto marked = bakeProbes(probePoints, {sun, lamp2}, {0.8, 0.8, 0.8}, scene, noSun);
+        require(marked[0].values[15] == 1 && marked[1].values[15] == 8192, "Probe without sun holds 1 in Titanfall 2");
         require(probes[1].values[14] > probes[0].values[14], "Open probe sky vector is longer upwards");
         require(probes[1].lights[0] == 1 && probes[1].weights[0] == 255 && probes[1].lights[1] == -1, "Probe local light link");
         require(probes[0].lights[0] == -1, "Out-of-range light is not linked");

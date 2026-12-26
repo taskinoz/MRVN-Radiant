@@ -1976,8 +1976,10 @@ static void EncodeHDRTexelPair(const Vector3 &directColor, const Vector3 &indire
                value is used and the peak channel sits near 255. It holds
                baked static light; it does not change
                with sun exposure, so the sun is not baked into it.
-      plane B  bent sky direction scaled by cbrt(sky visibility),
-               rgb/255 * 2.007874 - 1. Alpha is 0 where no sky is seen and
+      plane B  mean direction of the visible sky scaled by sqrt(sky visibility),
+               rgb/255 * 2.007874 - 1. Visibility is the open share of rays spread
+               evenly over the hemisphere, not cosine-weighted (Firing Range, 26
+               December 2026). Alpha is 0 where no sky is seen and
                255 on exposed texels, with intermediate values at simple
                fractions (64, 85, 128, 170, 191): written here as the
                fraction of four sub-texel sun rays that reach the sun.
@@ -1996,6 +1998,12 @@ std::unique_ptr<Respawn::Bake::RadianceGrid> g_radiance;
 // Thin closed prisms around static prop triangles (as Titanfall 2 shadows
 // recovered meshes), added to the light occluders but not to the sealers.
 std::vector<Respawn::Bake::Brush> g_propPrisms;
+// Per prism: 1 when its first plane faces out of a closed model, -1 when it faces in, 0 unknown.
+std::vector<signed char> g_propOutward;
+// The same triangles as surfaces that bounce light. Without them a gather ray that ends
+// on a prop finds nothing, and a map built from props gets almost no bounced light.
+struct PropSurface { Respawn::Bake::V3 a, b, c, albedo; signed char outward; };
+std::vector<PropSurface> g_propSurfaces;
 
 Respawn::Bake::V3 ToV3(const Vector3 &v) { return {v.x(), v.y(), v.z()}; }
 }
@@ -2032,7 +2040,7 @@ static std::vector<Respawn::Bake::Light> LocalBakeLights() {
     return lights;
 }
 
-void ApexLegends::AddBakeOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c) {
+void ApexLegends::AddBakeOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c, int outward) {
     using Respawn::Bake::V3;
     const V3 p[3] = {ToV3(a), ToV3(b), ToV3(c)};
     const V3 cross = Respawn::Bake::cross(p[1] - p[0], p[2] - p[0]);
@@ -2049,6 +2057,56 @@ void ApexLegends::AddBakeOccluderTriangle(const Vector3 &a, const Vector3 &b, co
         prism.planes.push_back({edge.x, edge.y, edge.z, Respawn::Bake::dot(edge, p[k])});
     }
     g_propPrisms.push_back(std::move(prism));
+    g_propOutward.push_back(static_cast<signed char>(outward));
+}
+
+// Average texture colour, linearised; 0.2 when the material has no editor image.
+static Respawn::Bake::V3 MaterialAlbedo(const shaderInfo_t *shader) {
+    Respawn::Bake::V3 albedo{0.2, 0.2, 0.2};
+    if (!shader || !shader->shaderImage || strEqual(shader->shaderImage->name.c_str(), DEFAULT_IMAGE)) return albedo;
+    const Color4f &average = shader->averageColor;
+    const float range = std::max({average[0], average[1], average[2]}) > 1.0f ? 255.0f : 1.0f;
+    const auto linear = [&](float c) { return std::clamp(std::pow(c / range, 2.2), 0.02, 0.9); };
+    if (average[0] + average[1] + average[2] > 0.0f) albedo = {linear(average[0]), linear(average[1]), linear(average[2])};
+    return albedo;
+}
+
+/*
+    AddBakeProp
+    Editor copies do not all wind their triangles the same way, so the model tells which side is
+    out: the sign of its volume. Only a closed model has one. The area vectors of a closed surface
+    cancel; a rock without a bottom keeps under a third, an awning or a sheet nearly everything.
+*/
+void ApexLegends::AddBakeProp(const std::vector<BakeTriangle_t> &triangles) {
+    if (triangles.empty()) return;
+    using Respawn::Bake::V3;
+    const V3 base = ToV3(triangles[0].a);
+    V3 vectors{}, moment{};
+    double area = 0;
+    for (const BakeTriangle_t &t : triangles) {
+        const V3 a = ToV3(t.a) - base, b = ToV3(t.b) - base, c = ToV3(t.c) - base;
+        const V3 n = Respawn::Bake::cross(b - a, c - a);
+        const double size = Respawn::Bake::length(n);
+        vectors = vectors + n;
+        moment = moment + (a + b + c) * (size / 3);
+        area += size;
+    }
+    if (area <= 0) return;
+    const V3 centre = moment * (1 / area);
+    double volume = 0;
+    for (const BakeTriangle_t &t : triangles) {
+        const V3 a = ToV3(t.a) - base - centre, b = ToV3(t.b) - base - centre, c = ToV3(t.c) - base - centre;
+        volume += Respawn::Bake::dot(a, Respawn::Bake::cross(b, c)) / 6;
+    }
+    const bool closed = Respawn::Bake::length(vectors) < 0.4 * area && std::abs(volume) > 1e-4 * std::pow(area / 2, 1.5);
+    const int outward = !closed ? 0 : volume > 0 ? 1 : -1;
+    std::map<const shaderInfo_t*, V3> albedos;
+    for (const BakeTriangle_t &t : triangles) {
+        AddBakeOccluderTriangle(t.a, t.b, t.c, outward);
+        const auto [albedo, fresh] = albedos.try_emplace(t.shader);
+        if (fresh) albedo->second = MaterialAlbedo(t.shader);
+        g_propSurfaces.push_back({ToV3(t.a), ToV3(t.b), ToV3(t.c), albedo->second, static_cast<signed char>(outward)});
+    }
 }
 
 // Nodraw sides of each world occluder brush, bit per plane. Only filled for
@@ -2146,6 +2204,15 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
                 AddBakeOccluderTriangle(a, b, c);
                 AddBakeOccluderTriangle(a, c, d);
             }
+        }
+    }
+    // So does a recovered scene (Shared::meshes holds the world here), whose brushes are only collision.
+    if (world.valueForKey("_remap_mesh")[0]) {
+        for (const Shared::Mesh_t &mesh : Shared::meshes) {
+            if (mesh.shaderInfo->compileFlags & (C_SKY | C_NODRAW | C_TRANSLUCENT | C_ALPHASHADOW)) continue;
+            for (std::size_t t = 0; t + 2 < mesh.triangles.size(); t += 3)
+                AddBakeOccluderTriangle(mesh.vertices[mesh.triangles[t]].xyz, mesh.vertices[mesh.triangles[t + 1]].xyz,
+                                        mesh.vertices[mesh.triangles[t + 2]].xyz);
         }
     }
     Sys_Printf("  %zu occluder brushes, %zu prop and %zu patch triangles for lighting\n", brushes.size(), propTriangles,
@@ -2251,6 +2318,30 @@ static bool OccludersInside(const Vector3 &point) {
     return g_occluders && g_occluders->inside(ToV3(point));
 }
 
+// Share of a few rays into the hemisphere of `n` that meet a closed prop from inside. Over a half,
+// the point is buried in the prop (ground under a rock): nobody sees it, and its darkness would
+// bleed into the texels beside it. Retail's Firing Range fills such texels from their neighbours.
+static float PropsBuried(const Vector3 &point, const Vector3 &n) {
+    if (!g_occluders || g_propPrismBegin == g_propPrismEnd) return 0.0f;
+    constexpr int kRays = 16;
+    Vector3 t, b;
+    ComputeSurfaceBasis(Plane3f(n, 0), t, b);
+    int back = 0;
+    for (int k = 0; k < kRays; k++) {
+        const float z = (k + 0.5f) / kRays, r = std::sqrt(1.0f - z * z), a = 2.39996323f * k;
+        const Vector3 dir = t * (r * std::cos(a)) + b * (r * std::sin(a)) + n * z;
+        double fraction;
+        Respawn::Bake::V3 normal;
+        int brush = -1;
+        if (!g_occluders->firstHit(ToV3(point), ToV3(point + dir * 8192.0f), fraction, normal, &brush)) continue;
+        if (brush < static_cast<int>(g_propPrismBegin) || brush >= static_cast<int>(g_propPrismEnd)) continue;
+        const std::size_t prism = brush - g_propPrismBegin;
+        const auto &plane = g_propPrisms[prism].planes[0];
+        back += g_propOutward[prism] * (dir.x() * plane[0] + dir.y() * plane[1] + dir.z() * plane[2]) > 0;
+    }
+    return back / float(kRays);
+}
+
 // Between texels a curved chart's position is a chord, which can dip under a
 // facet edge. Start such rays above the surface, so it does not shadow itself.
 static Vector3 TexelRayStart(const SurfaceLightmap_t &surf, float x, float y, const Vector3 &n, float offset) {
@@ -2261,6 +2352,92 @@ static Vector3 TexelRayStart(const SurfaceLightmap_t &surf, float x, float y, co
     Respawn::Bake::V3 normal{};
     if (g_occluders->firstHit(ToV3(start), ToV3(start + n * kLift), fraction, normal)) return start + n * float(kLift * fraction + 0.5);
     return start;
+}
+
+/*
+    AddPropRadiance
+    The light leaving static props. Points about 32 units apart stand for the same area each,
+    on the outside of a closed model and on both sides of others. Points inside another prop or
+    a brush are left out, or they would darken the visible ones that share their cell. "_propalbedo" overrides the materials' colours.
+*/
+static void AddPropRadiance(Respawn::Bake::RadianceGrid &grid, const std::vector<const WorldLight_t *> &suns,
+                            const std::vector<const WorldLight_t *> &ambients, const std::vector<const WorldLight_t *> &statics,
+                            const std::vector<const WorldLight_t *> &realtimes) {
+    using Respawn::Bake::V3;
+    constexpr double most = 1000000;
+    constexpr int kRays = 16;
+    constexpr float kFar = 65536.0f;
+    float fixed = -1.0f;
+    entities[0].read_keyvalue(fixed, "_propalbedo");
+    if (g_propSurfaces.empty() || fixed == 0.0f) return;
+    const auto areaOf = [](const PropSurface &t) { return 0.5 * Respawn::Bake::length(Respawn::Bake::cross(t.b - t.a, t.c - t.a)); };
+    double total = 0;
+    for (const PropSurface &t : g_propSurfaces) total += areaOf(t);
+    const double spacing = std::max(32.0, std::sqrt(total / most));
+    struct Point { V3 position, normal, albedo, light; bool open = false; };
+    std::vector<Point> points;
+    double owed = 0;  // area not yet given a point, so small triangles still count
+    for (const PropSurface &t : g_propSurfaces) {
+        const double area = areaOf(t);
+        if (area < 1e-6) continue;
+        owed += area / (spacing * spacing);
+        const int count = static_cast<int>(owed);
+        owed -= count;
+        const V3 n = Respawn::Bake::normalize(Respawn::Bake::cross(t.b - t.a, t.c - t.a));
+        const V3 albedo = fixed > 0.0f ? V3{std::min(fixed, 0.95f), std::min(fixed, 0.95f), std::min(fixed, 0.95f)} : t.albedo;
+        for (int i = 0; i < count; i++) {
+            double u = std::fmod(0.5 + (i + 1) * 0.7548776662466927, 1.0), v = std::fmod(0.5 + (i + 1) * 0.5698402909980532, 1.0);
+            if (u + v > 1) { u = 1 - u; v = 1 - v; }
+            const V3 p = t.a + (t.b - t.a) * u + (t.c - t.a) * v;
+            if (t.outward >= 0) points.push_back({p, n, albedo, {}});
+            if (t.outward <= 0) points.push_back({p, n * -1.0, albedo, {}});
+        }
+    }
+    Respawn::Bake::detail::parallelFor(points.size(), 0, [&](std::size_t i) {
+        Point &point = points[i];
+        const Vector3 n(point.normal.x, point.normal.y, point.normal.z);
+        const Vector3 start = Vector3(point.position.x, point.position.y, point.position.z) + n * 1.0f;
+        if (OccludersInside(start) || PropsBuried(start, n) > 0.5f) return;
+        point.open = true;
+        const std::size_t environment = ApexLegends::LightEnvironmentAt(start);
+        Vector3 light(0, 0, 0);
+        if (const WorldLight_t *sun = suns[environment < suns.size() ? environment : 0]) {
+            const Vector3 toSun = sun->normal * -1.0f;
+            const float facing = vector3_dot(n, toSun);
+            if (facing > 0.0f && !OccludersBlocked(start, start + toSun * kFar)) light = light + sun->intensity * facing;
+        }
+        for (const auto *list : {&statics, &realtimes}) {
+            for (const WorldLight_t *source : *list) {
+                const Vector3 toLight = source->origin - start;
+                const float dist = vector3_length(toLight);
+                if (dist < 1.0f || (list == &realtimes && source->radius > 0.0f && dist > source->radius)) continue;
+                const Vector3 l = toLight * (1.0f / dist);
+                const float lambert = vector3_dot(n, l);
+                if (lambert <= 0.0f) continue;
+                const float scale = ApexLegends::LocalLightFalloff(*source, dist) * ApexLegends::LocalLightSpot(*source, l * -1.0f) * lambert;
+                if (scale > 0.0f && !OccludersBlocked(start, source->origin - l * 1.0f)) light = light + source->intensity * scale;
+            }
+        }
+        if (const WorldLight_t *ambient = ambients[environment < ambients.size() ? environment : 0]) {
+            Vector3 t, b;
+            ComputeSurfaceBasis(Plane3f(n, 0), t, b);
+            int seen = 0;
+            for (int k = 0; k < kRays; k++) {
+                const float u = (k + 0.5f) / kRays, r = std::sqrt(u), a = 2.39996323f * (k + float(i % 7));
+                const Vector3 dir = t * (r * std::cos(a)) + b * (r * std::sin(a)) + n * std::sqrt(1.0f - u);
+                seen += !OccludersBlocked(start, start + dir * kFar);
+            }
+            light = light + ambient->intensity * (seen / float(kRays));
+        }
+        point.light = ToV3(light);
+    });
+    std::size_t used = 0;
+    for (const Point &p : points) {
+        if (!p.open) continue;
+        grid.add(p.position + p.normal, p.normal, {p.albedo.x * p.light.x, p.albedo.y * p.light.y, p.albedo.z * p.light.z}, p.albedo);
+        used++;
+    }
+    Sys_Printf("  %zu points on static props bounce light\n", used);
 }
 
 static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
@@ -2306,7 +2483,8 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
     // Per surface: 8 bytes per texel and whether it was baked; committed below
     // on one thread (computed is a vector<bool>).
     std::vector<std::vector<std::array<uint8_t, 8>>> results(LightmapBuild::surfaces.size());
-    std::vector<std::vector<uint8_t>> baked(LightmapBuild::surfaces.size()), usable(LightmapBuild::surfaces.size());
+    std::vector<std::vector<uint8_t>> baked(LightmapBuild::surfaces.size()), usable(LightmapBuild::surfaces.size()),
+                                      inProp(LightmapBuild::surfaces.size());  // buried in a static prop
     std::vector<std::vector<Vector3>> starts(LightmapBuild::surfaces.size()), colours(LightmapBuild::surfaces.size()),
                                       incident(LightmapBuild::surfaces.size());
     static constexpr uint8_t kPattern[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
@@ -2322,9 +2500,11 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
         const std::size_t count = (std::size_t)width * height;
         starts[s].assign(count, Vector3(0, 0, 0));
         usable[s].assign(count, 0);
+        inProp[s].assign(count, 0);
         colours[s].assign(count, Vector3(0, 0, 0));
         incident[s].assign(count, Vector3(0, 0, 0));
-        std::vector<float> fractions(count, 0.0f);
+        std::vector<float> fractions(count, 0.0f), arriving(count, 0.0f);  // open share of the rays, plain and by cosine
+        std::vector<uint8_t> nearProp(count, 0);  // some of the texel may lie inside a prop
         std::vector<Vector3> bents(count, Vector3(0, 0, 0));
 
         // Pass 1: ray start per texel and its sky visibility.
@@ -2346,22 +2526,26 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                     }
                     if (!freed) { buried++; continue; }  // dilation fills it from neighbours
                 }
+                const float inProps = PropsBuried(start, n);
+                if (inProps > 0.5f) { inProp[s][i] = 1; buried++; continue; }
+                nearProp[i] = inProps > 0.0f;
                 starts[s][i] = start;
                 usable[s][i] = 1;
 
-                // Sky: cosine-weighted hemisphere, golden-angle spiral offset per texel.
+                // Sky: rays spread evenly over the hemisphere, golden-angle spiral offset per texel.
                 const int cell = kPattern[(y & 3) * 4 + (x & 3)];
                 const float jitter = (cell + 0.5f) / 16.0f, rotate = std::fmod(cell * 0.754877666f, 1.0f);
                 int open = 0;
+                float cosines = 0.0f;
                 Vector3 bent(0, 0, 0);
                 for (int k = 0; k < kSkyRays; k++) {
-                    const float u = (k + jitter) / kSkyRays;
+                    const float z = (k + jitter) / kSkyRays, r = std::sqrt(1.0f - z * z);
                     const float a = 6.28318531f * std::fmod(k * 0.618033989f + rotate, 1.0f);
-                    const float r = std::sqrt(u), z = std::sqrt(1.0f - u);
                     const Vector3 dir = t * (r * std::cos(a)) + b * (r * std::sin(a)) + n * z;
-                    if (!OccludersBlocked(start, start + dir * kFar)) { open++; bent = bent + dir; }
+                    if (!OccludersBlocked(start, start + dir * kFar)) { open++; cosines += z; bent = bent + dir; }
                 }
                 fractions[i] = open / float(kSkyRays);
+                arriving[i] = 2.0f * cosines / kSkyRays;
                 bents[i] = open ? vector3_normalised(bent) * fractions[i] : Vector3(0, 0, 0);
             }
         }
@@ -2407,7 +2591,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                 if (!usable[s][i]) continue;
                 const Vector3 start = starts[s][i], n = TexelNormal(surf, x, y);
                 const float fraction = fractions[i];
-                const Vector3 skyVector = vector3_length(bents[i]) > 1e-6f ? vector3_normalised(bents[i]) * std::cbrt(fraction) : Vector3(0, 0, 0);
+                const Vector3 skyVector = vector3_length(bents[i]) > 1e-6f ? vector3_normalised(bents[i]) * std::sqrt(fraction) : Vector3(0, 0, 0);
                 const std::size_t environment = ApexLegends::LightEnvironmentAt(start);
                 const WorldLight_t *sun = suns[environment < suns.size() ? environment : 0];
                 const WorldLight_t *ambient = ambients[environment < ambients.size() ? environment : 0];
@@ -2417,12 +2601,14 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                 if (sun) {
                     const Vector3 toSun = sun->normal * -1.0f;
                     if (vector3_dot(n, toSun) > 0.0f) {
-                        int lit = 0;
+                        int lit = 0, seen = 0;
                         for (int k = 0; k < 4; k++) {
                             const Vector3 p = TexelRayStart(surf, x + (k & 1 ? 0.25f : -0.25f), y + (k & 2 ? 0.25f : -0.25f), n, kRayOffset);
+                            if (nearProp[i] && PropsBuried(p, n) > 0.5f) continue;
+                            seen++;
                             if (!OccludersBlocked(p, p + toSun * kFar)) lit++;
                         }
-                        sunVisible = lit / 4.0f;
+                        sunVisible = seen ? lit / float(seen) : 0.0f;
                     }
                 }
 
@@ -2445,7 +2631,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                 colours[s][i] = colour;
                 {
                     Vector3 total = colour;
-                    if (ambient) total = total + ambient->intensity * float(fraction);
+                    if (ambient) total = total + ambient->intensity * arriving[i];
                     if (sun && sunVisible > 0.0f) total = total + sun->intensity * (sunVisible * std::max(0.0f, float(vector3_dot(n, sun->normal * -1.0f))));
                     for (const WorldLight_t *light : realtimes) {
                         const Vector3 toLight = light->origin - start;
@@ -2477,16 +2663,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
         Respawn::Bake::RadianceGrid &grid = *g_radiance;
         for (std::size_t s = 0; s < LightmapBuild::surfaces.size(); s++) {
             const SurfaceLightmap_t &surf = LightmapBuild::surfaces[s];
-            // Average texture colour, linearised; 0.2 when the material has no
-            // editor image (Apex materials usually do not).
-            Respawn::Bake::V3 albedo{0.2, 0.2, 0.2};
-            const shaderInfo_t *shader = surf.shader;
-            if (shader->shaderImage && !strEqual(shader->shaderImage->name.c_str(), DEFAULT_IMAGE)) {
-                const Color4f &average = shader->averageColor;
-                const float range = std::max({average[0], average[1], average[2]}) > 1.0f ? 255.0f : 1.0f;
-                const auto linear = [&](float c) { return std::clamp(std::pow(c / range, 2.2), 0.02, 0.9); };
-                if (average[0] + average[1] + average[2] > 0.0f) albedo = {linear(average[0]), linear(average[1]), linear(average[2])};
-            }
+            const Respawn::Bake::V3 albedo = MaterialAlbedo(surf.shader);
             for (int y = 0; y < surf.rect.height; y++) {
                 for (int x = 0; x < surf.rect.width; x++) {
                     const std::size_t i = (size_t)y * surf.rect.width + x;
@@ -2497,6 +2674,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
             }
         }
     }
+    if (bounce && g_occluders) AddPropRadiance(*g_radiance, suns, ambients, statics, realtimes);
     if (bounce && g_occluders) {
         Respawn::Bake::RadianceGrid &grid = *g_radiance;
         const int done = grid.solve(kBounces, kBounceRays, [&](Respawn::Bake::V3 p, Respawn::Bake::V3 n, std::int32_t *hits) {
@@ -2541,6 +2719,35 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                 }
             }
         });
+    }
+    // Texels inside props take the nearest baked texel of their own chart; a chart wholly inside
+    // stays dark. The page's dilation would fill it with whatever chart lies next to it.
+    for (std::size_t s = 0; s < LightmapBuild::surfaces.size(); s++) {
+        const int width = LightmapBuild::surfaces[s].rect.width, height = LightmapBuild::surfaces[s].rect.height;
+        if (std::find(inProp[s].begin(), inProp[s].end(), 1) == inProp[s].end()) continue;
+        std::vector<int> front;
+        for (int i = 0; i < width * height; i++) if (baked[s][i]) front.push_back(i);
+        for (std::size_t next = 0; next < front.size(); next++) {
+            const int i = front[next], x = i % width, y = i / width;
+            for (int k = 0; k < 4; k++) {
+                const int xx = x + (k == 0) - (k == 1), yy = y + (k == 2) - (k == 3);
+                if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
+                const int j = yy * width + xx;
+                if (!inProp[s][j] || baked[s][j]) continue;
+                results[s][j] = results[s][i];
+                baked[s][j] = 1;
+                front.push_back(j);
+            }
+        }
+        const auto dark = Respawn::Bake::encodeRGBM({0, 0, 0});
+        auto noSky = Respawn::Bake::encodeDirection({0, 0, 0});
+        noSky[3] = 0;
+        for (int i = 0; i < width * height; i++) {
+            if (!inProp[s][i] || baked[s][i]) continue;
+            std::memcpy(results[s][i].data(), dark.data(), 4);
+            std::memcpy(results[s][i].data() + 4, noSky.data(), 4);
+            baked[s][i] = 1;
+        }
     }
     for (std::size_t s = 0; s < LightmapBuild::surfaces.size(); s++) {
         const SurfaceLightmap_t &surf = LightmapBuild::surfaces[s];
@@ -3999,13 +4206,15 @@ void ApexLegends::EmitLightProbes() {
     const std::vector<Respawn::Bake::Light> locals = LocalBakeLights();
     static const Respawn::Bake::Occluders noOccluders;
     const Respawn::Bake::Occluders &occluders = g_occluders ? *g_occluders : noOccluders;
-    std::vector<LightProbe_t> baked(probePositions.size());
-    for (std::size_t slot = 0; slot < skies.size(); slot++) {
+    // `at` says whose light environment lights each point.
+    auto bakeAt = [&](const std::vector<Vector3> &positions, const std::vector<Vector3> &at) {
+      std::vector<LightProbe_t> baked(positions.size());
+      for (std::size_t slot = 0; slot < skies.size(); slot++) {
         std::vector<Respawn::Bake::V3> points;
         std::vector<std::size_t> which;
-        for (std::size_t p = 0; p < probePositions.size(); p++) {
-            if (std::min(ApexLegends::LightEnvironmentAt(probePositions[p]), skies.size() - 1) != slot) continue;
-            points.push_back(ToV3(probePositions[p]));
+        for (std::size_t p = 0; p < positions.size(); p++) {
+            if (std::min(ApexLegends::LightEnvironmentAt(at[p]), skies.size() - 1) != slot) continue;
+            points.push_back(ToV3(positions[p]));
             which.push_back(p);
         }
         if (points.empty()) continue;
@@ -4016,21 +4225,25 @@ void ApexLegends::EmitLightProbes() {
                                                       occluders, probeOptions, g_radiance.get());
         static_assert(sizeof(LightProbe_t) == sizeof(Respawn::Bake::Probe), "Titanfall 2 and Apex share the probe record");
         for (std::size_t i = 0; i < probes.size(); i++) std::memcpy(&baked[which[i]], &probes[i], sizeof(LightProbe_t));
-    }
+      }
+      return baked;
+    };
+    std::vector<LightProbe_t> baked = bakeAt(probePositions, probePositions);
     Sys_Printf("  Computed %zu probes in %.2fs\n", probePositions.size(),
                std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - probeLightStart).count());
 
     // Optional floor, a fraction of the sky ambient, for maps that want no black models.
     const float probeFloor = entities.empty() ? 0.0f : entities[0].floatForKey("_remap_probe_floor", "0");
+    auto applyFloor = [&](LightProbe_t &probe, const Vector3 &at) {
+        if (!(probeFloor > 0.0f)) return;
+        const SkyEnvironment &sky = skies[std::min(ApexLegends::LightEnvironmentAt(at), skies.size() - 1)];
+        for (int channel = 0; channel < 3; channel++)
+            probe.ambientSH[channel][3] = std::max<int16_t>(probe.ambientSH[channel][3],
+                static_cast<int16_t>(std::clamp<float>(sky.ambientColor[channel] * probeFloor * 8192.0f, 0.0f, 32767.0f)));
+    };
     for (std::size_t p = 0; p < baked.size(); p++) {
-        LightProbe_t &probe = baked[p];
-        if (probeFloor > 0.0f) {
-            const SkyEnvironment &sky = skies[std::min(ApexLegends::LightEnvironmentAt(probePositions[p]), skies.size() - 1)];
-            for (int channel = 0; channel < 3; channel++)
-                probe.ambientSH[channel][3] = std::max<int16_t>(probe.ambientSH[channel][3],
-                    static_cast<int16_t>(std::clamp<float>(sky.ambientColor[channel] * probeFloor * 8192.0f, 0.0f, 32767.0f)));
-        }
-        ApexLegends::Bsp::lightprobes.push_back(probe);
+        applyFloor(baked[p], probePositions[p]);
+        ApexLegends::Bsp::lightprobes.push_back(baked[p]);
 
         // Create probe reference
         LightProbeRef_t ref;
@@ -4072,8 +4285,13 @@ void ApexLegends::EmitLightProbes() {
     Sys_FPrintf(SYS_VRB, "  %zu probes with static lights\n", probesWithLights);
 
     // Populate static prop lightprobe indices (lump 0x66)
-    // One entry per static prop, pointing to the light probe nearest the middle of its
-    // bounds (its origin is usually on the floor, under or inside the prop).
+    // One entry per static prop. As in retail nearly every prop has a probe of its own, which no
+    // reference names. The rule is fitted (1,500 props of the Firing Range, 1,200 of Aqueduct) to
+    // samples at the corners of the prop's box, 8 units out: the sun if any corner sees it (agrees
+    // on 89% and 89%; from the middle of the box 79%), the mean open sky of the eight (rms 0.17
+    // and 0.16; from the middle 0.40), and the reflected light and lights of the most open one.
+    // The nearest space probe is often inside the next rock. A prop with every corner inside a
+    // wall or another prop takes the space probe nearest its middle.
     std::vector<Vector3> propCentres;
     for (const ApexLegends::GameLumpProp_t &prop : ApexLegends::Bsp::gameLumpProps) propCentres.push_back(prop.origin);
     for (const auto &[propIndex, bounds] : ApexLegends::Bsp::staticPropShadowBounds)
@@ -4081,8 +4299,68 @@ void ApexLegends::EmitLightProbes() {
     const uint32_t numStaticProps = ApexLegends::Bsp::gameLumpPropHeader.numStaticProps;
     if (numStaticProps > 0 && !ApexLegends::Bsp::lightprobeReferences.empty()) {
         ApexLegends::Bsp::staticPropLightprobeIndices.resize(numStaticProps);
+        std::vector<Vector3> corners, cornerProps;
+        std::vector<uint32_t> cornerOwner;
+        for (const auto &[propIndex, bounds] : ApexLegends::Bsp::staticPropShadowBounds) {
+            if (propIndex >= numStaticProps || propIndex >= propCentres.size() || !bounds.valid()) continue;
+            for (int c = 0; c < 8; c++) {
+                corners.emplace_back(c & 1 ? bounds.maxs[0] + 8.0f : bounds.mins[0] - 8.0f,
+                                     c & 2 ? bounds.maxs[1] + 8.0f : bounds.mins[1] - 8.0f,
+                                     c & 4 ? bounds.maxs[2] + 8.0f : bounds.mins[2] - 8.0f);
+                cornerProps.push_back(propCentres[propIndex]);
+                cornerOwner.push_back(static_cast<uint32_t>(propIndex));
+            }
+        }
+        std::vector<uint8_t> buried(corners.size(), 0);
+        if (g_occluders)
+            Respawn::Bake::detail::parallelFor(corners.size(), 0, [&](std::size_t i) {
+                buried[i] = OccludersInside(corners[i]) || PropsBuried(corners[i], Vector3(0, 0, 1)) > 0.5f;
+            });
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < corners.size(); i++) {
+            if (buried[i]) continue;
+            corners[kept] = corners[i];
+            cornerProps[kept] = cornerProps[i];
+            cornerOwner[kept++] = cornerOwner[i];
+        }
+        corners.resize(kept);
+        cornerProps.resize(kept);
+        cornerOwner.resize(kept);
+        const std::vector<LightProbe_t> cornerProbes = bakeAt(corners, cornerProps);
+        std::vector<int64_t> own(numStaticProps, -1);
+        std::vector<int16_t> ownSun(numStaticProps, 0);
+        std::vector<std::array<double, 4>> ownSky(numStaticProps, {0, 0, 0, 0});  // direction, open share
+        auto openness = [&](std::size_t i) {
+            const LightProbe_t &p = cornerProbes[i];
+            const double sky = std::hypot(double(p.skyVector[0]), double(p.skyVector[1]), double(p.skyVector[2]));
+            return std::make_pair(sky, int(p.ambientSH[0][3]) + p.ambientSH[1][3] + p.ambientSH[2][3]);
+        };
+        for (std::size_t i = 0; i < cornerProbes.size(); i++) {
+            const uint32_t prop = cornerOwner[i];
+            ownSun[prop] = std::max<int16_t>(ownSun[prop], cornerProbes[i].sunVisibility);
+            // A sky vector's length is the cube root of the open share.
+            const auto &vector = cornerProbes[i].skyVector;
+            const double length = std::hypot(double(vector[0]), double(vector[1]), double(vector[2])) / 8192;
+            for (int k = 0; k < 3; k++) ownSky[prop][k] += vector[k] / 8192.0 * length * length;
+            ownSky[prop][3] += length * length * length / 8;
+            if (own[prop] < 0 || openness(i) > openness(std::size_t(own[prop]))) own[prop] = int64_t(i);
+        }
+        std::size_t ownProbes = 0;
         for (uint32_t i = 0; i < numStaticProps; i++) {
             const Vector3 &centre = propCentres[i];
+            if (own[i] >= 0) {
+                LightProbe_t probe = cornerProbes[std::size_t(own[i])];
+                probe.sunVisibility = ownSun[i];
+                const auto &sky = ownSky[i];
+                if (const double length = std::hypot(sky[0], sky[1], sky[2]); length > 0)
+                    for (int k = 0; k < 3; k++)
+                        probe.skyVector[k] = static_cast<int16_t>(std::lround(sky[k] / length * std::cbrt(sky[3]) * 8192));
+                applyFloor(probe, centre);
+                ApexLegends::Bsp::staticPropLightprobeIndices[i] = static_cast<uint32_t>(ApexLegends::Bsp::lightprobes.size());
+                ApexLegends::Bsp::lightprobes.push_back(probe);
+                ownProbes++;
+                continue;
+            }
             // Find nearest light probe reference by distance
             float bestDistSq = FLT_MAX;
             uint32_t bestIdx = 0;
@@ -4099,7 +4377,7 @@ void ApexLegends::EmitLightProbes() {
             }
             ApexLegends::Bsp::staticPropLightprobeIndices[i] = bestIdx;
         }
-        Sys_FPrintf(SYS_VRB, "  %u static prop lightprobe indices\n", numStaticProps);
+        Sys_Printf("  %zu of %u static props have a light probe of their own\n", ownProbes, numStaticProps);
     }
     
     // Export probe positions for visualization in Radiant

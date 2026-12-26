@@ -59,8 +59,9 @@ remap also writes `mp_mrvn_x.stbsp`, which tells the client which texture mips t
 installs it as `stbsp/mp_mrvn_x.stbsp` ([notes](RESPAWN_TEXTURE_STREAMING.md)). Without it retail walls and props are blurred.
 
 Tool textures (`tools/toolstrigger` and so on) come from the MRVN resource pack;
-the r5valkyrie gamepack's `tools.shader` works. Map materials must already be
-in a pak the level loads; `world/dev/dev_gray_512` is always available.
+the r5valkyrie gamepack's `tools.shader` works. Map materials must be
+in a pak the level loads: a retail one, or your own ([how](RESPAWN_APEX_MATERIALS.md)). `world/dev/dev_gray_512` is in
+the World's Edge pak (`mp_rr_desertlands_64k_x_64k`), which `stage_r5_map.py` lists by default.
 
 ## Verified in Season 3
 

@@ -10,7 +10,7 @@ from pathlib import Path
 class ApexRPak:
     def __init__(self, path):
         self.data = b = Path(path).read_bytes()
-        if len(b) < 128 or len(b) > 512 * 1024 * 1024:
+        if len(b) < 128 or len(b) > 4096 * 1024 * 1024:
             raise ValueError('RPak size outside supported range')
         if struct.unpack_from('<4sH', b) != (b'RPak', 8):
             raise ValueError('Expected Apex v8 RPak')

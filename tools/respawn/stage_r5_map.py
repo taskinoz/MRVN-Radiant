@@ -34,7 +34,8 @@ from pathlib import Path
 from pack_vpk import pack_files
 
 PARTITIONS = ("env", "fx", "script", "snd", "spawn")
-DEFAULT_PAKS = ("common_flowstate_small", "flowstate_all_loot")
+BASE_PAK = "mp_rr_desertlands_64k_x_64k"  # shader sets of apex_materials.py, and world/dev/dev_gray_512
+DEFAULT_PAKS = (BASE_PAK, "common_flowstate_small", "flowstate_all_loot")
 
 
 def level_name(value):
@@ -106,13 +107,17 @@ def first_spawn(spawn_ent):
     return None
 
 
-def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscreen=None, repak=None):
+def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscreen=None, repak=None, own_paks=()):
+    """own_paks: RPaks of apex_materials.py; a .starpak beside one is shipped with it."""
     level = level_name(level)
     bsp = bsp.resolve()
     if minimap and not (Path(minimap) / f"{level}_minimap.rpak").is_file():
         raise ValueError(f"{minimap} holds no minimap of {level}; run build_minimap.py with --level {level}")
     if loadscreen and not repak:
         raise ValueError("a loading screen needs RePak")
+    for pak in own_paks:
+        if level not in pak.stem:
+            raise ValueError(f"the name of {pak.name} must contain {level}")
     if output.exists():
         raise FileExistsError(f"{output} already exists; choose a new folder")
     maps = output / "maps"
@@ -138,8 +143,15 @@ def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscree
     files = {p.relative_to(output).as_posix(): p.read_bytes() for p in sorted(maps.rglob("*")) if p.is_file()}
     client = dict(files)
     ui = output / "paks/Win64"
-    if minimap or loadscreen:
+    if minimap or loadscreen or own_paks:
         ui.mkdir(parents=True)
+    if own_paks:
+        # Their materials use shader sets of this retail pak, which has to be loaded first.
+        paks = tuple(dict.fromkeys((BASE_PAK, *paks, *(p.stem for p in own_paks))))
+        for pak in own_paks:
+            for part in (pak, pak.with_suffix(".starpak")):
+                if part.is_file():
+                    shutil.copyfile(part, ui / part.name)
     if minimap:
         text = f"resource/overviews/{level}.txt"
         client[text] = (Path(minimap) / text).read_bytes()
@@ -222,6 +234,7 @@ def main():
     parser.add_argument("--level", required=True, help="installed level name, mp_mrvn_*")
     parser.add_argument("--output", type=Path, help="new package folder")
     parser.add_argument("--pak", action="append", help="level PakList entry (repeatable)")
+    parser.add_argument("--own-pak", type=Path, action="append", default=[], help="your own RPak, from apex_materials.py (repeatable)")
     parser.add_argument("--minimap", type=Path, help="folder written by build_minimap.py for this level")
     parser.add_argument("--loadscreen", type=Path, help="1920x1080 image shown while the map loads (needs --repak)")
     parser.add_argument("--repak", type=Path, help="RePak executable")
@@ -234,7 +247,7 @@ def main():
         result["removed"] = uninstall(args.game, args.level)
     if args.bsp:
         result["package"] = build_package(args.bsp, args.output, args.level, tuple(args.pak or DEFAULT_PAKS),
-                                          args.minimap, args.loadscreen, args.repak)
+                                          args.minimap, args.loadscreen, args.repak, args.own_pak)
     if args.install:
         result["installed"] = install(args.output, args.game)
     print(json.dumps(result, indent=2))

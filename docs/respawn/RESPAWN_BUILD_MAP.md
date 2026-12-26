@@ -70,7 +70,9 @@ from the gamepack's `default_build_menu.xml`.
 | `dependencies` | TF2: Thunderstore dependencies |
 | `profile` | Northstar profile to stage in (default `R2Northstar`) |
 | `paks`, `loadscreen` | Apex: the level's paks, and a 16:9 loading screen image |
-| `materials` | Flowstate: a `flowstate_materials.py` manifest |
+| `materials` | Apex: a manifest of your own materials, the same for `r5reloaded` ([notes](RESPAWN_APEX_MATERIALS.md)) and `flowstate` (`flowstate_materials.py`) |
+| `own_models` | R5Reloaded: folders with your own compiled models (`mdl/*.rmdl`, `.vg`, `.phy`) to pack |
+| `stream` | R5Reloaded: `true` puts large mips of your textures in a starpak |
 | `targets` | Settings for one target, such as `{"tfo": {"strict": true}}` |
 
 ## What it makes

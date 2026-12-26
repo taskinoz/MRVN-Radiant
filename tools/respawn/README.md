@@ -42,6 +42,7 @@ These produce a Northstar mod folder and ZIP, an editable `.map`, and JSON repor
 | --- | --- |
 | [`build_apex_s31.py`](../../docs/respawn/RESPAWN_APEX_S31.md) | Experimental Season 31 client RPaks and starpak from `remap -game apexlegends_s31` |
 | `pack_vpk.py` | Uncompressed Titanfall 2 VPK 2.3 |
+| `apex_materials.py` | RPak v8 for R5Reloaded with your own materials, textures and models, through RePak ([notes](../../docs/respawn/RESPAWN_APEX_MATERIALS.md)) |
 | `stbsp.py` | Reads STBSP v8.0 and v8.1; keeps remap's file when packaging, or writes one without records |
 | `build_minimap.py` | The minimap image and overview file for TF1, TF2 and Apex Season 3, drawn from the BSP ([notes](../../docs/respawn/RESPAWN_MINIMAP.md)); `build_tf1_package.py` runs it |
 | `tf1_level_script.py` | TF1/TFO level scripts (evac points, turret client script); `build_tf1_package.py` runs it |

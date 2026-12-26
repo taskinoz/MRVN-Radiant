@@ -1,28 +1,119 @@
 diff --git a/src/core/main.cpp b/src/core/main.cpp
-index ef81bda..813ff3f 100644
+index ef81bda..924ac7a 100644
 --- a/src/core/main.cpp
 +++ b/src/core/main.cpp
-@@ -283,6 +283,20 @@ int main(int argc, char* argv[])
+@@ -283,6 +283,27 @@ int main(int argc, char* argv[])
  
      RegisterAssetTypeBindings(&cli);
  
 +    // local patch: choose the export format of any asset type by its index, e.g. --exportformat mdl_=3 (RMDL)
-+    if (const char* const format = cli.GetParamValue("--exportformat"))
++    // Several types may be given comma-separated, e.g. --exportformat txtr=2,matl=1
++    if (const char* const formats = cli.GetParamValue("--exportformat"))
 +    {
-+        uint32_t type = 0;
-+        if (strlen(format) > 5 && format[4] == 61)
++        for (const char* format = formats; format && *format; )
 +        {
-+            memcpy(&type, format, 4);
-+            const auto found = g_assetData.m_assetTypeBindings.find(type);
-+            const int index = atoi(format + 5);
-+            if (found != g_assetData.m_assetTypeBindings.end() && index >= 0 && static_cast<size_t>(index) < found->second.e.exportSettingArrSize)
-+                found->second.e.exportSetting = index;
++            uint32_t type = 0;
++            if (strlen(format) > 5 && format[4] == 61)
++            {
++                memcpy(&type, format, 4);
++                const auto found = g_assetData.m_assetTypeBindings.find(type);
++                const int index = atoi(format + 5);
++                if (found != g_assetData.m_assetTypeBindings.end() && index >= 0 && static_cast<size_t>(index) < found->second.e.exportSettingArrSize)
++                    found->second.e.exportSetting = index;
++            }
++            format = strchr(format, 44);
++            if (format)
++                format++;
 +        }
 +    }
 +
      if (!IS_NOGUI(&cli))
      {
  #if defined(SPLASHSCREEN)
+diff --git a/src/core/utils/exportsettings.cpp b/src/core/utils/exportsettings.cpp
+index e25e0b0..735018e 100644
+--- a/src/core/utils/exportsettings.cpp
++++ b/src/core/utils/exportsettings.cpp
+@@ -3,7 +3,7 @@
+ #include <game/rtech/utils/bsp/bspflags.h>
+ 
+ RSXSettings_t g_rsxSettings{ .exportNormalRecalcSetting = eNormalExportRecalc::NML_RECALC_NONE, .exportTextureNameSetting = eTextureExportName::TXTR_NAME_TEXT,
+-	.exportMaterialTextures = true, .exportPathsFull = false, .exportAssetDeps = false, .disableCachedNames = false, .previewedSkinIndex = 0,
++	.exportMaterialTextures = true, .exportFirstTextureOnly = false, .exportPathsFull = false, .exportAssetDeps = false, .disableCachedNames = false, .previewedSkinIndex = 0,
+ 	.qcMajorVersion = 49, .qcMinorVersion = 0, .exportRigSequences = true, .exportModelSkin = false, .exportModelMatsTruncated = false,
+ 	.exportQCIFiles = false, .useOrigScriptExportExtensions = false, .exportPhysicsContentsFilter = static_cast<uint32_t>(TRACE_MASK_ALL), .bridgePort = 3033,
+ 	.exportDirectory = "",
+@@ -34,6 +34,7 @@ void RSXSettings_t::SetFromCLI(const CCommandLine* cli)
+ 	}
+ 
+ 	this->exportMaterialTextures = cli->HasParam("-matltextures");
++	this->exportFirstTextureOnly = cli->HasParam("-colouronly");
+ 	this->exportPathsFull = cli->HasParam("-exportfullpaths");
+ 	this->exportAssetDeps = cli->HasParam("-exportdependencies");
+ 	this->disableCachedNames = cli->HasParam("-nocachedb");
+diff --git a/src/core/utils/exportsettings.h b/src/core/utils/exportsettings.h
+index 3c9f493..30a94e0 100644
+--- a/src/core/utils/exportsettings.h
++++ b/src/core/utils/exportsettings.h
+@@ -36,6 +36,7 @@ struct RSXSettings_t
+     uint32_t exportTextureNameSetting;
+ 
+     bool exportMaterialTextures;
++    bool exportFirstTextureOnly; // slot 0, the colour image
+ 
+     // misc
+     bool exportPathsFull;
+diff --git a/src/game/rtech/assets/material.cpp b/src/game/rtech/assets/material.cpp
+index cdfc5e3..3e36416 100644
+--- a/src/game/rtech/assets/material.cpp
++++ b/src/game/rtech/assets/material.cpp
+@@ -962,7 +962,7 @@ void ExportMaterialTextures(const int setting, const MaterialAsset* materialAsse
+     {
+         CPakAsset* const asset = entry.asset;
+ 
+-        if (!asset)
++        if (!asset || (g_rsxSettings.exportFirstTextureOnly && entry.index != 0))
+             continue;
+ 
+         assertm(textureInfo.contains(entry.index), "we should have this entry as it's a loaded texture");
+diff --git a/src/game/rtech/assets/texture.cpp b/src/game/rtech/assets/texture.cpp
+index 2a2e4d6..2f86c69 100644
+--- a/src/game/rtech/assets/texture.cpp
++++ b/src/game/rtech/assets/texture.cpp
+@@ -762,6 +762,15 @@ inline void NormalRecalc(const bool isNormal, CTexture* texture)
+     }
+ }
+ 
++// R5Reloaded has no optional starpaks: the mips in them are not there to export.
++static const TextureMip_t* HighestLoadedMip(const TextureAsset* const txtrAsset)
++{
++    size_t top = txtrAsset->mipArray.size() - 1;
++    while (top > 0 && !txtrAsset->mipArray[top].isLoaded)
++        --top;
++    return &txtrAsset->mipArray[top];
++}
++
+ bool ExportPngTextureAsset(CPakAsset* const asset, const TextureAsset* const txtrAsset, std::filesystem::path& exportPath, const int setting, const bool isNormal)
+ {
+     // Add extension | replace the .rpak ext.
+@@ -776,7 +785,7 @@ bool ExportPngTextureAsset(CPakAsset* const asset, const TextureAsset* const txt
+         for (size_t arrayIdx = 0; arrayIdx < txtrAsset->arraySize; arrayIdx++)
+         {
+             // Grab highest mip.
+-            const TextureMip_t* const mip = &txtrAsset->mipArray[txtrAsset->mipArray.size() - 1];
++            const TextureMip_t* const mip = HighestLoadedMip(txtrAsset);
+             std::unique_ptr<char[]> txtrData = GetTextureDataForMip(asset, mip, s_PakToDxgiFormat[txtrAsset->imgFormat], arrayIdx);
+ 
+             if (txtrAsset->arraySize > 1)
+@@ -907,7 +916,7 @@ bool ExportDdsTextureAsset(CPakAsset* const asset, const TextureAsset* const txt
+         for (size_t arrayIdx = 0; arrayIdx < txtrAsset->arraySize; arrayIdx++)
+         {
+             // Grab highest mip.
+-            const TextureMip_t* const mip = &txtrAsset->mipArray[txtrAsset->mipArray.size() - 1];
++            const TextureMip_t* const mip = HighestLoadedMip(txtrAsset);
+             std::unique_ptr<char[]> txtrData = GetTextureDataForMip(asset, mip, s_PakToDxgiFormat[txtrAsset->imgFormat], arrayIdx);
+ 
+             if (txtrAsset->arraySize > 1)
 diff --git a/src/game/rtech/assets/wrap.cpp b/src/game/rtech/assets/wrap.cpp
 index 52796e3..7b77af6 100644
 --- a/src/game/rtech/assets/wrap.cpp

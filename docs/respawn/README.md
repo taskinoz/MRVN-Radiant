@@ -27,6 +27,8 @@ says what was tested in game and what wasn't. The tools are indexed in
 
 - [RESPAWN_BUILD_MAP.md](RESPAWN_BUILD_MAP.md): compile, bake, check, package and install a map for any
   of the five targets with one command or from the editor's build menu.
+- [RESPAWN_ASSET_LIBRARY.md](RESPAWN_ASSET_LIBRARY.md): retail materials and models in the editor's
+  browsers, from your own copy of the game.
 
 ## Compiler and formats
 

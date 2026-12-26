@@ -318,6 +318,11 @@ first survey. Most of the waste came from how the work was run, not from failed 
   checkout needed the untracked `windeps/` folder linked in, and a tools-only configure
   (Glib2 is missing). Compare `remap.exe`'s date with `git log -1 -- tools/remap` before
   a test.
+- **Noise or black in textures exported from R5Reloaded's paks:** its install has no
+  `pc_all*.opt.starpak`, and RSX without `tools/respawn/rsx/rsx-cli.patch` exports the missing mip anyway.
+- **An R5Reloaded level loads and falls back to the title screen**, with `Couldn't find asset
+  "datatable/flowstate_all_new.rpak"` in the game's `script.log`: its `PakList` lacks `common_flowstate_small`.
+  `build_map.py` always lists it; `stage_r5_map.py --pak` replaces the whole list.
 - **remap ignores `surfaceparm`.** Shaders need `$compileflag` and `$contentflag` lines. A
   trigger shader is `$compileflag nodraw`.
 - **Background builds that started on old code.** A rebuild that began before an edit

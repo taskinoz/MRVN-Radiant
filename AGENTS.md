@@ -180,8 +180,10 @@ which refuses a mod that ships files outside its own id.
   BC5, gloss BC4, spec BC1. The retail pak whose shader sets it uses must be loaded: alias it
   as the level pak. Use `<map>_patch.rpak`, not `Postload`: a Postload pak outlives the
   aliased pak and crashes the next map. A BC1 texture smaller than 4x4 hangs the load.
-  Put a v8.0 STBSP that lists every drawn material in the VPK. Keep the pak small: a 49 MB
-  uncompressed one drew only low mips, 8 MB of BC1 was fine.
+  Ship the `<map>.stbsp` remap writes: without its records streamed textures, which includes most
+  retail ones, stay blurred. Models must be in the assets to be counted; `remap -stream map.bsp` writes
+  it for a finished BSP ([notes](docs/respawn/RESPAWN_TEXTURE_STREAMING.md)). Keep the pak small (a 49 MB
+  uncompressed one drew only low mips, 8 MB of BC1 was fine) or put large mips in a starpak.
 - **Apex S3:** RePak with Season 3 templates (`build_apex_coliseum_materials.py`), or any
   material already in a loaded pak (`world/dev/dev_gray_512`).
 - **Flowstate:** `flowstate_materials.py` writes the pak from DDS files: opaque, masked,

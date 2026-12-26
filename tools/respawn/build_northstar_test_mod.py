@@ -386,8 +386,8 @@ def main():
         names = bsp_material_names(bsp)
         guids = {name: int(guid, 16) for name, guid in materials["materials"].items()}
         mins, maxs = bsp_bounds(bsp)
-        stbsp.write(catalogue, [(n, guids[n]) for n in names if n in guids], mins, maxs)
-        if len(stbsp.read(catalogue)["materials"]) != sum(n in guids for n in names):
+        stbsp.ensure(catalogue, [(n, guids[n]) for n in names if n in guids], mins, maxs)
+        if len(stbsp.read(catalogue)["materials"]) < sum(n in guids for n in names):
             raise ValueError("STBSP round trip lost materials")
         files[f"maps/{catalogue.name}"] = catalogue.read_bytes()
         conversion["textures"] = materials["counts"]

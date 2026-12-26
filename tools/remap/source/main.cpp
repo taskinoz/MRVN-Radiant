@@ -162,6 +162,11 @@ int main( int argc, char **argv ){
 		r = BSPInfo( args );
 	}
 
+	/* Titanfall 2 texture streaming data */
+	else if ( args.takeFront( "-stream" ) ) {
+		r = StreamMain( args );
+	}
+
 	/* vis */
 	else if ( args.takeFront( "-vis" ) ) {
 		r = VisMain( args );

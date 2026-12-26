@@ -1532,9 +1532,21 @@ also work.
     - Not covered: sounds, particles, models named only in scripts, and a skinned model that has only
       a `_fix` material.
     - Evidence: `F:/mrvn-light-ab/dep23/` (`props_run3/view0.png`, `report_*.txt`), `dep23*.py` beside it.
-- [ ] **TF2-24 Production RPak and STBSP writers** `[missing]`: `pack_vpk.py`
+- [x] **TF2-24 Production RPak and STBSP writers** `[missing]`: `pack_vpk.py`
   is for small tests and `rpak.py` is read-only. Texture streaming (STBSP) and
   every shader pass are needed.
+  - Done 26 December 2026 ([RESPAWN_TEXTURE_STREAMING.md](RESPAWN_TEXTURE_STREAMING.md)):
+    - **STBSP:** remap writes `<map>.stbsp` with real records for world and static prop materials, after every
+      Titanfall 2 compile, or for a finished BSP with `-stream`. The packagers keep it. Before, it had no records,
+      so streamed textures, and with them most retail materials in custom maps, stayed blurred.
+    - **Checked in Northstar:** a streamed texture reaches mip 0 like a resident one; a retail wall and a retail
+      prop are sharper with their records (`F:/mrvn-light-ab/tf224/s1.png`, `s2c.png`, `s4.png`).
+    - **Against retail:** every material of Stacks' and Kodai's files is in ours; median bin difference at most 0.31.
+    - **RPak:** RePak writes them, starpaks included. **VPK:** `pack_vpk.py` packs the map ports.
+    - **Shader passes:** opaque, alpha-tested and translucent world materials come from retail templates
+      ([RESPAWN_MATERIAL_TEMPLATES.md](RESPAWN_MATERIAL_TEMPLATES.md)); any other retail material can be made a
+      template the same way.
+    - **Limit:** props whose models are not in the project's assets get no records.
 - [x] **TF2-25 Unknown game-lump versions** `[research]`: decode them or reject
   them explicitly.
   - Done 29 November 2026:

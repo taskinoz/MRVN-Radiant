@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Write and read Titanfall 2 STBSP (v8.0) material catalogues.
+"""Read Titanfall 2 STBSP (v8.0) streaming data, and write files without records.
 
 Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 Layout from retail mp_coliseum.stbsp and the apex-to-titanfall-2 converter: a
 392-byte header with six (offset, count) descriptors at byte 168, physical
 block order 1,2,3,0,4,5, 24-byte material infos and spatial columns. Columns
-cover 4x4 cells of 128 units. With resident (non-streamed) textures every
-column is empty: 32 zero bytes with coverage scale FLT_MIN, as in retail.
+cover 4x4 cells of 128 units; an empty one is 32 zero bytes with coverage scale
+FLT_MIN, as in retail. remap writes the real file, whose records let the game
+load the large mips (docs/respawn/RESPAWN_TEXTURE_STREAMING.md). write() makes
+one without records, for a BSP that has none: streamed textures stay blurred.
 """
 import math
 import struct
@@ -39,12 +41,29 @@ def write(path, materials, mins, maxs):
     for i in (1, 2, 3, 0, 4, 5):
         offsets[i] = cursor
         cursor += len(blocks[i])
-    header = bytearray(struct.pack("<I2H4iI2f", MAGIC, 8, 0, x0, y0, x1 - 1, y1 - 1, COLUMN_CELLS, CELL, CELL))
+    header = bytearray(struct.pack("<I2H4iI2f", MAGIC, 8, 0, x0, y0, x1 - x0, y1 - y0, COLUMN_CELLS, CELL, CELL))
     header += bytes(168 - len(header))
     for offset, count in zip(offsets, counts):
         header += struct.pack("<2Q", offset, count)
     header += bytes(HEADER_SIZE - len(header))
     path.write_bytes(bytes(header) + b"".join(blocks[i] for i in (1, 2, 3, 0, 4, 5)))
+
+
+def ensure(path, materials, mins, maxs):
+    """Keep remap's streaming data unless it knows a material by another GUID; else write a file without records.
+
+    True when kept. A material it does not list is not drawn by the map.
+    """
+    if path.is_file():
+        found = read(path)
+        listed = {}  # a material on both walls and props has two GUIDs
+        for name, guid in found["materials"]:
+            listed.setdefault(name.replace(chr(92), "/").lower(), set()).add(guid)
+        if any(scale > EMPTY_SCALE for _, _, scale, *_ in found["columns"]) and all(
+                guid in listed.get(name.lower(), {guid}) for name, guid in materials):
+            return True
+    write(path, materials, mins, maxs)
+    return False
 
 
 def read(path):
@@ -67,4 +86,4 @@ def read(path):
     for offset, length, *_ in columns:
         if offset + length > payload_bytes:
             raise ValueError("STBSP column outside its payload")
-    return {"materials": materials, "columns": columns, "bounds": struct.unpack_from("<4i", data, 8)}
+    return {"materials": materials, "columns": columns, "grid": struct.unpack_from("<4i", data, 8)}

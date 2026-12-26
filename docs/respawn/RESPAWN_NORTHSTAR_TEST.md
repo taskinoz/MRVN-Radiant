@@ -129,7 +129,8 @@ python tools/respawn/build_northstar_test_mod.py ... --materials .local/respawn/
   does not support this material JSON. The template pak is a copy of the game's
   `mp_coliseum.rpak`, decompressed with `rpak_ddecomp`.
 - **Packaging:** the RPak is installed as `mp_quake_e1m1_patch.rpak` (see
-  [map pak lifetime](#map-pak-lifetime)). A v8.0 STBSP lists every drawn material.
+  [map pak lifetime](#map-pak-lifetime)). A v8.0 STBSP lists every drawn material
+  ([remap writes it](RESPAWN_TEXTURE_STREAMING.md)).
 - **Tools and sky:** `CLIP` and `TRIGGER` become nodraw tool shaders. `SKY*` faces
   are drawn as ordinary world geometry with LibreQuake's sky texture and a
   constant self-lit lightmap. They keep the `sky` compile flag, so collision and

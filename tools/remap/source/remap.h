@@ -1541,6 +1541,10 @@ void StoreSurfaceLightmaps(bool fastAllocate);
 /* exportents.c */
 int ExportEntitiesMain(Args &args);
 
+
+/* titanfall2/titanfall2.cpp */
+int StreamMain(Args &args);
+
 /* image.c */
 const image_t *ImageLoad(const char *name);
 

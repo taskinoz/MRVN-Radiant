@@ -357,6 +357,15 @@ static void HelpFixaas()
 	HelpOptions("Fixing AAS checksum", 0, 80, options);
 }
 
+static void HelpStream()
+{
+	const std::vector<HelpOption> options = {
+		{"-stream <filename.bsp .. filenameN.bsp>", "Writes <filename>.stbsp beside each BSP. Compiling a map does this too"},
+	};
+
+	HelpOptions("Texture Streaming Stage", 0, 80, options);
+}
+
 static void HelpInfo()
 {
 	const std::vector<HelpOption> options = {
@@ -488,6 +497,7 @@ void HelpMain(const char* arg)
 		{"-export", "Exporting lightmaps"},
 		{"-import", "Importing lightmaps"},
 		{"-exportents", "Exporting entities"},
+		{"-stream", "Writing a finished Titanfall 2 BSP's texture streaming data (.stbsp)"},
 		{"-fixaas", "Fixing AAS checksum"},
 		{"-info", "Get info about BSP file"},
 		{"-minimap", "MiniMap"},
@@ -507,6 +517,7 @@ void HelpMain(const char* arg)
 		HelpExport,
 		HelpImport,
 		HelpExportEnts,
+		HelpStream,
 		HelpFixaas,
 		HelpInfo,
 		HelpMinimap,

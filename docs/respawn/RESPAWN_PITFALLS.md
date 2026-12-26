@@ -258,6 +258,14 @@ Still to watch:
 - **`entity_corpus.py --header` rewrites every game's table** from the cache beside the
   header (`entity_partitions.json`). When regenerating one game, check that the other
   games' tables in the diff are unchanged.
+- **Do not edit `retail_entities.ent` by hand.** Change `tools/respawn/entity_keys.py` and run it
+  on the files; `test_gamepacks.py` fails when they differ. A class with a `model` key of type
+  `model` is drawn as that model and ignores the class's marker shape.
+- **Do not stop a Flowstate harness run by force.** It puts the client's video and key settings
+  (`Saved Games/Respawn/Apex_s30`) back when it ends; killed, they stay at 1280x720 in a window.
+- **`server_commands` run before a player exists** in the Flowstate harness. A script error there
+  ends the server's script VM and the run waits for its full timeout. Use
+  `AddCallback_OnPlayerRespawned`.
 - Before a Flowstate test, move the installed mod aside and back up `mods/mods.vdf`. Restore
   both after the test. The same goes for R1Delta's `addonlist.txt`.
 - Squirrel: `string + bool` is a runtime error, locals need types, and camera values must

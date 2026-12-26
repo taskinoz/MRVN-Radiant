@@ -101,6 +101,8 @@ void QE_InitVFS(){
 	paths_push( str( userRoot, basegame, '/' ) ); // userBasePath
 	// <fs_basepath>/<fs_main>
 	paths_push( str( globalRoot, basegame, '/' ) ); // globalBasePath
+	// <gamepack>/<fs_main>: marker models for entities, last so that the game's own files win
+	paths_push( str( GameToolsPath_get(), basegame, '/' ) );
 
 	for( const auto& path : paths )
 		GlobalFileSystem().initDirectory( path.c_str() );

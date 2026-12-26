@@ -690,7 +690,13 @@ scene::Node& loadPicoModel( Assimp::Importer& importer, ArchiveFile& file ){
 			globalWarningStream() << "AI_SCENE_FLAGS_INCOMPLETE\n";
 		const auto rootPath = StringStream<64>( PathFilenameless( file.getName() ) );
 		const auto matName = StringStream<64>( PathExtensionless( file.getName() ) );
-		return ( new PicoModelNode( AssScene{ scene, rootPath, path_extension_is( file.getName(), "mdl" )? matName.c_str() : nullptr } ) )->node();
+		// Quake .mdl has no material names: use the model's. Titanfall's are paths, such as models/crates/box.
+		bool named = false;
+		for( unsigned int i = 0; i < scene->mNumMaterials; ++i ){
+			const aiString name = scene->mMaterials[i]->GetName();
+			named |= strchr( name.C_Str(), '/' ) != nullptr || strchr( name.C_Str(), '\\' ) != nullptr;
+		}
+		return ( new PicoModelNode( AssScene{ scene, rootPath, path_extension_is( file.getName(), "mdl" ) && !named? matName.c_str() : nullptr } ) )->node();
 	}
 	else{
 		return ( new PicoModelNode() )->node();

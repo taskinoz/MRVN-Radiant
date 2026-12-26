@@ -501,8 +501,11 @@ _BOX = re.compile(r' box="[^"]*"')
 
 
 def is_brush(cls):
-    """Retail TF2 stores the brushes of these classes as *trigger_brush keys, without a model."""
-    return cls.startswith("trigger_") or cls in ("envmap_volume", "light_environment_volume")
+    """Classes that hold brushes. Retail TF2 stores a trigger's as *trigger_brush keys, without a model.
+
+    The editor throws away the brushes of a point class when it opens a map, the whole world in worldspawn's case.
+    """
+    return cls.startswith("trigger_") or cls in ("worldspawn", "envmap_volume", "light_environment_volume")
 
 
 def annotate(xml):

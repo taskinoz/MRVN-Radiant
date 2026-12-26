@@ -258,6 +258,10 @@ Still to watch:
 - **`entity_corpus.py --header` rewrites every game's table** from the cache beside the
   header (`entity_partitions.json`). When regenerating one game, check that the other
   games' tables in the diff are unchanged.
+- **`entity 0: type worldspawn: discarding brush 0` in the editor's log**, and a map that opens without any
+  brushes: `worldspawn` was a `<point>` class in `retail_entities.ent`. Editor builds from 27 November to
+  26 December 2026 had this in every game; saving the map there loses the brushes. A class that holds
+  brushes must be a `<group>`; the editor now ignores what a definition says about `worldspawn`.
 - **`assertion failure: non-unique flag bit` when Radiant starts** means a class in a gamepack's `.ent`
   file has two `<flag>` elements with the same bit. `test_gamepacks.py` finds them. After a gamepack
   change, open the editor once per game: valid XML is not enough.

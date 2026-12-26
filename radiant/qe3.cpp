@@ -101,6 +101,9 @@ void QE_InitVFS(){
 	paths_push( str( userRoot, basegame, '/' ) ); // userBasePath
 	// <fs_basepath>/<fs_main>
 	paths_push( str( globalRoot, basegame, '/' ) ); // globalBasePath
+	// <fs_basepath>/<assetsdir>: where the game's compiler looks for shaders, textures and models
+	if( const char* assets = g_pGameDescription->getKeyValue( "assetsdir" ); !string_empty( assets ) )
+		paths_push( str( globalRoot, assets, '/' ) );
 	// <gamepack>/<fs_main>: marker models for entities, last so that the game's own files win
 	paths_push( str( GameToolsPath_get(), basegame, '/' ) );
 

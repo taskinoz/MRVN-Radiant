@@ -11,6 +11,7 @@
   engine_macos="titanfall.app"
   prefix=""
   basegame="Titanfall1"
+  assetsdir="assets"
   basegamename="Titanfall 1 (R1Delta)"
   knowngame="missionpack"
   knowngamename="Titanfall 1 (R1Delta)"

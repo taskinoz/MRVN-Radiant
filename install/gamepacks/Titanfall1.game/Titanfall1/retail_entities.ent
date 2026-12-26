@@ -734,7 +734,7 @@ Retail class: 4 in 3 map(s) (mp_angel_city, mp_fracture, mp_lagoon); written to 
 <targetname key="targetname" name="targetname" value="water_lod_control_1">Name that other entities and scripts use to find this one. Set on 3 of 4; 1 distinct value(s).</targetname>
 </point>
 
-<point name="worldspawn" color="0.8 0.8 0.8" box="-8 -8 -8 8 8 8">
+<group name="worldspawn" color="0.8 0.8 0.8">
 Retail class: 5 in 5 map(s) (mp_angel_city, mp_colony, mp_fracture, mp_lagoon, ...); written to the bsp partition.
 -------- KEYS --------
 <string key="chaptertitle" name="chaptertitle" value="Angel City">Title shown when the level starts. Set on 1 of 5; 1 distinct value(s).</string>
@@ -748,6 +748,6 @@ Retail class: 5 in 5 map(s) (mp_angel_city, mp_colony, mp_fracture, mp_lagoon, .
 <string key="skyname" name="skyname" value="">Sky texture. Titanfall 1 shows a black sky without it. Set on 5 of 5; 4 distinct value(s).</string>
 <string key="world_maxs" name="world_maxs" value="">Corners of the map, set by the compiler. Set on 5 of 5; 5 distinct value(s).</string>
 <string key="world_mins" name="world_mins" value="">Corners of the map, set by the compiler. Set on 5 of 5; 5 distinct value(s).</string>
-</point>
+</group>
 
 </classes>

@@ -32,6 +32,13 @@ class GamepackTests(unittest.TestCase):
                                     self.assertTrue(key.get('key') and key.get('name'), ElementTree.tostring(key))
             self.assertTrue(seen, pack)
 
+    def test_world_keeps_its_brushes(self):
+        # As a point class it made the editor open every map without its brushes (27 November to 26 December 2026).
+        for path in PACKS.glob('*.game/*/*.ent'):
+            for entity in ElementTree.parse(path).getroot():
+                if entity.get('name') == 'worldspawn':
+                    self.assertEqual(entity.tag, 'group', path)
+
     def test_tf1_packs_agree(self):
         # TF1 and TFO read the same maps; only info_intermission (needed by R1Delta) is described differently.
         def classes(pack):

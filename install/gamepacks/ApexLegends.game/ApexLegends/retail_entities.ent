@@ -1491,7 +1491,7 @@ Retail class: 3015 in 5 map(s) (mp_rr_aqueduct, mp_rr_canyonlands_64k_x_64k, mp_
 <integer key="triggerFilterUseNew" name="triggerFilterUseNew" value="1">1 uses the filters below instead of the old spawnflags. Set on 3015 of 3015; 1 distinct value(s).</integer>
 </group>
 
-<point name="worldspawn" color="0.8 0.8 0.8" box="-8 -8 -8 8 8 8">
+<group name="worldspawn" color="0.8 0.8 0.8">
 Retail class: 6 in 5 map(s) (mp_rr_aqueduct, mp_rr_canyonlands_64k_x_64k, mp_rr_canyonlands_mu1, mp_rr_canyonlands_staging, ...); written to the bsp partition.
 -------- KEYS --------
 <integer key="lightprobe_voronoi_leafsize" name="lightprobe_voronoi_leafsize" value="1">Light probe density in Respawn's compiler. Not found in the games' code. Set on 6 of 6; 1 distinct value(s).</integer>
@@ -1501,7 +1501,7 @@ Retail class: 6 in 5 map(s) (mp_rr_aqueduct, mp_rr_canyonlands_64k_x_64k, mp_rr_
 <string key="spawnclass" name="spawnclass" value="idWorldspawn">Editor group of the entity (reLight, reEffect, ...). Not found in the games' code. Set on 6 of 6; 1 distinct value(s).</string>
 <string key="world_maxs" name="world_maxs" value="">Corners of the map, set by the compiler. Set on 6 of 6; 5 distinct value(s).</string>
 <string key="world_mins" name="world_mins" value="-32722 -30999 -33932">Corners of the map, set by the compiler. Set on 6 of 6; 4 distinct value(s).</string>
-</point>
+</group>
 
 <point name="zipline" color="0.3 1 0.3" box="-8 -8 -8 8 8 8">
 Retail class: 631 in 4 map(s) (mp_rr_canyonlands_64k_x_64k, mp_rr_canyonlands_mu1, mp_rr_canyonlands_staging, mp_rr_desertlands_64k_x_64k); written to the script partition.

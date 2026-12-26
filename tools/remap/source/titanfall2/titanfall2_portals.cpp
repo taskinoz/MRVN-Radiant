@@ -990,8 +990,8 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
         if (B::portals_stub.size() + outgoing[i].size() > 65535) CellError("Portal record count exceeds 16 bits");
         Titanfall::Cell_t cell = ZeroedRecord<Titanfall::Cell_t>();
         cell.firstPortal = B::portals_stub.size(); cell.portalCount = outgoing[i].size();
-        cell.flags = 1; cell.leafWaterData = -1;
-        for (const auto &p : outgoing[i]) { if (p.type == 1) cell.flags |= 4; B::portals_stub.push_back(p); }
+        cell.leafWaterData = -1;
+        for (const auto &p : outgoing[i]) { if (p.type == 1) cell.flags |= Titanfall::CellSky; B::portals_stub.push_back(p); }
         B::cells_stub[i] = cell;
     }
     geometry.Finish();
@@ -1027,31 +1027,57 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
 }
 
 
+// The cell an entity stands in, or nullptr.
+static Titanfall::Cell_t *CellOf(const entity_t &e) {
+    const auto &nodes = B::cellBSPNodes_stub;
+    Vector3 origin;
+    if (!e.read_keyvalue(origin, "origin")) return nullptr;
+    std::size_t n = 0;
+    while (n < nodes.size() && nodes[n].plane >= 0) {
+        const Plane3f &p = B::planes[nodes[n].plane];
+        n = p.a * origin.x() + p.b * origin.y() + p.c * origin.z() - p.d >= 0 ? nodes[n].child : nodes[n].child + 1;
+    }
+    return n < nodes.size() && nodes[n].child < B::cells_stub.size() ? &B::cells_stub[nodes[n].child] : nullptr;
+}
+
 /*
-    Cell flag 0x2 marks a 3D skybox cell: retail TF1 Angel City and Colony
-    flag exactly the cells holding their sky_cameras (value 3, the last two
-    cells), and no others. Without it R1Delta draws only the 2D sky.
+    Retail sets CellBackdrop on rooms that see only sky and connect to nothing: dropship
+    intro scenery, TF2's menu stage. Not where players spawn: from such a cell the game
+    draws no cloud shadows (light_environment "cloudmask") and no func_occluder.
+*/
+static void MarkBackdropCells() {
+    std::vector<const Titanfall::Cell_t *> played;
+    for (const entity_t &e : entities)
+        if (striEqualPrefix(e.classname(), "info_spawnpoint") || e.classname_is("info_player_start"))
+            if (const auto *cell = CellOf(e)) played.push_back(cell);
+    if (played.empty()) return;
+    for (auto &cell : B::cells_stub) {
+        const auto first = B::portals_stub.begin() + cell.firstPortal;
+        if (cell.portalCount && std::find(played.begin(), played.end(), &cell) == played.end()
+            && std::all_of(first, first + cell.portalCount, [](const auto &p) { return p.type == 1; }))
+            cell.flags |= Titanfall::CellBackdrop;
+    }
+}
+
+/*
+    Retail TF1 Angel City and Colony flag exactly the cells holding their
+    sky_cameras (value 3, the last two cells) as 3D skybox cells, and no others.
+    Without it R1Delta draws only the 2D sky.
 */
 static void MarkSkyCameraCells() {
-    const auto &nodes = B::cellBSPNodes_stub;
     for (const entity_t &e : entities) {
         if (!e.classname_is("sky_camera")) continue;
-        Vector3 origin;
-        if (!e.read_keyvalue(origin, "origin")) continue;
-        std::size_t n = 0;
-        while (n < nodes.size() && nodes[n].plane >= 0) {
-            const Plane3f &p = B::planes[nodes[n].plane];
-            n = p.a * origin.x() + p.b * origin.y() + p.c * origin.z() - p.d >= 0 ? nodes[n].child : nodes[n].child + 1;
-        }
-        if (n >= nodes.size() || nodes[n].child >= B::cells_stub.size()) continue;
-        Titanfall::Cell_t &cell = B::cells_stub[nodes[n].child];
+        Titanfall::Cell_t *found = CellOf(e);
+        if (!found) continue;
+        Titanfall::Cell_t &cell = *found;
         if (B::cells_stub.size() == 1) {
             Sys_Warning("sky_camera at (%g %g %g): a 3D skybox needs its own visibility cell, and this map "
-                        "has only one; allow cells (_viewportals) and seal the sky room\n", origin.x(), origin.y(), origin.z());
+                        "has only one; allow cells (_viewportals) and seal the sky room\n",
+                        e.vectorForKey("origin").x(), e.vectorForKey("origin").y(), e.vectorForKey("origin").z());
             continue;
         }
-        cell.flags |= 2;
-        Sys_Printf("%9s sky_camera '%s' in visibility cell %u\n", "", e.valueForKey("targetname"), nodes[n].child);
+        cell.flags = (cell.flags & ~Titanfall::CellBackdrop) | Titanfall::CellSky | Titanfall::CellSkybox;
+        Sys_Printf("%9s sky_camera '%s' in visibility cell %d\n", "", e.valueForKey("targetname"), int(found - B::cells_stub.data()));
     }
 }
 
@@ -1129,6 +1155,8 @@ bool Titanfall2::BuildChosenCells(const entity_t &world, const std::vector<MinMa
         OneCell(limit, planeCount);
         return false;
     }
+    MarkBackdropCells();
+    MarkSkyCameraCells();
     g_cellsOptional = false;
     return true;
 }
@@ -1155,7 +1183,7 @@ void Titanfall2::EmitVisibility(const entity_t &world) {
     // One actual cell, no fabricated portal quad. Sky apertures come from authored
     // sky brush faces.
     B::cellBSPNodes_stub.push_back({-1, 0});
-    Titanfall::Cell_t cell{0, 0, 1, -1};
+    Titanfall::Cell_t cell{0, 0, Titanfall::CellSky, -1};
     for (const brush_t &brush : world.brushes) for (const side_t &side : brush.sides) {
         if (side.bevel || side.winding.size() < 3 || !(side.compileFlags & C_SKY)) continue;
         auto portal = geometry.Polygon(side.winding, mapplanes[side.planenum].plane);
@@ -1164,7 +1192,6 @@ void Titanfall2::EmitVisibility(const entity_t &world) {
     }
     if (B::portals_stub.size() > 65535) Error("Sky portal count exceeds 16 bits");
     cell.portalCount = B::portals_stub.size();
-    if (cell.portalCount) cell.flags |= 4;
     B::cells_stub.push_back(cell);
     MarkSkyCameraCells();  // warns: a single cell can't hold a 3D sky
     Titanfall::EmitVisTree();
@@ -1177,6 +1204,7 @@ static void EmitCells(const entity_t &world) {
     std::vector<std::vector<std::size_t>> cellObjects;
     std::vector<MinMax> cellBounds;
     Titanfall2::BuildVisibilityCells(world, boxes, cellObjects, cellBounds);
+    MarkBackdropCells();
     MarkSkyCameraCells();
     // One access root per cell, followed by each root's geometric child tree.
     // World meshes split along the cells (Shared::splitFaceByCells) belong to

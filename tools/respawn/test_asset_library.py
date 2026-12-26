@@ -65,12 +65,16 @@ class AssetLibraryTests(unittest.TestCase):
             ('materials/world/wall.vmt', VMT.format('LightmappedGeneric', 'World\\wall', '').encode()),
             ('materials/world/glass.vmt', VMT.format('LightmappedGeneric', 'world/wall', '"$translucent" "1"').encode()),
             ('materials/models/crates/box.vmt', VMT.format('VertexLitGeneric', 'world/wall', '').encode()),
+            ('materials/models/signs/neon.vmt', VMT.format('UnlitGeneric', 'world/wall', '').encode()),
+            ('materials/world/shaft.vmt', VMT.format('Basic', 'world/wall', '"$additive" "1"').encode()),
             ('materials/tools/clip.vmt', VMT.format('LightmappedGeneric', 'world/wall', '').encode()),
             ('materials/fx/smoke.vmt', VMT.format('SpriteCard', 'world/wall', '').encode())]
         with mock.patch.object(al, 'read_vtf', lambda data: Image.new('RGBA', (8, 8))), al.Library(self.assets, 'one') as library:
             al.materials_from_vpk(library, files, self.root)
             self.assertEqual(al.models_from_vpk(library, files), 1)
-        self.assertEqual(set(library.shaders), {'textures/world/wall', 'textures/world/glass'})
+        self.assertEqual(set(library.shaders), {'textures/world/wall', 'textures/world/glass', 'world/shaft'})
+        self.assertIn('trans', library.shaders['world/shaft'])  # an effect on models
+        self.assertTrue((self.assets / 'models/signs/neon.jpg').is_file())
         self.assertIn('trans', library.shaders['textures/world/glass'])
         self.assertIn('$surfaceprop concrete', library.shaders['textures/world/wall'])
         self.assertEqual(sorted(p.name for p in (self.assets / 'models/crates').iterdir()), ['box.jpg', 'box.mdl', 'box.phy'])

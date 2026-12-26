@@ -799,13 +799,16 @@ void Titanfall2::CollectLight(const entity_t &e) {
 namespace {
 // Convex pieces of static props' collision models, as brushes.
 std::vector<Respawn::Bake::Brush> g_propOccluders;
+// Titanfall 1: the props' drawn models, which block light in place of those pieces.
+std::vector<Respawn::Bake::MeshInstance> g_propModels;
 // Their triangles, for the light they bounce back.
 struct PropTriangle { V3 a, b, c, normal; };
 std::vector<PropTriangle> g_propTriangles;
 
 // A panel set into a wall has its illumination position inside the wall, where a probe is black and
-// so is the prop. Retail TF2 has light on such props (116 on Stacks); retail TF1 has black ones. Take
-// the nearest free point; retail's own rule is not known. Unchanged when none is within 64 units.
+// so is the prop. Retail has light on most such props (116 on Stacks; Fracture has 571 that were
+// black only in remap, 157 with this). Take the nearest free point; retail's own rule is not
+// known. Unchanged when none is within 64 units.
 Respawn::Bake::V3 OutsideWorld(Respawn::Bake::V3 p, const Respawn::Bake::Occluders &world) {
     using Respawn::Bake::V3;
     const bool triangles = world.hasTriangles();
@@ -867,9 +870,21 @@ std::vector<Respawn::Bake::Options::Reflector> PropReflectors(double spacing, do
 
 std::size_t Titanfall2::PropOccluderHullCount() { return g_propOccluders.size(); }
 
-void Titanfall2::AddPropOccluderHull(const std::vector<Vector3> &points, const std::vector<std::array<int, 3>> &triangles) {
+int Titanfall2::AddPropOccluderModel(std::shared_ptr<const Respawn::Bake::TriangleMesh> mesh, const Matrix4 &transform) {
+    const auto axis = [&](const Vector3 &way) {
+        const Vector3 v = matrix4_transformed_direction(transform, way);
+        return V3{v.x(), v.y(), v.z()};
+    };
+    const Vector3 at = matrix4_transformed_point(transform, Vector3(0, 0, 0));
+    const V3 axes[3] = {axis(Vector3(1, 0, 0)), axis(Vector3(0, 1, 0)), axis(Vector3(0, 0, 1))};
+    g_propModels.emplace_back(std::move(mesh), V3{at.x(), at.y(), at.z()}, axes);
+    return static_cast<int>(g_propModels.size()) - 1;
+}
+
+void Titanfall2::AddPropOccluderHull(const std::vector<Vector3> &points, const std::vector<std::array<int, 3>> &triangles, bool standIn) {
     if (points.size() < 4 || triangles.size() < 4) return;
     Respawn::Bake::Brush hull;
+    hull.standIn = standIn;
     hull.mins = {1e300, 1e300, 1e300};
     hull.maxs = {-1e300, -1e300, -1e300};
     V3 centre{};
@@ -967,8 +982,12 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         }
 
     // Opaque, non-sky world brushes cast shadows; sky brushes let sun and sky rays out.
+    // A recovered scene (_remap_mesh) draws its imported triangles; its brushes are only
+    // collision, thicker than what is seen, so they cast no light shadows.
+    const bool recovered = world.valueForKey("_remap_mesh")[0] != 0;
     std::vector<Respawn::Bake::Brush> brushes;
     for (const brush_t &brush : world.brushes) {
+        if (recovered) break;
         bool visible = false, sky = false, translucent = false;
         for (const side_t &side : brush.sides) {
             if (side.bevel || !side.shaderInfo)
@@ -993,7 +1012,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         out.mins = {brush.minmax.mins.x(), brush.minmax.mins.y(), brush.minmax.mins.z()};
         out.maxs = {brush.minmax.maxs.x(), brush.minmax.maxs.y(), brush.minmax.maxs.z()};
     }
-    if (world.valueForKey("_remap_mesh")[0]) {
+    if (recovered) {
         // A recovered scene's visible detail may have only triangle collision.
         // Thin closed triangle prisms let the existing convex BVH shadow these
         // surfaces without inventing render brushes or moving the recovered mesh.
@@ -1050,7 +1069,10 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     withProps.insert(withProps.end(), g_propOccluders.begin(), g_propOccluders.end());
     const std::size_t propPieces = g_propOccluders.size();
     std::vector<Respawn::Bake::Brush>().swap(g_propOccluders);
-    const Respawn::Bake::Occluders lightmapOccluders(std::move(withProps));
+    Respawn::Bake::Occluders lightmapOccluders(std::move(withProps));
+    if (!g_propModels.empty()) Sys_Printf("%9zu static props shadow lightmap sun and bounce with their drawn model\n", g_propModels.size());
+    lightmapOccluders.addModels(std::move(g_propModels));
+    g_propModels.clear();
     const Respawn::Bake::Occluders occluders(std::move(brushes));
     Sys_Printf("%9zu static prop collision pieces shadow lightmap sun and bounce\n", propPieces);
 
@@ -1155,12 +1177,13 @@ void Titanfall2::EmitLighting(const entity_t &world) {
             chart.albedo.z = std::min(0.95, chart.albedo.z * scale);
         }
     }
-    // The light props bounce back; without it they only absorb. Default: the mean colour of the
-    // props' textures on four retail maps (0.079-0.089).
-    const double propAlbedo = std::clamp(DoubleForKey(world, "_propalbedo", 0.08), 0.0, 0.95);
+    // The light props bounce back; without it they only absorb. Titanfall 1's reflect none: that
+    // brings the bounce on Angel City, Fracture and Airbase to retail's. Otherwise the mean
+    // colour of the props' textures on four retail maps (0.079-0.089).
+    const double propAlbedo = std::clamp(DoubleForKey(world, "_propalbedo", tf1 ? 0 : 0.08), 0.0, 0.95);
     const auto reflectors = PropReflectors(std::max(16.0, double(Shared::luxelSize)), propAlbedo);
     std::vector<PropTriangle>().swap(g_propTriangles);
-    if (propAlbedo > 0 && !reflectors.empty()) {
+    if (!reflectors.empty()) {  // also at 0: a ray that ends on a prop must not find the light of the ground beside it
         options.reflectors = &reflectors;
         Sys_Printf("%9zu points on static props bounce light\n", reflectors.size());
     }
@@ -1246,11 +1269,13 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     // each prop to its probe.
     std::vector<V3> propPoints;  // see EmitPropLighting
     for (const Vector3 &p : Titanfall2::Bsp::propLightingPoints)
-        propPoints.push_back(tf1 ? V3{p.x(), p.y(), p.z()} : OutsideWorld({p.x(), p.y(), p.z()}, occluders));
+        propPoints.push_back(OutsideWorld({p.x(), p.y(), p.z()}, occluders));
     std::vector<std::vector<int>> ownHulls(propPoints.size());
     for (std::size_t i = 0; i < propPoints.size(); ++i)
         for (std::size_t h = 0; h < Titanfall2::Bsp::propHulls.at(i)[1]; ++h)
             ownHulls[i].push_back(static_cast<int>(firstPropHull + Titanfall2::Bsp::propHulls[i][0] + h));
+    for (std::size_t i = 0; i < propPoints.size(); ++i)
+        if (Titanfall2::Bsp::propModels.at(i) >= 0) ownHulls[i].push_back(~Titanfall2::Bsp::propModels[i]);
     try {
         REMAP_STAGE("  prop probe bake");
         auto propProbes = Respawn::Bake::bakeProbes(propPoints, Titanfall2::Bsp::gameplayLights, Titanfall2::Bsp::ambient,

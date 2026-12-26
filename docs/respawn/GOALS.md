@@ -73,7 +73,7 @@ because a retail-complete map needs AI and titan navigation.
     30-unit disc and checks the texels one and two steps outside the cone.
     Building with centre-only scoring fails it. The Apex writer's own copy of
     the slot code (`apex_legends_lightmaps.cpp`) is not covered by this test.
-- [ ] **ALL-04 Image comparison harness** `[partial]`: every lighting gate needs
+- [x] **ALL-04 Image comparison harness** `[partial]`: every lighting gate needs
   matched-camera, exposure-matched captures against a retail control.
   - 2 December 2026: `compare_lighting.py` validates capture hashes, matched
     camera/render metadata and fixed exposure; reports sRGB and linear-light
@@ -105,7 +105,12 @@ because a retail-complete map needs AI and titan navigation.
     ([notes](RESPAWN_LIGHTING.md#sky-vector-and-prop-light-27-december-2026)). In Apex the retail
     Firing Range, rebuilt, was compared at eight cameras (APEX-19).
     Evidence: `F:/mrvn-light-ab/apex19/` (`stacks-final.png`, `fr-sheet6.png`).
-    Still open: no retail TF1 map has been rebaked and compared in TFO.
+  - Done 27 December 2026: Titanfall 1. Angel City, Fracture and Airbase rebuilt and compared in TFO at
+    28 cameras: 0.015-0.074 error where exposure had settled (Angel City was 0.10-0.19). It found five faults, all fixed: no
+    cloud shadows, tree and prop shadows missing from the bake, too much bounced light, black props in
+    walls, and collision brushes shading recovered maps
+    ([notes](RESPAWN_LIGHTING.md#titanfall-1-against-retail-27-december-2026)).
+    Evidence: `F:/mrvn-light-ab/tf1cmp*/f2.png`.
 - [x] **ALL-05 Editor-to-game workflow** `[missing]`: one editor action per
   target profile that compiles, bakes, packages and stages the map, with clear
   errors and a reproducible manifest.

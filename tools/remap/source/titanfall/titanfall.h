@@ -337,11 +337,14 @@ namespace Titanfall {
         uint32_t  child;
     };
 
-    // 0x6B
+    // 0x6B. Flags checked on 17 TF1, 6 TF2 and 3 Apex retail maps.
+    constexpr uint16_t CellSky = 1;       // has a sky portal; also set on sky_camera cells
+    constexpr uint16_t CellSkybox = 2;    // holds a sky_camera
+    constexpr uint16_t CellBackdrop = 4;  // set-apart scenery room; no cloud shadows or occluders in view
     struct Cell_t {
         uint16_t  portalCount;
         uint16_t  firstPortal;
-        uint16_t  flags;  // TODO: CellFlags enum
+        uint16_t  flags;
         int16_t   leafWaterData;  // -1 for none
     };
 

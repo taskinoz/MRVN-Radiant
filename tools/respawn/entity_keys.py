@@ -87,8 +87,8 @@ SunSpreadAngle: !Size of the sun in degrees, for softer baked shadows. remap rea
 sun_highlight_size: !Size of the sun's highlight. remap reads it.
 shadows: ~1 lets the sun cast shadows.
 lighting_mode, strict_realtime: !Lighting option of Respawn's compiler. Retail has 0.
-cloudmask: Texture of the moving cloud shadows.
-cloudoffset: ~Position and scale of the cloud mask.
+cloudmask: Texture of the cloud shadows, laid across the map along the sun.
+cloudoffset: Top left corner (x y z) of the cloud mask and its width in units.
 useNonLocalWorldLights: !Lighting option of Respawn's compiler for brush entities.
 bakedSunFraction: !Baked share of the sun on this brush entity, -1 is automatic.
 lightingMethod: !How Respawn's compiler lit the prop.

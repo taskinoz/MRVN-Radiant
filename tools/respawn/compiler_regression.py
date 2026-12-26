@@ -783,9 +783,9 @@ def prop_light_fixture(folder, command, reports, game):
             at = [p for p, probe in refs if probe == own[i] and abs(p[1]) < 1000]  # not a far corner
             if len(at) != 1 or max(abs(a - b) for a, b in zip(at[0], spot)) > 0.01 or sunlit[own[i]] != 1:
                 raise RuntimeError(f'{game} {name}: probe of prop {i} at {at}, sun {sunlit[own[i]]}')
-        # TF2 moves a probe out of the wall or floor that holds it, or the prop is black.
+        # A probe in a wall or floor moves out of it, or the prop is black.
         at = [p for p, probe in refs if probe == own[5]]
-        if len(at) != 1 or (at[0][2] > 0) == tf1 or not -40 < at[0][2] < 40:
+        if len(at) != 1 or not 0 < at[0][2] < 40:
             raise RuntimeError(f'{game} {name}: probe of the prop lit from inside the floor at {at}')
         # Outside the references' box TF1's engine lights things with the highest probe.
         low, high = (tuple(f(p[k] for p, _ in refs) for k in range(3)) for f in (min, max))
@@ -809,6 +809,45 @@ def prop_light_fixture(folder, command, reports, game):
     if not (bottom(every, -32) and bottom(every, 200) and bottom(lit, 0) and bottom(lit, 216)):
         raise RuntimeError(f'{game}: sunlit faces missing from the shadow meshes')
     reports.append({'game': game, 'fixture': 'prop-light', 'issues': []})
+
+
+def tf1_drawn_shadow_fixture(folder, command, reports):
+    """TF1's bake uses the drawn models of props: a solid sheet without a collision model shades
+    the floor, holes in an alpha-tested one let the sun through, and glass casts nothing."""
+    assets = folder.parent / 'assets'
+    (assets / 'models/compat').mkdir(parents=True, exist_ok=True)
+    (assets / 'textures/compat').mkdir(parents=True, exist_ok=True)
+    # 64 x 64 texels, the left half empty.
+    texels = b''.join(bytes((128, 128, 128, 255 if x >= 32 else 0)) for _ in range(64) for x in range(64))
+    (assets / 'textures/compat/sheet.tga').write_bytes(struct.pack('<3B2HB4H2B', 0, 0, 2, 0, 0, 0, 0, 0, 64, 64, 32, 8) + texels)
+    flags = {'solid': '', 'holes': ' $compileflag alphashadow\n', 'glass': ' $compileflag trans\n'}
+    (assets / 'shaders/sheets.shader').write_text(''.join(
+        f'textures/compat/sheet_{kind}\n{{\n qer_editorimage textures/compat/sheet.tga\n{flag}}}\n' for kind, flag in flags.items()))
+    dark = {}
+    for kind in ('none', *flags):
+        if kind != 'none':  # an OBJ's Y is up
+            (assets / f'models/compat/sheet_{kind}.obj').write_text(
+                f'usemtl textures/compat/sheet_{kind}\nv -128 0 -128\nv 128 0 -128\nv 128 0 128\nv -128 0 128\n'
+                'vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\nf 4/4 3/3 2/2 1/1\n', encoding='ascii')
+        path = folder / f'drawn-shadow-{kind}.map'
+        path.write_text('{\n"classname" "worldspawn"\n"_bouncescale" "0"\n' + box((-512, -512, -16), (512, 512, 0), 'bump') + '\n}\n'
+                        + entity(classname='info_player_start', origin='0 -400 8')
+                        + entity(classname='light_environment', origin='0 0 300', angles='90 0 0', pitch='-90', _light='255 255 255 400', _ambient='90 90 90 100')
+                        + ('' if kind == 'none' else entity(classname='prop_static', model=f'models/compat/sheet_{kind}.obj', origin='0 0 64')), encoding='utf-8')
+        with path.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        bsp = path.with_suffix('.bsp')
+        if validate(bsp)['issues']:
+            raise RuntimeError(f'TF1 drawn shadow {kind}: {validate(bsp)["issues"]}')
+        inventory = inspect(bsp)
+        sky, offset, dark[kind] = inventory_payload(bsp, inventory, 98), 0, 0
+        for _, w, h in load_records(bsp, inventory)[83]:
+            dark[kind] += sum(a > 128 for a in sky[offset + w * h * 4 + 3:offset + w * h * 8:4])
+            offset += w * h * 8
+    solid = dark['solid'] - dark['none']
+    if not solid > 100 or dark['glass'] != dark['none'] or not 0.4 < (dark['holes'] - dark['none']) / solid < 0.6:
+        raise RuntimeError(f'TF1 drawn shadow: dark texels {dark}')
+    reports.append({'game': 'titanfallonline', 'fixture': 'tf1-drawn-shadow', 'issues': []})
 
 
 def refract_fixture(folder, command, reports):
@@ -2839,6 +2878,7 @@ textures/compat/trigger
             if game == "titanfallonline":
                 tf1_cubemap_fixture(folder, command, reports)
                 prop_light_fixture(folder, command, reports, game)
+                tf1_drawn_shadow_fixture(folder, command, reports)
                 many_props_fixture(folder, command, reports, game)
                 water_props_fixture(folder, command, reports, game)
                 refract_fixture(folder, command, reports)

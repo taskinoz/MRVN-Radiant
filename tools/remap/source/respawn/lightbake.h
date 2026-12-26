@@ -34,6 +34,7 @@
 #include <exception>
 #include <functional>
 #include <initializer_list>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -202,14 +203,73 @@ struct Brush {
     std::vector<std::array<double, 4>> planes;  // outward normal xyz, distance: inside when n.p <= d
     V3 mins, maxs;
     V3 facing;  // a single triangle of a mesh: the side it is seen from; zero for solids
+    bool standIn = false;  // a drawn model blocks light in its place (see Occluders::addModels)
 };
+
+#include "model_occluders.h"
 
 class Occluders {
     struct Node { V3 mins, maxs; int left = -1, right = -1, first = 0, count = 0; };
     std::vector<Brush> m_brushes;
     std::vector<int> m_order;
     std::vector<Node> m_nodes;
+    std::vector<MeshInstance> m_models;
+    std::vector<int> m_modelOrder;
+    std::vector<Node> m_modelNodes;
 
+    int buildModels(int first, int count) {
+        Node node;
+        node.mins = {1e300, 1e300, 1e300};
+        node.maxs = {-1e300, -1e300, -1e300};
+        for (int i = first; i < first + count; ++i) {
+            node.mins = vmin(node.mins, m_models[m_modelOrder[i]].mins);
+            node.maxs = vmax(node.maxs, m_models[m_modelOrder[i]].maxs);
+        }
+        const int index = static_cast<int>(m_modelNodes.size());
+        node.first = first;
+        node.count = count;
+        m_modelNodes.push_back(node);
+        if (count <= 2) return index;
+        const V3 size = node.maxs - node.mins;
+        const int axis = size.x >= size.y && size.x >= size.z ? 0 : (size.y >= size.z ? 1 : 2);
+        const auto centre = [&](int m) {
+            const V3 c = m_models[m].mins + m_models[m].maxs;
+            return axis == 0 ? c.x : (axis == 1 ? c.y : c.z);
+        };
+        const int middle = first + count / 2;
+        std::nth_element(m_modelOrder.begin() + first, m_modelOrder.begin() + middle, m_modelOrder.begin() + first + count,
+                         [&](int a, int b) { return centre(a) < centre(b); });
+        const int left = buildModels(first, middle - first), right = buildModels(middle, first + count - middle);
+        m_modelNodes[index].left = left;
+        m_modelNodes[index].right = right;
+        return index;
+    }
+
+public:
+    bool modelBlocks(V3 a, V3 b, const std::vector<int>* ignore = nullptr) const {
+        if (m_modelNodes.empty()) return false;
+        int stack[128];
+        int top = 0;
+        stack[top++] = 0;
+        while (top) {
+            const Node& node = m_modelNodes[stack[--top]];
+            if (!segmentHitsBox(a, b - a, node.mins, node.maxs)) continue;
+            if (node.left >= 0) {
+                if (top + 2 > 128) throw std::runtime_error("Model hierarchy is too deep");
+                stack[top++] = node.left;
+                stack[top++] = node.right;
+                continue;
+            }
+            for (int i = node.first; i < node.first + node.count; ++i) {
+                const int m = m_modelOrder[i];
+                if (ignore && std::find(ignore->begin(), ignore->end(), ~m) != ignore->end()) continue;
+                if (segmentHitsBox(a, b - a, m_models[m].mins, m_models[m].maxs) && m_models[m].blocked(a, b)) return true;
+            }
+        }
+        return false;
+    }
+
+private:
     int build(int first, int count) {
         Node node;
         node.mins = {1e300, 1e300, 1e300};
@@ -282,6 +342,16 @@ public:
         m_order.resize(m_brushes.size());
         for (std::size_t i = 0; i < m_order.size(); ++i) m_order[i] = static_cast<int>(i);
         if (!m_brushes.empty()) build(0, static_cast<int>(m_brushes.size()));
+    }
+
+    // Drawn models that block light in blocked() and end bounce rays. Brushes marked `standIn` then only answer
+    // inside() and firstHit(): they are the collision models of the same props.
+    void addModels(std::vector<MeshInstance> models) {
+        m_models = std::move(models);
+        m_modelOrder.resize(m_models.size());
+        for (std::size_t i = 0; i < m_modelOrder.size(); ++i) m_modelOrder[i] = static_cast<int>(i);
+        m_modelNodes.clear();
+        if (!m_models.empty()) buildModels(0, static_cast<int>(m_models.size()));
     }
 
     std::size_t size() const { return m_brushes.size(); }
@@ -427,8 +497,14 @@ public:
     }
 
     // Any brush blocking a -> b. Nearer children are searched first, which finds a blocker
-    // sooner; the answer is the same in any order. Brushes listed in `ignore` do not block.
+    // sooner; the answer is the same in any order. Brushes listed in `ignore` do not block, nor
+    // does model m when it lists ~m.
     bool blocked(V3 a, V3 b, const std::vector<int>* ignore = nullptr) const {
+        return brushBlocks(a, b, ignore) || modelBlocks(a, b, ignore);
+    }
+
+private:
+    bool brushBlocks(V3 a, V3 b, const std::vector<int>* ignore) const {
         if (m_nodes.empty()) return false;
         const Ray ray(a, b);
         if (ray.enter(m_nodes[0].mins, m_nodes[0].maxs) < 0) return false;
@@ -440,7 +516,7 @@ public:
             if (node.left < 0) {
                 for (int i = node.first; i < node.first + node.count; ++i) {
                     const Brush& brush = m_brushes[m_order[i]];
-                    if (ray.enter(brush.mins, brush.maxs) >= 0 && segmentHitsBrush(a, b, brush) &&
+                    if (!brush.standIn && ray.enter(brush.mins, brush.maxs) >= 0 && segmentHitsBrush(a, b, brush) &&
                         !(ignore && std::find(ignore->begin(), ignore->end(), m_order[i]) != ignore->end()))
                         return true;
                 }
@@ -686,6 +762,7 @@ inline void gatherRays(V3 start, V3 n, const Occluders& occluders, int samples, 
         double fraction;
         V3 hitNormal;
         if (!occluders.firstHit(start, start + dir * distance, fraction, hitNormal)) continue;
+        if (occluders.modelBlocks(start, start + dir * (distance * fraction))) continue;  // drawn models reflect nothing
         hit(k, start + dir * (distance * fraction) - dir * 1.0, hitNormal);
     }
 }

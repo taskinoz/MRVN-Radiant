@@ -672,8 +672,8 @@ Retail class: 10 in 5 map(s) (mp_rr_aqueduct, mp_rr_canyonlands_64k_x_64k, mp_rr
 <string key="_ambient" name="_ambient" value="242 247 255 44">Colour and strength of the light from the sky. remap reads it. Set on 10 of 10; 3 distinct value(s).</string>
 <color key="_light" name="_light" value="">Colour and brightness: red green blue (0-255) and strength. Set on 10 of 10; 4 distinct value(s).</color>
 <angles key="angles" name="angles" value="">Direction as pitch, yaw, roll in degrees. Set on 10 of 10; 4 distinct value(s).</angles>
-<string key="cloudmask" name="cloudmask" value="world/cloud_masks/mp_rr_canyonlands_cloud_mask_col">Texture of the moving cloud shadows. Set on 6 of 10; 4 distinct value(s).</string>
-<string key="cloudoffset" name="cloudoffset" value="">Position and scale of the cloud mask. (Inferred.) Set on 10 of 10; 4 distinct value(s).</string>
+<string key="cloudmask" name="cloudmask" value="world/cloud_masks/mp_rr_canyonlands_cloud_mask_col">Texture of the cloud shadows, laid across the map along the sun. Set on 6 of 10; 4 distinct value(s).</string>
+<string key="cloudoffset" name="cloudoffset" value="">Top left corner (x y z) of the cloud mask and its width in units. Set on 10 of 10; 4 distinct value(s).</string>
 <string key="lightEnvironmentIndex" name="lightEnvironmentIndex" value="*0">Which light environment (*N) a volume uses. Set on 10 of 10; 2 distinct value(s).</string>
 <integer key="lighting_mode" name="lighting_mode" value="0">Lighting option of Respawn's compiler. Retail has 0. Not found in the games' code. Set on 1 of 10; 1 distinct value(s).</integer>
 <real key="pitch" name="pitch" value="">Up and down angle in degrees, down is negative. It wins over the pitch in angles. Set on 10 of 10; 4 distinct value(s).</real>

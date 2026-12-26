@@ -49,6 +49,7 @@ These produce a Northstar mod folder and ZIP, an editable `.map`, and JSON repor
 | `build_tf2_ain.py` | Titanfall 2 `.ain` (version 57) from a BSP and its Titan navmesh ([notes](../../docs/respawn/RESPAWN_NAVMESH.md#titanfall-2-ai-graphs-ain-version-57-26-december-2026)) |
 | `tf2_dependencies.py` | Report of what a Northstar map mod needs and does not have ([notes](../../docs/respawn/RESPAWN_NORTHSTAR_TEST.md#checking-that-nothing-is-missing)) |
 | `build_map.py` | One command, also in the editor's build menu, that compiles, bakes, checks, packages and stages a map for R1Delta, TFO, Northstar, R5Reloaded or Flowstate ([notes](../../docs/respawn/RESPAWN_BUILD_MAP.md)) |
+| `asset_library.py` | Writes a level's retail materials and models into a project's `assets/` for the editor's browsers; not to be published ([notes](../../docs/respawn/RESPAWN_ASSET_LIBRARY.md)) |
 | `tf2_cold_load.py` | Test of a Northstar map mod's zip in a new profile: missing assets, a cold load and a second load, or many with `--repeat N` ([notes](../../docs/respawn/RESPAWN_NORTHSTAR_TEST.md#checking-the-zip-from-a-clean-start)) |
 | `mod_readme.md` | Tester README shipped in the Quake test mod |
 

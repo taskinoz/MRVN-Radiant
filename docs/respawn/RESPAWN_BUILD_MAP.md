@@ -69,7 +69,8 @@ from the gamepack's `default_build_menu.xml`.
 | `level_pak` | TF2: retail map whose paks to load (default `mp_coliseum`) |
 | `dependencies` | TF2: Thunderstore dependencies |
 | `profile` | Northstar profile to stage in (default `R2Northstar`) |
-| `paks`, `loadscreen` | Apex: the level's paks, and a 16:9 loading screen image |
+| `paks` | R5Reloaded: more retail paks to load, such as the level whose materials you use. The scripts' own are always there |
+| `loadscreen` | Apex: a 16:9 loading screen image |
 | `materials` | Apex: a manifest of your own materials, the same for `r5reloaded` ([notes](RESPAWN_APEX_MATERIALS.md)) and `flowstate` (`flowstate_materials.py`) |
 | `own_models` | R5Reloaded: folders with your own compiled models (`mdl/*.rmdl`, `.vg`, `.phy`) to pack |
 | `stream` | R5Reloaded: `true` puts large mips of your textures in a starpak |

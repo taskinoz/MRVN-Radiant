@@ -92,6 +92,20 @@ bool ApexLegends::EntityNeedsInlineCollision(const entity_t &e) {
 }
 
 /*
+    GameModelName()
+    The editor's model browser gives the name of the editor copy, "models/mdl/lamps/desk.obj".
+    The game knows the model as "mdl/lamps/desk.rmdl".
+*/
+static std::string GameModelName(const char *model) {
+    std::string name(model);
+    if (striEqualPrefix(name.c_str(), "models/"))
+        name.erase(0, 7);
+    if (striEqualPrefix(name.c_str(), "mdl/") && name.size() > 8 && striEqual(name.c_str() + name.size() - 4, ".obj"))
+        name.replace(name.size() - 4, 4, ".rmdl");
+    return name;
+}
+
+/*
     EmitEntity()
     Saves an entity into its partition (see EntityPartition()).
 */
@@ -99,7 +113,9 @@ void ApexLegends::EmitEntity(const entity_t &e) {
     StringOutputStream data;
     data << "{\n";
     for (const epair_t& pair : e.epairs) {
-        data << "\"" << pair.key.c_str() << "\" \"" << pair.value.c_str() << "\"\n";
+        const bool copy = striEqual(pair.key.c_str(), "model") && striEqualPrefix(pair.value.c_str(), "models/mdl/");
+        const std::string value = copy ? GameModelName(pair.value.c_str()) : std::string(pair.value.c_str());
+        data << "\"" << pair.key.c_str() << "\" \"" << value.c_str() << "\"\n";
     }
     data << "}\n";
 
@@ -165,10 +181,8 @@ void ApexLegends::EmitStaticProp(entity_t &e) {
         return;
     }
 
-    // Strip "models/" prefix — Apex game lump paths start at "mdl/"
-    const char *lumpPath = model;
-    if (striEqualPrefix(lumpPath, "models/"))
-        lumpPath += 7;
+    const std::string gameName = GameModelName(model);  // Apex game lump paths start at "mdl/"
+    const char *lumpPath = gameName.c_str();
 
     Sys_FPrintf(SYS_VRB, "  Emitting static prop: %s\n", lumpPath);
 

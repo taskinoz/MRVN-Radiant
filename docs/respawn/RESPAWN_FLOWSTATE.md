@@ -328,7 +328,10 @@ writer reproduces all 60 assets of DevBox's two client paks field by field.
 paks. Its command line exports only each type's default format (Cast for models), turns a
 wrapped `.bsp` into an OBJ, and crashes when only one of the two client paks is given.
 `tools/respawn/rsx/rsx-cli.patch` (a patch to RSX, under RSX's licence) adds
-`--exportformat TYPE=INDEX` and exports the BSP as it is.
+`--exportformat TYPE=INDEX[,TYPE=INDEX...]` (`matl=1` describes each material in JSON) and
+`-colouronly` (of a material's textures only the first), and exports the BSP as it is. It also
+takes the largest mip that is there: R5Reloaded has no `pc_all*.opt.starpak`, and RSX wrote
+noise for the textures whose largest mip is in one.
 
 ```
 git clone -b 2.4.1 https://github.com/r-ex/rsx && git -C rsx apply rsx-cli.patch

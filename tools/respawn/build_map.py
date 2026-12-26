@@ -495,7 +495,7 @@ class Build:
         if screen and 'repak' not in self.tools:
             self.warn('no loading screen: RePak was not found (repak in tools.json)')
             screen = None
-        stage_r5_map.build_package(self.bsp, package, self.level, tuple(self.settings.get('paks', stage_r5_map.DEFAULT_PAKS)),
+        stage_r5_map.build_package(self.bsp, package, self.level, tuple(dict.fromkeys((*stage_r5_map.DEFAULT_PAKS, *self.settings.get('paks', ())))),
                                    self.minimap_folder(), screen, self.tools.get('repak'), self.materials_apex())
         self.root = package
 

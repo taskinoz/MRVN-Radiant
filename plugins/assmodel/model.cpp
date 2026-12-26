@@ -260,6 +260,10 @@ private:
 				}
 			}
 
+			// cast_to_obj.py writes an Apex material as name@guid
+			if( const char* guid = strrchr( m_shader.c_str(), '@' ); guid != nullptr && strlen( guid ) == 17 )
+				m_shader = StringRange( m_shader.c_str(), guid );
+
 			if( oldShader != m_shader )
 				globalOutputStream() << "substituting: " << oldShader << " -> " << m_shader << '\n';
 		}

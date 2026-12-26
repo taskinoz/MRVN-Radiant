@@ -601,7 +601,7 @@ def streaming_fixture(folder, command, reports, game):
     (models / 'panel.obj').write_text(f'usemtl {named}\nv -32 0 0\nv 32 0 0\nv 32 64 0\nv -32 64 0\n'
                                       'vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4\nf 4/4 3/3 2/2 1/1\n', encoding='ascii')
 
-    def build(name, scale, world=''):
+    def build(name, scale, world='', model=model, extra=''):
         path = folder / f'{name}.map'
         path.write_text('{\n"classname" "worldspawn"\n' + world + '\n'.join([
             box((-528, -272, -16), (528, 272, 0), 'overlap'), box((-528, -272, 256), (528, 272, 272), 'bump'),
@@ -610,7 +610,7 @@ def streaming_fixture(folder, command, reports, game):
             box((512, -256, 0), (528, 256, 256), 'overlap_extra')]) + '\n}\n' +
             entity(classname='info_player_start', origin='-256 0 8') +
             entity(classname='env_cubemap', origin='256 0 128') +  # an empty room would be filled in
-            entity(classname='prop_static', model=model, origin='-256 0 8', angles='0 0 0', modelscale=scale),
+            entity(classname='prop_static', model=model, origin='-256 0 8', angles='0 0 0', modelscale=scale) + extra,
             encoding='utf-8')
         with path.with_suffix('.log').open('wb') as log:
             subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
@@ -628,7 +628,13 @@ def streaming_fixture(folder, command, reports, game):
     expected = math.floor(math.log2(60 / 64 / 128) + 12.5)
     if min(left['overlap']) != expected:
         raise RuntimeError(f'nearest floor bin {min(left["overlap"])}, expected {expected}')
-    bigger = streaming_records(build('streaming-bigger', '3'))
+    # The model browser gives the name of the editor copy; the game must get its own.
+    copy = 'models/mdl/compat/panel.obj' if apex else model
+    bigger_path = build('streaming-bigger', '3', model=copy, extra=entity(classname='prop_dynamic', model=copy, origin='-300 0 8'))
+    bigger = streaming_records(bigger_path)
+    written = b''.join(p.read_bytes() for p in folder.glob('streaming-bigger*') if p.suffix in ('.bsp', '.ent'))
+    if apex and (b'panel.obj' in written or b'"model" "mdl/compat/panel.rmdl"' not in written):
+        raise RuntimeError('the name of an editor copy reached the game files')
     near, far = (sum(b * c for b, c in found.items()) / sum(found.values())
                  for found in (bigger[(-4, 1)]['stream_panel'], cells[(-4, 1)]['stream_panel']))
     if not 0.8 < far - near < 2.2:

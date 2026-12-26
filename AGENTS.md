@@ -203,6 +203,7 @@ which refuses a mod that ships files outside its own id.
 | TF2 RPaks (v7) | `rpak.py` and RSX read, RePak (r-ex, `adc52f7`) writes |
 | Apex RPaks (v8) | [RSX](https://github.com/r-ex/rsx) reads Season 3 and Flowstate. LegionPlus is the older fallback and crashed on Season 3 models. `rpak_apex.py` reads; `apex_materials.py` (through RePak) writes Season 3; `flowstate_materials.py` and `build_flowstate_map.py` write Season 30 |
 | RMDL collision, raw models | RSX with `tools/respawn/rsx/rsx-cli.patch` (`--exportformat mdl_=3`) |
+| Retail materials and models in the editor's browsers | `asset_library.py --game GAME --level LEVEL --output PROJECT/assets` ([notes](docs/respawn/RESPAWN_ASSET_LIBRARY.md)); do not ship what it writes |
 | Prop editor copies | RSX Cast export, then `cast_to_obj.py` (`models/mdl/x.obj` beside `mdl/x.rmdl`) |
 | Model compilers | Season 3 RMDL: r5-model-compiler (`r5studiomdl`). MDL v53: r2-model-compiler (`r2studiomdl`); `tf1_models.py` uses it to port TF1 props. Season 30: `flowstate_props.py` converts S3 static props |
 | TF1/TFO shaders | `build_tf1_shader.py` (your HLSL to `.vcs`, through `fxc`); materials use `screenspace_general` |
@@ -241,7 +242,7 @@ Check that a path exists before using it; another machine will differ.
 | Native tool builds | same `cmake.exe`: `-S tools/respawn/tf1coll -B .local/respawn/tf1coll-build` (found there by `tf1coll.py`); `-S tools/respawn/navmesh -B .local/respawn/navbake-build -DR5SDK_DIR=.local/respawn/navmesh/build2/r5sdk` (pass `--tools .local/respawn/navbake-build/Release`) |
 | tf2vpk | `.local/respawn/tf2vpk.exe`; R1Delta build `.local/respawn/tf2vpk-r1delta/tf2vpk.exe` |
 | RePak | `.local/respawn/tools/repak/bin/Release/repak.exe` |
-| RSX | `.local/respawn/tools/rsx-2.4.0/rsx.exe`; patched CLI `.local/respawn/rsx/app/rsx.exe` |
+| RSX | `.local/respawn/tools/rsx-2.4.0/rsx.exe`; patched CLI `.local/respawn/rsx/src/bin/Release_NoGui/rsx.exe` (`build.bat` in `.local/respawn/rsx`; `rsx/app/rsx.exe` is an older patch) |
 | texconv | `.local/respawn/tools/texconv.exe` |
 | Source2Viewer-CLI | `.local/respawn/tools/vrf-20.1/` |
 | r2studiomdl | `.local/respawn/lagoon-tf2-20261118/model-compiler/extracted/r2studiomdl.exe` |

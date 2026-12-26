@@ -1659,6 +1659,11 @@ also work.
 
 ## 4. Apex Legends Season 3 — R5Reloaded (release 1.0)
 
+27 December 2026 - [Season 31 preview](RESPAWN_APEX_S31.md).
+Windows x64 editor and compiler with a separate Genesis client archive.
+Editor load, 57 wraps and four cubes verified. Native gameplay remains
+unverified. Release evidence in .local/respawn/genesis/s31-release/.
+
 22 December 2026 - [Season 31 experimental client](RESPAWN_APEX_S31.md).
 The apexlegends_s31 compiler target and packer built Genesis as rBSP 54.1.
 Four installed gameplay maps passed structural checks. All 57 wrapped files

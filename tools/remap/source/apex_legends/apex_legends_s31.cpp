@@ -3,6 +3,7 @@
 #include "../remap.h"
 #include "../bspfile_abstract.h"
 #include "../respawn/bsp_reader.h"
+#include <climits>
 #include <filesystem>
 #include <fstream>
 

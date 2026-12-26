@@ -45,7 +45,7 @@ counterparts provided a control. No retail payloads are needed to compile.
   bytes) and clears the two high child flags in each AABB tree.
 * The virtual RTL size includes 6.5 bytes per texel. The writer drops the
   final BC4 plane of each page separately to store six bytes per texel.
-  Genesis uses three pages. The sky retains remap's uncompressed type 1.
+  The sky retains remap's uncompressed type 1.
   The sampled maps also include compressed sky lump 0x61 and use 11/8
   headers. This optional representation remains unimplemented.
 * Cubemap positions occupy 24 bytes each. The fields at +12 and +16 have
@@ -56,6 +56,27 @@ counterparts provided a control. No retail payloads are needed to compile.
   and include the physical `.client` suffix. The logical path length
   excludes the suffix and terminator. The packer uses uncompressed wraps
   and the existing MRVN Season 30 material and shader backend.
+
+## Windows x64 preview, 27 December 2026
+
+The [experimental release](https://github.com/taskinoz/MRVN-Radiant/releases/tag/experimental-rbsp54-s31-1)
+has separate archives for the editor and Genesis. Extract each to a fresh
+folder. Select Apex Legends and set its engine path to the extracted
+`project` directory. Open `mp_mrvn_genesis_range.map` there. The release
+includes the Python tools, so the build commands above also work from
+the extracted editor folder with `./remap.exe` and the appropriate project path.
+
+The Windows editor and Qt runtime come from [build 51945352738](https://github.com/taskinoz/MRVN-Radiant/actions/runs/51945352738).
+The editor sources match this revision. The compiler, Apex menu and
+packaging tools use the experimental branch. The editor loaded 502
+primitives and 140 entities. The release project wraps 102 large texture
+offsets by whole repeats. Only the base texture coordinates changed.
+The door model requires local Apex assets for an editor preview.
+
+This build has four lightmap pages and 2,002 probes. All 57 wraps and
+four cubemaps matched on readback. Local release logs and checksums are
+in `.local/respawn/genesis/s31-release/`. The runtime limitations below
+still apply.
 
 ## Verification on 22 December 2026
 

@@ -873,7 +873,8 @@ to one cell and the log says why:
 
 Lockdown (Northstar and TFO) and E1M1 (TFO) lose no geometry against one cell. For Apex the
 same check is in [RESPAWN_APEX_S3.md](RESPAWN_APEX_S3.md#automatic-visibility-cells-26-december-2026). The culling
-gain is not measured. Invisible solid brushes still count as walls, as caulk does in Quake 3:
+gain is measured for [TF2](#a-dense-town-in-northstar-26-december-2026) and
+[Apex](RESPAWN_APEX_S3.md#culling-measured-26-december-2026). Invisible solid brushes still count as walls, as caulk does in Quake 3:
 make a collision brush with visible geometry inside it detail, or set `"_viewportals" "0"`.
 
 ### Open maps: the view pool and welded corners (25 December 2026)

@@ -5,12 +5,6 @@
 <build name="Simple BSP">
 <command>[remap] -meta "[MapFile]"</command>
 </build>
-<build name="Build and package for R1Delta">
-<command>[build] --target r1delta "[MapFile]"</command>
-</build>
-<build name="Build and put in R1Delta">
-<command>[build] --target r1delta --stage "[MapFile]"</command>
-</build>
 <build name="Build and package for Titanfall Online">
 <command>[build] --target tfo "[MapFile]"</command>
 </build>

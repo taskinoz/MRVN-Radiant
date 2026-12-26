@@ -1,0 +1,502 @@
+<?xml version="1.0"?>
+<!--
+ Quake3 Arena entity definition file for Q3Radiant
+ Based on draft by Suicide 20 7.30.99 and inolen 9-3-99
+ Upgraded by Eutectic: eutectic@ritualistic.com
+ (visible models added by raYGunn - paths provided by Suicide 20)
+ (terrain information added to func_group entity by Paul Jaquays)
+ Q3Map2 entities/keys added by ydnar
+ Additional Q3Map2 and Q3A PR 1.32 entities/keys added by Obsidian
+ Entities.def for GtkRadiant 1.4 and ZeroRadiant 1.6
+ Entities.ent for GtkRadiant 1.5
+ Version: 1.7.3
+ Updated: 2011-03-02
+-->
+<classes>
+<!--
+=============================================================================
+ SPAWNS
+=============================================================================
+-->
+
+<!-- TODO: model="models/editor/playerstart.mdl" -->
+<point name="info_player_start" color=".3 .3 1" box="-16 -16 0 16 16 72" model="models/editor/playerstart.obj">
+Used for spawning player when match starts.
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="spawn_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<boolean key="gamemode_at" name="gamemode_at" value="0">Use this for Attrition?</boolean>
+<boolean key="gamemode_cp" name="gamemode_cp" value="0">Use this for Hardpoint domination?</boolean>
+<boolean key="gamemode_ctf" name="gamemode_ctf" value="0">Use this for Capture the flag?</boolean>
+<boolean key="gamemode_ctfp" name="gamemode_ctfp" value="0">Use this for Capture the flag pro?</boolean>
+<boolean key="gamemode_mfd" name="gamemode_mfd" value="0">Use this for Marked for death?</boolean>
+<boolean key="gamemode_mfdp" name="gamemode_mfdp" value="0">Use this for Marked for death pro?</boolean>
+<boolean key="gamemode_lts" name="gamemode_lts" value="0">Use this for Last Titan standing?</boolean>
+<boolean key="gamemode_wlts" name="gamemode_wlts" value="0">Use this for Wingman LTS?</boolean>
+<boolean key="gamemode_ps" name="gamemode_ps" value="0">Use this for Pilot skirmish?</boolean>
+<boolean key="gamemode_tdm" name="gamemode_tdm" value="0">Use this for Pilot hunter?</boolean>
+<boolean key="gamemode_ffa" name="gamemode_ffa" value="0">Use this for Free for all?</boolean>
+<boolean key="gamemode_scv" name="gamemode_scv" value="0">Use this for Scavenger?</boolean>
+-------- NOTES --------
+Place slightly above the ground to avoid getting stuck in the floor.
+</point>
+
+<!-- TODO: model="models/editor/playerstart.mdl" -->
+<point name="info_spawnpoint_human_start" color=".3 .3 1" box="-16 -16 0 16 16 72" model="models/editor/playerstart.obj">
+Used for respawning players.
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="spawn_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<boolean key="gamemode_at" name="gamemode_at" value="0">Use this for Attrition?</boolean>
+<boolean key="gamemode_cp" name="gamemode_cp" value="0">Use this for Hardpoint domination?</boolean>
+<boolean key="gamemode_ctf" name="gamemode_ctf" value="0">Use this for Capture the flag?</boolean>
+<boolean key="gamemode_ctfp" name="gamemode_ctfp" value="0">Use this for Capture the flag pro?</boolean>
+<boolean key="gamemode_mfd" name="gamemode_mfd" value="0">Use this for Marked for death?</boolean>
+<boolean key="gamemode_mfdp" name="gamemode_mfdp" value="0">Use this for Marked for death pro?</boolean>
+<boolean key="gamemode_lts" name="gamemode_lts" value="0">Use this for Last Titan standing?</boolean>
+<boolean key="gamemode_wlts" name="gamemode_wlts" value="0">Use this for Wingman LTS?</boolean>
+<boolean key="gamemode_ps" name="gamemode_ps" value="0">Use this for Pilot skirmish?</boolean>
+<boolean key="gamemode_tdm" name="gamemode_tdm" value="0">Use this for Pilot hunter?</boolean>
+<boolean key="gamemode_ffa" name="gamemode_ffa" value="0">Use this for Free for all?</boolean>
+<boolean key="gamemode_scv" name="gamemode_scv" value="0">Use this for Scavenger?</boolean>
+-------- NOTES --------
+Place slightly above the ground to avoid getting stuck in the floor.
+</point>
+
+<!-- TODO: model="models/editor/playerstart.mdl" -->
+<point name="info_spawnpoint_human" color=".3 .3 1" box="-16 -16 0 16 16 72" model="models/editor/playerstart.obj">
+Used for respawning players.
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="spawn_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<boolean key="gamemode_at" name="gamemode_at" value="0">Use this for Attrition?</boolean>
+<boolean key="gamemode_cp" name="gamemode_cp" value="0">Use this for Hardpoint domination?</boolean>
+<boolean key="gamemode_ctf" name="gamemode_ctf" value="0">Use this for Capture the flag?</boolean>
+<boolean key="gamemode_ctfp" name="gamemode_ctfp" value="0">Use this for Capture the flag pro?</boolean>
+<boolean key="gamemode_mfd" name="gamemode_mfd" value="0">Use this for Marked for death?</boolean>
+<boolean key="gamemode_mfdp" name="gamemode_mfdp" value="0">Use this for Marked for death pro?</boolean>
+<boolean key="gamemode_lts" name="gamemode_lts" value="0">Use this for Last Titan standing?</boolean>
+<boolean key="gamemode_wlts" name="gamemode_wlts" value="0">Use this for Wingman LTS?</boolean>
+<boolean key="gamemode_ps" name="gamemode_ps" value="0">Use this for Pilot skirmish?</boolean>
+<boolean key="gamemode_tdm" name="gamemode_tdm" value="0">Use this for Pilot hunter?</boolean>
+<boolean key="gamemode_ffa" name="gamemode_ffa" value="0">Use this for Free for all?</boolean>
+<boolean key="gamemode_scv" name="gamemode_scv" value="0">Use this for Scavenger?</boolean>
+-------- NOTES --------
+Place slightly above the ground to avoid getting stuck in the floor.
+</point>
+
+<point name="info_spawnpoint_dropship_start" color=".3 .3 1" box="-16 -16 0 16 16 72" model="models/dev/mp_dropship_spawn_start.obj">
+Used for spawning player when match starts.
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="spawn_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<boolean key="gamemode_at" name="gamemode_at" value="0">Use this for Attrition?</boolean>
+<boolean key="gamemode_cp" name="gamemode_cp" value="0">Use this for Hardpoint domination?</boolean>
+<boolean key="gamemode_ctf" name="gamemode_ctf" value="0">Use this for Capture the flag?</boolean>
+<boolean key="gamemode_ctfp" name="gamemode_ctfp" value="0">Use this for Capture the flag pro?</boolean>
+<boolean key="gamemode_mfd" name="gamemode_mfd" value="0">Use this for Marked for death?</boolean>
+<boolean key="gamemode_mfdp" name="gamemode_mfdp" value="0">Use this for Marked for death pro?</boolean>
+<boolean key="gamemode_lts" name="gamemode_lts" value="0">Use this for Last Titan standing?</boolean>
+<boolean key="gamemode_wlts" name="gamemode_wlts" value="0">Use this for Wingman LTS?</boolean>
+<boolean key="gamemode_ps" name="gamemode_ps" value="0">Use this for Pilot skirmish?</boolean>
+<boolean key="gamemode_tdm" name="gamemode_tdm" value="0">Use this for Pilot hunter?</boolean>
+<boolean key="gamemode_ffa" name="gamemode_ffa" value="0">Use this for Free for all?</boolean>
+<boolean key="gamemode_scv" name="gamemode_scv" value="0">Use this for Scavenger?</boolean>
+</point>
+
+<point name="info_spawnpoint_dropship" color=".3 .3 1" box="-16 -16 0 16 16 72" model="models/dev/mp_dropship_spawn_start.obj">
+Used for spawning player when match starts.
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="spawn_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<boolean key="gamemode_at" name="gamemode_at" value="0">Use this for Attrition?</boolean>
+<boolean key="gamemode_cp" name="gamemode_cp" value="0">Use this for Hardpoint domination?</boolean>
+<boolean key="gamemode_ctf" name="gamemode_ctf" value="0">Use this for Capture the flag?</boolean>
+<boolean key="gamemode_ctfp" name="gamemode_ctfp" value="0">Use this for Capture the flag pro?</boolean>
+<boolean key="gamemode_mfd" name="gamemode_mfd" value="0">Use this for Marked for death?</boolean>
+<boolean key="gamemode_mfdp" name="gamemode_mfdp" value="0">Use this for Marked for death pro?</boolean>
+<boolean key="gamemode_lts" name="gamemode_lts" value="0">Use this for Last Titan standing?</boolean>
+<boolean key="gamemode_wlts" name="gamemode_wlts" value="0">Use this for Wingman LTS?</boolean>
+<boolean key="gamemode_ps" name="gamemode_ps" value="0">Use this for Pilot skirmish?</boolean>
+<boolean key="gamemode_tdm" name="gamemode_tdm" value="0">Use this for Pilot hunter?</boolean>
+<boolean key="gamemode_ffa" name="gamemode_ffa" value="0">Use this for Free for all?</boolean>
+<boolean key="gamemode_scv" name="gamemode_scv" value="0">Use this for Scavenger?</boolean>
+</point>
+
+<!-- TODO: model="models/dev/mp_titan_spawn_start.mdl" -->
+<point name="info_spawnpoint_titan_start" color=".3 .3 1" box="-70 -48 0 70 48 224" model="models/dev/mp_titan_spawn_start.obj">
+Used for spawning player when match starts.
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="spawn_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<boolean key="gamemode_at" name="gamemode_at" value="0">Use this for Attrition?</boolean>
+<boolean key="gamemode_cp" name="gamemode_cp" value="0">Use this for Hardpoint domination?</boolean>
+<boolean key="gamemode_ctf" name="gamemode_ctf" value="0">Use this for Capture the flag?</boolean>
+<boolean key="gamemode_ctfp" name="gamemode_ctfp" value="0">Use this for Capture the flag pro?</boolean>
+<boolean key="gamemode_mfd" name="gamemode_mfd" value="0">Use this for Marked for death?</boolean>
+<boolean key="gamemode_mfdp" name="gamemode_mfdp" value="0">Use this for Marked for death pro?</boolean>
+<boolean key="gamemode_lts" name="gamemode_lts" value="0">Use this for Last Titan standing?</boolean>
+<boolean key="gamemode_wlts" name="gamemode_wlts" value="0">Use this for Wingman LTS?</boolean>
+<boolean key="gamemode_ps" name="gamemode_ps" value="0">Use this for Pilot skirmish?</boolean>
+<boolean key="gamemode_tdm" name="gamemode_tdm" value="0">Use this for Pilot hunter?</boolean>
+<boolean key="gamemode_ffa" name="gamemode_ffa" value="0">Use this for Free for all?</boolean>
+<boolean key="gamemode_scv" name="gamemode_scv" value="0">Use this for Scavenger?</boolean>
+-------- NOTES --------
+Place slightly above the ground to avoid getting stuck in the floor.
+</point>
+
+<!-- TODO: model="models/dev/mp_titan_spawn_start.mdl" -->
+<point name="info_spawnpoint_titan" color=".3 .3 1" box="-70 -40 0 70 48 224" model="models/dev/mp_titan_spawn_start.obj">
+Used for spawning player when match starts.
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="spawn_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<boolean key="gamemode_at" name="gamemode_at" value="0">Use this for Attrition?</boolean>
+<boolean key="gamemode_cp" name="gamemode_cp" value="0">Use this for Hardpoint domination?</boolean>
+<boolean key="gamemode_ctf" name="gamemode_ctf" value="0">Use this for Capture the flag?</boolean>
+<boolean key="gamemode_ctfp" name="gamemode_ctfp" value="0">Use this for Capture the flag pro?</boolean>
+<boolean key="gamemode_mfd" name="gamemode_mfd" value="0">Use this for Marked for death?</boolean>
+<boolean key="gamemode_mfdp" name="gamemode_mfdp" value="0">Use this for Marked for death pro?</boolean>
+<boolean key="gamemode_lts" name="gamemode_lts" value="0">Use this for Last Titan standing?</boolean>
+<boolean key="gamemode_wlts" name="gamemode_wlts" value="0">Use this for Wingman LTS?</boolean>
+<boolean key="gamemode_ps" name="gamemode_ps" value="0">Use this for Pilot skirmish?</boolean>
+<boolean key="gamemode_tdm" name="gamemode_tdm" value="0">Use this for Pilot hunter?</boolean>
+<boolean key="gamemode_ffa" name="gamemode_ffa" value="0">Use this for Free for all?</boolean>
+<boolean key="gamemode_scv" name="gamemode_scv" value="0">Use this for Scavenger?</boolean>
+-------- NOTES --------
+Place slightly above the ground to avoid getting stuck in the floor.
+</point>
+
+<!-- TODO: model="models/dev/mp_titan_spawn_start.mdl" -->
+<point name="info_spawnpoint_droppod_start" color=".3 .3 1" box="-70 -40 0 70 48 224">
+Used for spawning NPCs in droppods when match starts.
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="spawn_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<boolean key="gamemode_at" name="gamemode_at" value="0">Use this for Attrition?</boolean>
+<boolean key="gamemode_cp" name="gamemode_cp" value="0">Use this for Hardpoint domination?</boolean>
+<boolean key="gamemode_ctf" name="gamemode_ctf" value="0">Use this for Capture the flag?</boolean>
+<boolean key="gamemode_ctfp" name="gamemode_ctfp" value="0">Use this for Capture the flag pro?</boolean>
+<boolean key="gamemode_mfd" name="gamemode_mfd" value="0">Use this for Marked for death?</boolean>
+<boolean key="gamemode_mfdp" name="gamemode_mfdp" value="0">Use this for Marked for death pro?</boolean>
+<boolean key="gamemode_lts" name="gamemode_lts" value="0">Use this for Last Titan standing?</boolean>
+<boolean key="gamemode_wlts" name="gamemode_wlts" value="0">Use this for Wingman LTS?</boolean>
+<boolean key="gamemode_ps" name="gamemode_ps" value="0">Use this for Pilot skirmish?</boolean>
+<boolean key="gamemode_tdm" name="gamemode_tdm" value="0">Use this for Pilot hunter?</boolean>
+<boolean key="gamemode_ffa" name="gamemode_ffa" value="0">Use this for Free for all?</boolean>
+<boolean key="gamemode_scv" name="gamemode_scv" value="0">Use this for Scavenger?</boolean>
+-------- NOTES --------
+Place slightly above the ground to avoid getting stuck in the floor.
+</point>
+
+<!-- TODO: model="models/dev/mp_titan_spawn_start.mdl" -->
+<point name="info_spawnpoint_droppod" color=".3 .3 1" box="-70 -40 0 70 48 224">
+Used for spawning NPCs in droppods.
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="spawn_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<boolean key="gamemode_at" name="gamemode_at" value="0">Use this for Attrition?</boolean>
+<boolean key="gamemode_cp" name="gamemode_cp" value="0">Use this for Hardpoint domination?</boolean>
+<boolean key="gamemode_ctf" name="gamemode_ctf" value="0">Use this for Capture the flag?</boolean>
+<boolean key="gamemode_ctfp" name="gamemode_ctfp" value="0">Use this for Capture the flag pro?</boolean>
+<boolean key="gamemode_mfd" name="gamemode_mfd" value="0">Use this for Marked for death?</boolean>
+<boolean key="gamemode_mfdp" name="gamemode_mfdp" value="0">Use this for Marked for death pro?</boolean>
+<boolean key="gamemode_lts" name="gamemode_lts" value="0">Use this for Last Titan standing?</boolean>
+<boolean key="gamemode_wlts" name="gamemode_wlts" value="0">Use this for Wingman LTS?</boolean>
+<boolean key="gamemode_ps" name="gamemode_ps" value="0">Use this for Pilot skirmish?</boolean>
+<boolean key="gamemode_tdm" name="gamemode_tdm" value="0">Use this for Pilot hunter?</boolean>
+<boolean key="gamemode_ffa" name="gamemode_ffa" value="0">Use this for Free for all?</boolean>
+<boolean key="gamemode_scv" name="gamemode_scv" value="0">Use this for Scavenger?</boolean>
+-------- NOTES --------
+Place slightly above the ground to avoid getting stuck in the floor.
+</point>
+
+<!-- TODO: model="models/editor/playerstart.mdl" -->
+<point name="info_spawnpoint_marvin" color=".3 .3 1" box="-16 -16 0 16 16 72">
+Used for spawning Marvins.
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="spawn_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<integer key="headtype" name="Head Type" value="0"> Head type to use</integer>
+<integer key="bodytype" name="Body Type" value="0"> Body type to use</integer>
+<boolean key="gamemode_at" name="gamemode_at" value="0">Use this for Attrition?</boolean>
+<boolean key="gamemode_cp" name="gamemode_cp" value="0">Use this for Hardpoint domination?</boolean>
+<boolean key="gamemode_ctf" name="gamemode_ctf" value="0">Use this for Capture the flag?</boolean>
+<boolean key="gamemode_ctfp" name="gamemode_ctfp" value="0">Use this for Capture the flag pro?</boolean>
+<boolean key="gamemode_mfd" name="gamemode_mfd" value="0">Use this for Marked for death?</boolean>
+<boolean key="gamemode_mfdp" name="gamemode_mfdp" value="0">Use this for Marked for death pro?</boolean>
+<boolean key="gamemode_lts" name="gamemode_lts" value="0">Use this for Last Titan standing?</boolean>
+<boolean key="gamemode_wlts" name="gamemode_wlts" value="0">Use this for Wingman LTS?</boolean>
+<boolean key="gamemode_ps" name="gamemode_ps" value="0">Use this for Pilot skirmish?</boolean>
+<boolean key="gamemode_tdm" name="gamemode_tdm" value="0">Use this for Pilot hunter?</boolean>
+<boolean key="gamemode_ffa" name="gamemode_ffa" value="0">Use this for Free for all?</boolean>
+<boolean key="gamemode_scv" name="gamemode_scv" value="0">Use this for Scavenger?</boolean>
+-------- NOTES --------
+Place slightly above the ground to avoid getting stuck in the floor.
+bodytype = 0, headtype = 0 == regular Marvin
+bodyType = 0, headType = 4 == regular Marvin with weird head (Wargames)
+bodyType = 3, headType = 0 == firefighter Marvin (Demeter)
+</point>
+
+<!-- TODO: model="models/signs/flag_base_pole_ctf.mdl" -->
+<point name="info_spawnpoint_flag" color=".3 .3 1" box="-8 -8 0 8 8 64" model="models/signs/flag_base_pole_ctf.obj">
+Used to spawn the flags in ctf.
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="flag_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+</point>
+
+<!-- info_hardpoint needs a special class I think -->
+<!-- NOTE: select a model from: models/communication/terminal_com_station*.mdl for r1 model -->
+<!-- or models/robots/mobile_hardpoint/mobile_hardpoint.mdl for r2 model -->
+<!-- TODO:
+    gamemode_at, cp, ffa, lh, sur, tday
+    hardpointFrontlineOverride, Yaw
+    hardpointName
+    nearTarget
+    target
+    triggerTarget
+-->
+<point name="info_hardpoint" color=".3 .3 1" box="-64 -64 0 64 64 72" model="models/robots/mobile_hardpoint/mobile_hardpoint.obj">
+Used to spawn the hardpoints in hardpoint domination.
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="hardpoint_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<string key="hardpointGroup" name="Hardpoint Group" value="A">Used to indicate the hardpoint name (A,B,C)</string>
+<real key="scale" name="Scale" value="1">Value used to scale the ents model, hitboxes DO NOT scale.</real>
+-------- NOTES --------
+Model must be set, and it can be anything
+</point>
+
+<point name="info_frontline" color=".3 .3 1" box="-8 -8 -8 8 8 8">
+Used to indicate the "frontlines" to NPCs (where they should go and shoot at eachother)
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="frontline_">UNIQUE Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<string key="group" name="Group" value="Hangar">Used to indicate which frontlines are linked together.</string>
+<real key="scale" name="Scale" value="1">Value used to scale the ents model, hitboxes DO NOT scale.</real>
+<boolean key="spectrepoint" name="Spectre Point" value="0">Used to indicate whether only Spectres should use this frontline entity. These should be used in combination with regular frontlines.</boolean>
+<boolean key="gamemode_at" name="gamemode_at" value="0">Use this for Attrition?</boolean>
+<boolean key="gamemode_cp" name="gamemode_cp" value="0">Use this for Hardpoint domination?</boolean>
+<boolean key="gamemode_ctf" name="gamemode_ctf" value="0">Use this for Capture the flag?</boolean>
+<boolean key="gamemode_ctfp" name="gamemode_ctfp" value="0">Use this for Capture the flag pro?</boolean>
+<boolean key="gamemode_mfd" name="gamemode_mfd" value="0">Use this for Marked for death?</boolean>
+<boolean key="gamemode_mfdp" name="gamemode_mfdp" value="0">Use this for Marked for death pro?</boolean>
+<boolean key="gamemode_lts" name="gamemode_lts" value="0">Use this for Last Titan standing?</boolean>
+<boolean key="gamemode_wlts" name="gamemode_wlts" value="0">Use this for Wingman LTS?</boolean>
+<boolean key="gamemode_ps" name="gamemode_ps" value="0">Use this for Pilot skirmish?</boolean>
+<boolean key="gamemode_tdm" name="gamemode_tdm" value="0">Use this for Pilot hunter?</boolean>
+<boolean key="gamemode_ffa" name="gamemode_ffa" value="0">Use this for Free for all?</boolean>
+<boolean key="gamemode_scv" name="gamemode_scv" value="0">Use this for Scavenger?</boolean>
+-------- NOTES --------
+Enough player and NPC deaths for a specific team will make the frontlines fall back for that team
+Should be used to divide the map in straight lines, with each line corresponding to a team
+So, for example, the left side of a map (near the starting milita spawn) should be ONLY militia info_frontlines
+And the right side, should be ONLY IMC info_frontlines
+Make sure to set each of the info_frontlines in the same line to the same group
+</point>
+
+<!--
+=============================================================================
+ ZIPLINE
+=============================================================================
+-->
+
+<!-- TODO: model="models/editor/axis_helper_thick.mdl" -->
+<point name="move_rope" color=".3 .3 1" box="-8 -8 -8 8 8 8">
+-------- KEYS --------
+<targetname key="targetname" name="Target Name" value="zipline_">The target name of the zipline</targetname>
+<targetname key="NextKey" name="Next Key" value="zipline_">The second point of the zipline</targetname>
+<boolean key="Zipline" name="Zipline">Set this to 1</boolean>
+<integer key="Subdiv" name="Subdivisions" value="0">Number of subdivisions between each rope segment. Higher values make smoother ropes, but are slower to render.</integer>
+<integer key="Slack" name="Slack">How much extra length the rope has (by default it has the length between its two endpoints in the editor).</integer>
+<integer key="MoveSpeed" name="Move Speed" value="64">Move Speed</integer>
+-------- NOTES --------
+You can also use move_rope and keyframe_rope to make decorative cables
+Titanfall ziplines use a generic texture, unlike the Yellow texture used in Apex
+Source Engine guides recommend using one move_rope then a series of keyframe_rope for each key
+IIRC move_rope ends can be used to create loose cable ends
+</point>
+
+<!--
+=============================================================================
+ CLIENT MENU ENT
+=============================================================================
+-->
+
+<list name="MenuTypes">
+    <item name="Camera" value="menu_camera_target"/>
+    <item name="Menu" value="menu_scene_ref"/>
+</list>
+
+<point name="info_target_clientside" color=".3 .3 1" box="-8 -8 -8 8 8 8">
+can be used to spawn the menu lobby in mp matches with the appropriate script names
+also can be used as a reference for clients
+this is basically a clientside target ent.
+-------- KEYS --------
+<targetname key="targetname" name="Target Name">The target name of the menu ent</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<MenuTypes key="script_name" name="Script Name" value="menu_scene_ref">The script name of the clientside ent</MenuTypes>
+-------- NOTES --------
+the clients have access to this target ent.
+</point>
+
+<!--
+=============================================================================
+ Props
+=============================================================================
+-->
+
+<!-- they have much more stuff than this -->
+<point name="prop_dynamic" color=".3 .3 1" box="-8 -8 -8 8 8 8">
+used to spawn prop_dynamic
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="">Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<string key="model" name="Model" value="models/dev/editor_ref.mdl">The model for the entity </string>
+<integer key="solid" name="Solid" value="6">the type of collision it has : 0 = no collision, 2 = bounding box, 6 = use vPhysics, 8 = hitboxes only</integer>
+<string key="editorclass" name="Editor Class" value="">The editorclass for the entity</string>
+<real key="scale" name="Scale" value="1">Value used to scale the ents model, hitboxes DO NOT scale.</real>
+</point>
+
+<point name="script_mover" color=".3 .3 1" box="-8 -8 -8 8 8 8">
+used to spawn mover script
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="">Target name</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+<string key="model" name="Model" value="models/dev/editor_ref.mdl">The model for the entity </string>
+<integer key="solid" name="Solid" value="6">the type of collision it has : 0 = no collision, 2 = bounding box, 6 = use vPhysics, 8 = hitboxes only</integer>
+<boolean key="SpawnAsPhysicsMover" name="Spawn As Physics Mover" value="0">set 1 for it to become a bad physics object</boolean>
+<integer key="path_speed" name="Path Speed" value="100">the speed at which the mover travels on its path</integer>
+<boolean key="leveledplaced" name="Leveled Placed" value="0">I think it activates its path idk</boolean>
+<string key="editorclass" name="Editor Class" value="">The editorclass for the entity</string>
+<real key="scale" name="Scale" value="1">Value used to scale the ents model, hitboxes DO NOT scale.</real>
+-------- NOTES --------
+Teamnum of 4 means no crushing of npcs/players when the mover is moving.
+</point>
+
+<!--
+=============================================================================
+ Reference Ents
+=============================================================================
+-->
+
+<!-- TODO: editorclasses:
+    weapon pickups: might require .rson targetting the script to spawn them in
+-->
+<point name="info_target" color=".3 .3 1" box="-8 -8 -8 8 8 8">
+target ent
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="">Target name</targetname>
+<string key="editorclass" name="Editor Class" value="">The editorclass for the entity</string>
+</point>
+
+<point name="script_ref" color=".3 .3 1" box="-8 -8 -8 8 8 8">
+ref script
+-------- KEYS --------
+<integer key="teamnum" name="Team number" value="-1">TEAM_ANY = -1; TEAM_BOTH = 4; TEAM_MILITIA = 3, TEAM_IMC = 2</integer>
+<targetname key="targetname" name="Target Name" value="">Target name</targetname>
+<string key="editorclass" name="Editor Class" value="">The editorclass for the entity</string>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Individual control of PITCH, YAW, and ROLL.</angles>
+</point>
+
+<!--
+=============================================================================
+ Trigger Ents
+=============================================================================
+-->
+
+<group name="trigger_hurt">
+Deals damage to entities
+-------- KEYS --------
+<string key="damageSourceName" name="Damage Source Name" value="fall">Damage type</string>
+<targetname key="targetname" name="Target Name" value="trigger_hurt_">Target name</targetname>
+<integer key="damage" name="Damage" value="0">Damage inflicted</integer>
+-------- SPAWNFLAGS --------
+<flag key="CLIENTS" name="Affects Players" bit="0">Give players a warning to return to the map</flag>
+<flag key="NPCS" name="Affects NPCs" bit="1">Might affect AI Minions &amp; Titans; need to test with navmeshes</flag>
+<flag key="BOTS" name="Disallow Bots" bit="12">Tell AI to stay out of here?</flag>
+-------- NOTES --------
+CLIENTS spawnflag must be set
+</group>
+
+<group name="trigger_out_of_bounds">
+Triggers the out of bounds timer when player is inside
+-------- KEYS --------
+<boolean key="startDisabled" name="Start Disabled" value="0">Starts inactive, can be activated later with a script</boolean>
+-------- SPAWNFLAGS --------
+<flag key="CLIENTS" name="Affects Players" bit="0">Give players a warning to return to the map</flag>
+<flag key="NPCS" name="Affects NPCs" bit="1">Might affect AI Minions &amp; Titans; need to test with navmeshes</flag>
+<flag key="BOTS" name="Disallow Bots" bit="12">Tell AI to stay out of here?</flag>
+-------- NOTES --------
+CLIENTS spawnflag must be set
+</group>
+
+<group name="trigger_multiple">
+-------- KEYS --------
+-------- SPAWNFLAGS --------
+-------- NOTES --------
+</group>
+
+<!--
+=============================================================================
+ Func_brush Ents
+=============================================================================
+-->
+
+<list name="TraverseTypes">
+    <item name="Over a low wall or window sill" value="0"/>
+    <item name="Down or up 40" value="1"/>
+    <item name="Down or up 64" value="2"/>
+    <item name="Across a gap of 250" value="3"/>
+    <item name="Down 128 (one way)" value="4"/>
+    <item name="Down 256 (one way)" value="5"/>
+    <item name="Spectre: jump 160" value="8"/>
+    <item name="Spectre: jump 320" value="9"/>
+    <item name="Spectre: jump 512" value="10"/>
+    <item name="Spectre: across 560" value="11"/>
+    <item name="Spectre: across 560, down 128" value="12"/>
+    <item name="Spectre: across 1072, down 256" value="13"/>
+    <item name="Spectre: window, down 160" value="14"/>
+    <item name="Spectre: window, down 256" value="15"/>
+</list>
+
+<point name="traverse" color="0.3 1 0.3" box="-8 -8 -8 8 8 8">
+A place where soldiers or spectres climb, drop or jump. Put it on the upper edge, with its angle pointing out over the
+drop. The map needs info_nodes above and below, and the package a traverse profile (tf1_traverse_profile.py).
+-------- KEYS --------
+<angles key="angles" name="Angles">Yaw points away from the upper floor.</angles>
+<TraverseTypes key="traverseType" name="Type" value="2">Which move to play. Pick the nearest height; on retail maps the real one differs by up to a third.</TraverseTypes>
+<targetname key="targetname" name="Name"></targetname>
+</point>
+
+<group name="func_occluder" color="1 0 1">
+</group>
+
+<point name="info_intermission" color="0.8 0.8 0.8" box="-8 -8 -8 8 8 8">
+Camera a connecting player looks through until they join a team. R1Delta does not start a match on a map without one.
+-------- KEYS --------
+<targetname key="targetname" name="Target Name" value="info_intermission_1">Name; retail maps use info_intermission_1.</targetname>
+<angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Where the camera looks.</angles>
+-------- NOTES --------
+Put it inside the map with a view of the play area. If the map has none, the compiler adds one at a pilot spawn.
+Keep the whole map within 16384 units of the origin on every axis: R1Delta does not load a larger one.
+</point>
+
+</classes>

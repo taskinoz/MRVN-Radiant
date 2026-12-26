@@ -81,8 +81,7 @@ client, 20–21 November 2026:
 
 Not yet verified in game: point and spot lights in the lightmap (the baker
 follows VRAD, so a `light` without `_quadratic_attn` has constant falloff),
-moving brush entities other than triggers, visibility culling with the
-fork's portals and cells, and multiplayer.
+moving brush entities other than triggers, and multiplayer.
 
 ## Seasons 0–3 compared
 
@@ -393,8 +392,8 @@ Fitted to surface names on five maps:
    of the 32-ray sky term (jagged bands show on some walls).
 2. **Brush entities.** `func_brush`, doors and movers work (see above).
 3. **Cells and portals.** Maps get several cells by default
-   ([below](#automatic-visibility-cells-26-december-2026)); how much they cull is
-   not measured. Trees allow 22-bit (4,194,303) node and reference indices.
+   ([below](#automatic-visibility-cells-26-december-2026)), and they cull
+   ([measured](#culling-measured-26-december-2026)). Trees allow 22-bit (4,194,303) node and reference indices.
 4. **Cubemaps.** Bake cubemaps and write `cubemaps.hdr.vtf` into the
    PAKFILE in the S3 format above.
 5. **Navigation.** R5 maps use separate navmesh files; see [RESPAWN_NAVMESH.md](RESPAWN_NAVMESH.md).
@@ -427,3 +426,24 @@ within one unit of an opaque brush. This also applies to maps with one cell.
 
 The town's first ground, `world/concrete/concrete_floor_01_cracked_bm`, was not drawn in either
 build; `world/concrete/dam_concrete_02` was. The cause was not looked into.
+
+### Culling, measured (26 December 2026)
+
+No convar locks world visibility in the Season 3 client, but it counts what it draws. `r5apex.exe` (R5Reloaded, SHA-256
+`3d0c8e3fd688f09b7e31466de515ed03a4215696256947c9f429b31bfdc59a45`) has TF2's world index builder at RVA `0x22cc..`
+and stores the frame's total at `0x266ED410`. The limit is 9,437,184 indices (`0x900000`, checked at `0x22ccca`),
+three times TF2's, and 2,048 batches. Reading that value from outside gives the count for each view.
+
+Share of a map's world indices submitted per view, at player height:
+
+| Map | World indices | Views | Median | 90th percentile | Highest |
+| --- | --- | --- | --- | --- | --- |
+| World's Edge | 7,524,882 | 80 | 26% | 74% | 94% |
+| Kings Canyon (Season 2) | 5,728,464 | 80 | 28% | 66% | 84% |
+| Test town, 214 cells | 134,106 | 60 | 34% | 79% | 100% |
+| Test town, one cell | 106,470 | 60 | 45% | 87% | 127% |
+
+One cell goes over 100% because the sky view draws the world a second time. Per view, cells submit 93% of the one-cell
+count at the median and under half in 12 of 60 views (the lowest is 2%). Views down open streets gain
+nothing and cost up to 24% more, as splitting meshes along cells adds triangles.
+Evidence: `F:/mrvn-light-ab/apex05/` (`count06.py`, `counts06.json`).

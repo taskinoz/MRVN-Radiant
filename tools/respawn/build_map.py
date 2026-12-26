@@ -46,8 +46,8 @@ EMPTY_PARTITION = b'ENTITIES01\n\x00'
 MARKER, MANIFEST = 'mrvn_build.json', 'build.json'
 STANDARD, WARNING, ERROR = 1, 2, 3  # message levels of remap's stream
 SETTINGS = {'name': str, 'version': str, 'title': str, 'description': str, 'basepath': str, 'remap_args': list, 'strict': bool,
-            'allow_leak': bool, 'ship': str, 'models': list, 'asset_source': str, 'level_pak': str, 'dependencies': list,
-            'loadscreen': str, 'paks': list, 'materials': str, 'profile': str}
+            'allow_leak': bool, 'ship': str, 'models': list, 'own_models': list, 'asset_source': str, 'level_pak': str, 'dependencies': list,
+            'loadscreen': str, 'paks': list, 'materials': str, 'stream': bool, 'profile': str}
 TOOLS = {  # name: (what it is for, places to look relative to a checkout)
     'remap': ('compiler', ('install/Release/remap.exe', 'install/remap.exe', 'install/remap')),
     'tf2vpk': ('models inside VPKs in the asset check', ('.local/respawn/tf2vpk.exe',)),
@@ -269,7 +269,7 @@ class Build:
         return path
 
     def models(self):
-        return [p for p in ((self.map.parent / m).resolve() for m in self.settings.get('models', ())) if p.is_dir()]
+        return [p for p in ((self.map.parent / m).resolve() for m in (*self.settings.get('models', ()), *self.settings.get('own_models', ()))) if p.is_dir()]
 
     def warn(self, text):
         self.warnings.append(text)
@@ -496,8 +496,22 @@ class Build:
             self.warn('no loading screen: RePak was not found (repak in tools.json)')
             screen = None
         stage_r5_map.build_package(self.bsp, package, self.level, tuple(self.settings.get('paks', stage_r5_map.DEFAULT_PAKS)),
-                                   self.minimap_folder(), screen, self.tools.get('repak'))
+                                   self.minimap_folder(), screen, self.tools.get('repak'), self.materials_apex())
         self.root = package
+
+    def materials_apex(self):
+        """The map's own RPak, from "materials" (a manifest of flowstate_materials.py) and "own_models" (folders with mdl/).
+
+        "models" is not packed: it usually holds collision taken from the game."""
+        import apex_materials
+        manifest, models = self.path('materials'), [(self.map.parent / m).resolve() for m in self.settings.get('own_models', ())]
+        if manifest is None and not models:
+            return []
+        if 'repak' not in self.tools:
+            raise BuildError('"materials" and "own_models" need RePak (repak in tools.json)')
+        entries = json.loads(manifest.read_text(encoding='utf-8')) if manifest else {}
+        return [apex_materials.build(entries, manifest.parent if manifest else self.map.parent, f'{self.level}_materials', self.out / 'materials',
+                                     self.tools['repak'], self.settings.get('stream', False), models)]
 
     def package_flowstate(self, package):
         import build_flowstate_map

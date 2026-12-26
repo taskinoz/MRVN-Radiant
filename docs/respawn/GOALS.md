@@ -1982,9 +1982,17 @@ shadows and trigger touch also work.
 
 ### Materials, models and packaging
 
-- [ ] **APEX-20 Custom assets** `[missing]`: custom textures, models and RPak
-  assets with cold-load closure, plus texture streaming and STARPaks. Map
-  materials currently have to be in an already loaded pak.
+- [x] **APEX-20 Custom assets** `[missing]`: custom textures, models and RPak
+  assets with cold-load closure, plus texture streaming and STARPaks.
+  - Done 26 December 2026: `apex_materials.py` ([notes](RESPAWN_APEX_MATERIALS.md)) writes the pak and its starpak from DDS
+    files and compiled models; `build_map.py` runs it. Opaque, masked, translucent, unlit and emissive materials.
+  - remap writes the texture streaming file (STBSP v8.1, [notes](RESPAWN_TEXTURE_STREAMING.md)), also for retail materials
+    and props, which are blurred without it.
+  - Checked in R5Reloaded: a room with seven own materials and an own model draws completely, with full-size mips
+    streamed from the starpak; `r5_dependencies.py --strict` finds nothing missing; it loads again after a retail map.
+    A room with retail walls and props is sharper with the streaming file than without.
+    Evidence: `F:/mrvn-light-ab/apex20/` (`own/a.png`, `own/b.png`, `lit.png`, `lit2.png`).
+  - Not covered: blended materials, and masked or glass materials on models.
 - [x] **APEX-21 RPak version coverage and GUID collision checks** `[missing]`.
   - Done 26 December 2026: `r5_dependencies.py LEVEL` checks an installed level. World materials,
     static props and entity models must be in a loaded pak; every reference of a custom pak must

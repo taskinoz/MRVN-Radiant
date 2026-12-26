@@ -60,6 +60,7 @@ says what was tested in game and what wasn't. The tools are indexed in
 | [RESPAWN_NORTHSTAR_TEST.md](RESPAWN_NORTHSTAR_TEST.md) | Quake E1M1 test mod |
 | [RESPAWN_MINECRAFT_PORTS.md](RESPAWN_MINECRAFT_PORTS.md) | Minecraft world converter (UMA, Glitch, Survival Games): terrain, glass, water, redstone |
 | [RESPAWN_SOURCE_PORTS.md](RESPAWN_SOURCE_PORTS.md) | Source 1 and CS2 converters (Trainstation, Jump Academy 2, Nuke) |
+| [RESPAWN_APEX_MATERIALS.md](RESPAWN_APEX_MATERIALS.md) | Your own materials, textures and models in Apex Season 3 |
 | [RESPAWN_TEXTURE_STREAMING.md](RESPAWN_TEXTURE_STREAMING.md) | Texture streaming in Titanfall 2 and Apex Season 3: the STBSP remap writes, and starpaks |
 | [RESPAWN_MATERIAL_TEMPLATES.md](RESPAWN_MATERIAL_TEMPLATES.md) | Translucent and alpha-tested world materials from retail Coliseum; decoding v7 paks |
 | [RESPAWN_BOX_GENESIS.md](RESPAWN_BOX_GENESIS.md) | Authored `mp_box` test yard |

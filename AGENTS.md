@@ -184,8 +184,9 @@ which refuses a mod that ships files outside its own id.
   retail ones, stay blurred. Models must be in the assets to be counted; `remap -stream map.bsp` writes
   it for a finished BSP ([notes](docs/respawn/RESPAWN_TEXTURE_STREAMING.md)). Keep the pak small (a 49 MB
   uncompressed one drew only low mips, 8 MB of BC1 was fine) or put large mips in a starpak.
-- **Apex S3:** RePak with Season 3 templates (`build_apex_coliseum_materials.py`), or any
-  material already in a loaded pak (`world/dev/dev_gray_512`). The game reads texture streaming data from the
+- **Apex S3:** `apex_materials.py` writes the pak from DDS files and your models, with the manifest that Flowstate uses
+  ([notes](docs/respawn/RESPAWN_APEX_MATERIALS.md)); `build_map.py` runs it. The level must load
+  `mp_rr_desertlands_64k_x_64k`, whose shader sets it names. Or use any material already in a loaded pak. The game reads texture streaming data from the
   loose `stbsp/<map>.stbsp`; remap writes the file and `stage_r5_map.py` puts it there.
 - **Flowstate:** `flowstate_materials.py` writes the pak from DDS files: opaque, masked,
   translucent and unlit materials, and static props. No retail data in it. Every material of the map must be in a loaded pak, or the client crashes.
@@ -200,7 +201,7 @@ which refuses a mod that ships files outside its own id.
 | Compile | `install/Release/remap.exe`; regression: `tools/respawn/compiler_regression.py` |
 | TF1/TF2 VPKs | `tf2vpk` (list, get); write with `tools/respawn/pack_vpk.py`. R1Delta's repacked TF1 VPKs (zstd, shared `delta_common` archive, BSPs in `mp_common`): tf2vpk with `tools/respawn/tf2vpk/r1delta.patch`, which also adds `pack --r1delta` |
 | TF2 RPaks (v7) | `rpak.py` and RSX read, RePak (r-ex, `adc52f7`) writes |
-| Apex RPaks (v8) | [RSX](https://github.com/r-ex/rsx) reads Season 3 and Flowstate. LegionPlus is the older fallback and crashed on Season 3 models. `rpak_apex.py` reads; RePak writes Season 3; `flowstate_materials.py` and `build_flowstate_map.py` write Season 30 |
+| Apex RPaks (v8) | [RSX](https://github.com/r-ex/rsx) reads Season 3 and Flowstate. LegionPlus is the older fallback and crashed on Season 3 models. `rpak_apex.py` reads; `apex_materials.py` (through RePak) writes Season 3; `flowstate_materials.py` and `build_flowstate_map.py` write Season 30 |
 | RMDL collision, raw models | RSX with `tools/respawn/rsx/rsx-cli.patch` (`--exportformat mdl_=3`) |
 | Prop editor copies | RSX Cast export, then `cast_to_obj.py` (`models/mdl/x.obj` beside `mdl/x.rmdl`) |
 | Model compilers | Season 3 RMDL: r5-model-compiler (`r5studiomdl`). MDL v53: r2-model-compiler (`r2studiomdl`); `tf1_models.py` uses it to port TF1 props. Season 30: `flowstate_props.py` converts S3 static props |
@@ -219,7 +220,7 @@ which refuses a mod that ships files outside its own id.
 | --- | --- | --- | --- | --- |
 | Compile | `remap -game titanfallonline` | `remap -game titanfall2` | `remap -game apexlegends` | `remap -game apexlegends`; `build_flowstate_map.py` makes the client BSP |
 | Read retail | `tf2vpk` on `vpk/*_dir.vpk` | `tf2vpk`; `rpak.py` / RSX for paks | RSX (`rpak_apex.py`) | RSX on the Season 30 client |
-| Materials | VMT + VTF, `build_tf1_package.py --base-vpk --asset-source` | RePak from templates, `texconv` to DDS | RePak, Season 3 templates | `flowstate_materials.py` |
+| Materials | VMT + VTF, `build_tf1_package.py --base-vpk --asset-source` | RePak from templates, `texconv` to DDS | `apex_materials.py` | `flowstate_materials.py` |
 | Models | retail MDL v52 (any map VPK, as for materials) or shipped loose; the packager checks a shipped MDL's materials and `.vvd`/`.dx11.vtx` | `r2studiomdl`; `tf1_models.py` ports TF1 props | `r5studiomdl` | `flowstate_props.py` |
 | Navigation | `build_tf1_ain.py` (AIN; `build_tf1_package.py` runs it) | `build_navmesh.py` | `build_navmesh.py` | `build_navmesh.py` |
 | Package | `build_tf1_package.py` | `build_northstar_test_mod.py`, `pack_vpk.py` | `stage_r5_map.py` | `build_flowstate_map.py` |

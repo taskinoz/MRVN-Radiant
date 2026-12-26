@@ -267,8 +267,7 @@ RTL pages and probes:
   checked, and no runtime probe has been run.
 
 **Missing:** point/spot light baking is not natively confirmed (the baker follows
-VRAD and a `light` without `_quadratic_attn` has constant falloff); static-light
-RTL/probe references are not reproduced; character lighting is untested;
+VRAD and a `light` without `_quadratic_attn` has constant falloff);
 props and patches do not occlude baked light.
 
 **Acceptance:** authored indoor/outdoor fixture with point, spot and sun lights;
@@ -295,8 +294,8 @@ before/after captures.
 
 CSM references include every shadow mesh plus shadow-casting props by object id,
 with light-space node bounds. The barrel now casts a sun shadow. Static lights
-are baked into plane A and probe SH; RTL slots and probe light references are
-for realtime lights only, as in Titanfall 2.
+are baked into plane A and linked from probes; RTL slots are for realtime lights
+only, as in retail (APEX-13).
 
 **Missing:** alpha-tested shadow streams, multi-environment stress, menu/gameplay
 isolation and controlled projected-shadow image comparison.

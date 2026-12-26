@@ -2118,6 +2118,44 @@ def apex_probe_placement_fixture(folder, command, reports, game):
                     'probes': {name: len(v) for name, v in placed.items()}, 'issues': []})
 
 
+def apex_probe_light_fixture(folder, command, reports, game):
+    """What Apex probes hold (APEX-13), as in retail S0-S3: harmonics with only the light
+    surfaces send back, so over open ground the linear part points down, about -1 times the
+    average, and a link to each local light, static ones too, whose direct light they leave out."""
+    path = folder / 'apex-probe-light.map'
+    path.write_text(
+        '{\n"classname" "worldspawn"\n' + box((-1024, -1024, -16), (1024, 1024, 0), 'bump') + '\n}\n'
+        + entity(classname='light_environment', origin='0 0 512', pitch='-60', angles='60 30 0',
+                 _light='255 255 255 300', _ambient='255 255 255 150')
+        + entity(classname='light', origin='600 600 96', _light='255 0 0 900', _distance='300', _fifty_percent_distance='150')
+        + entity(classname='info_player_start', origin='0 0 16', angles='0 0 0'), encoding='utf-8')
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    data, lumps = path.with_suffix('.bsp').read_bytes(), inspect(path.with_suffix('.bsp'))['lumps']
+
+    def payload(index):
+        return data[lumps[index]['offset']:lumps[index]['offset'] + lumps[index]['length']]
+    probes = list(struct.iter_unpack('<12h3hh4B4HI', payload(0x65)))
+    near, far = [], []
+    for x, y, z, index, _, _ in struct.iter_unpack('<3fIhH', payload(0x68)):
+        distance = math.dist((x, y, z), (600, 600, 96))
+        if distance < 150:
+            near.append(probes[index])
+        elif abs(x) < 400 and abs(y) < 400 and z < 200:
+            far.append(probes[index])
+    if not near or not far:
+        raise RuntimeError(f'Apex probe light fixture has {len(near)} probes at the light and {len(far)} in the open')
+    for probe in far:  # red x, y, z, average at 0-3; green at 4-7
+        if probe[7] <= 0 or not -1.5 < probe[6] / probe[7] < -0.7 or probe[14] < 8000 or probe[15] != 8192:
+            raise RuntimeError(f'Apex probe over open ground: {probe}')
+        if any(link != 0xFFFF for link in probe[20:24]):
+            raise RuntimeError(f'Apex probe links a light out of range: {probe}')
+    for probe in near:  # hardware light 0 is the sun; the light's direct red would exceed 1
+        if probe[20] != 1 or probe[16] != 255 or probe[3] > 8192:
+            raise RuntimeError(f'Apex probe beside a static light: {probe}')
+    reports.append({'game': game, 'fixture': 'apex-probe-light', 'probes': [len(near), len(far)], 'issues': []})
+
+
 def apex_bake_fixture(folder, command, reports, game):
     """Apex lightmap bake (APEX-19): a curved patch awning must shadow the floor
     below it without shadowing itself, and sunlight on that floor must bounce."""
@@ -2694,6 +2732,7 @@ textures/compat/trigger
             apex_viewportals_fixture(folder, command, reports, game)
             apex_alpha_shadow_fixture(folder, command, reports, game)
             apex_probe_placement_fixture(folder, command, reports, game)
+            apex_probe_light_fixture(folder, command, reports, game)
             apex_shadow_environments_fixture(folder, command, reports, game)
             apex_bake_fixture(folder, command, reports, game)
             spot_cone_fixture(folder, command, reports, game)

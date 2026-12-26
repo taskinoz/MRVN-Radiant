@@ -143,15 +143,13 @@ crashing; what was fixed is listed with its in-game evidence.
 | Mesh records (0x50) | After `triCount`: first vertex, last local vertex, vertex pool \| cubemap << 8, 0, 0, lightmap texel origin x, y, 0 (TF2's layout) | u32 offset, u32 count, type in the wrong field | A vertex count of 0 had made static lights wash the room white |
 | Lightmaps (0x62) | Plane A RGBM `srgb(rgb)·(a/255·3.984375+0.015625)`, baked static and bounced light, no direct sun or sky; plane B bent sky direction × cbrt(sky visibility), alpha = sun visibility | RGBE in both planes | Coloured static lights with falloff; sun patch and pillar shadow through a sky opening |
 | RTL (0x69, 0x7A), all seasons | Per page: u32 slot plane (four 6-bit slots, page byte), two BC5 visibility textures (slots 0/1, 2/3), one BC4 plane (zero); external sidecars omit the BC4 plane. Pages: 63 u16 hardware indices (world − ambients); 99.96% of retail slot lights lie within range under this reading | Not written | A realtime spot lights the floor with a realtime pillar shadow |
-| Probes (0x65) | 12 SH values, sky vector, sun visibility, 4 weights at +0x20, 4 hardware indices at +0x24 | Indices at +0x18, `0x96` as first index | Format matches; character lighting not yet checked in third person |
+| Probes (0x65) | 12 SH values, sky vector, sun visibility, 4 weights at +0x20, 4 hardware indices at +0x24 | Indices at +0x18, `0x96` as first index | Characters checked in third person ([contents](#what-a-probe-holds-26-december-2026)) |
 | Visibility (0x77–0x79, 0x25, 0x27) | One root per cell; internal nodes before leaves; unmixed child blocks; depth-first references; 0x25 subtree totals per internal node; 0x27 u16 per node | One ±50000 root, 8-bit count of every reference | 320 barrels all draw (the fork dropped objects past 255) |
 | CSM (0x63, 0x64) | u32 refs: every shadow mesh plus shadow-casting props by object id; light-space node bounds | Shadow meshes only | Barrels cast sun shadows |
 
-Static lights are baked into plane A and probe SH; RTL slots and probe light
-references are used for realtime lights only, as in Titanfall 2. Retail also
-lists static lights in RTL pages and probe references; giving static lights
-only RTL slots did not light surfaces with their colour or falloff, so that
-part of retail behaviour is not reproduced.
+Static lights are baked into plane A, and RTL slots go to realtime lights only,
+as in retail. Probes link both kinds
+([below](#what-a-probe-holds-26-december-2026)).
 
 Lump 0x61 (later seasons, header flag `0x08`) is a BC7 copy of the two
 lightmap planes, two textures per page; S3 maps do not have it.
@@ -181,13 +179,44 @@ visibility, and the CSM reference split. It changed these:
   Range has two light environments, so values are world − 2 (98.3% of slot
   lights within range); `HardwareLightIndex` already counts this way.
 - **Probes reference static lights too** (World's Edge: 805k static and
-  637k realtime references). The compiler still references realtime
-  lights only, because static lights are baked into the probe SH; whether
-  retail's SH excludes them is not known.
+  637k realtime references), and their SH excludes both. remap does the same
+  since 26 December 2026 ([below](#what-a-probe-holds-26-december-2026)).
 - **Cubemaps** are one VTF 7.5 in the PAKFILE: 256×256, one frame per
   cubemap, format 66 (Respawn-specific, about one byte per texel, probably
   BC6H), 9 mips, flags `0x420c`, and a `CMA` resource. The compiler does
   not write it yet.
+
+## What a probe holds (26 December 2026)
+
+Measured on Canyonlands S0, S1 and S2, the Firing Range and World's Edge; no code was found
+for it, so the scales are **fitted**.
+
+| Part | Retail S0-S3 |
+| --- | --- |
+| SH | Only light bounced off surfaces. No sky, no sun, no direct local light: under open sky the gradient points down, and beside a linked static light it is about 0.02 of that light |
+| Gradient / average, open ground | About -1 (Titanfall 1 and 2: exactly -2) |
+| Light links | The strongest four, static and realtime alike (World's Edge 804,946 and 637,149). Weight 255 on 94-97%. 2.3% of spot links are outside the cone |
+| Sun | 0 or 8192 on 94-99% |
+| RTL pages | List every static light, but no texel has a slot for one (0 of about 3.65 million slot entries on three maps) |
+| Plane A | Holds the direct light of static lights, at 1.0-1.1 times the predicted strength, and none of a realtime light |
+
+remap now bakes these with `Respawn::Bake::bakeProbes`, the Titanfall baker, with a linear
+factor of 2 instead of 4. Before, its SH also held sky, sun and static lights, which the engine
+adds again from the sky vector and the sun visibility.
+
+| Test town | Before | Now | World's Edge |
+| --- | --- | --- | --- |
+| Gradient / average, median | +0.72 | -1.08 | -0.97 |
+| Probe irradiance / plane A on walls | 3.57 | 0.96 | about 3 |
+
+The last row is open: retail's lightmap bounce looks like only 0.3-0.6 of what its own probes
+imply (the ratio is 1.4-1.7 on Canyonlands).
+
+In the R5Reloaded client the world looks the same with both compilers. A character near a static
+light takes its colour from the link alone, so the Season 3 engine honours static links. One that
+stands outside a red room is no longer tinted red. Season 30 stores static lights differently
+([RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md)). `apex_probe_light_fixture` in
+`compiler_regression.py` checks the rules. Evidence: `F:/mrvn-light-ab/apex13/`.
 
 ## Character lighting (26 November 2026)
 

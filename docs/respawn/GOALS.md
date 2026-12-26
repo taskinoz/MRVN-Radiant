@@ -1791,7 +1791,7 @@ shadows and trigger touch also work.
     lights, and up to 1.35 times in the spot's dim edge. The baked colour had been squared,
     because plane A is sRGB and remap wrote linear bytes; now both rooms have the same hue.
     Evidence: `.local/respawn/apex-baked-rt/` (`sheet34.png`; `before/`).
-- [ ] **APEX-13 Static-light RTL and probe references** `[missing]`: not
+- [x] **APEX-13 Static-light RTL and probe references** `[missing]`: not
   reproduced from retail.
   - 1 December 2026, probes: the parent record (0x04) is brush, 0, 0, first reference,
     references, first node, nodes (ours was shifted), and each reference names a cubemap.
@@ -1799,6 +1799,21 @@ shadows and trigger touch also work.
     In a room lit by static lights, crates that were black in R5Reloaded and Flowstate are
     lit (`.local/respawn/flowstate-map/probe2.png`, `s3-new.png`). Probes still do not
     reference static lights.
+  - Done 26 December 2026, from retail S0-S3 (Canyonlands S0-S2, Firing Range, World's
+    Edge). **RTL:** pages list static lights, but no texel gives one a slot (0 of 3.65
+    million), so there is nothing to reproduce. **Probes:** they link static and realtime
+    lights alike, and their harmonics hold only light bounced off surfaces. Ours held sky,
+    sun and static light as well, so characters got the first two twice. remap now bakes
+    Apex probes with the Titanfall baker. In a test town the gradient over the average is
+    -1.08 (retail -0.97, before +0.72).
+  - In the R5Reloaded client, same legend, before and after: a static light colours a
+    character through the link alone, and a character outside a red room is no longer red.
+  - **Flowstate:** Season 30 retail has no static links and keeps static light in the
+    harmonics; the converter now writes that. In the client, characters are lit by the static
+    light with either form (`fs-sheet.png`, links left, harmonics right). The two runs drew
+    different legends, so their brightness is not compared.
+    Numbers in [RESPAWN_APEX_S3.md](RESPAWN_APEX_S3.md#what-a-probe-holds-26-december-2026).
+    Evidence: `F:/mrvn-light-ab/apex13/` (`r-sheet.png`, `t-sheet.png`, old left, new right).
 - [x] **APEX-14 Light style** `[wrong]`: copied into the record without a
   retail check. Feeds ALL-09.
   - Done 27 November 2026: all 31,262 retail S0–S3 world lights have style 0.

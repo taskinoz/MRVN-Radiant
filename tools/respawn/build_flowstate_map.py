@@ -16,6 +16,7 @@ built for the Season 30 client; its name inside the mod becomes <map>.rpak. A na
 import argparse
 import io
 import json
+import math
 import re
 import struct
 import zipfile
@@ -31,6 +32,7 @@ PROBES, RTL, PAKFILE, MAP_REVISION = 0x65, 0x69, 0x28, 30
 TREES = (0x63, 0x77)  # shadow and visibility trees
 CUBEMAPS, CUBEMAP_SCALES, CUBE_FACE, CUBE_MIPS = 0x2a, 0x2b, 256, 9
 PROBE_V47, PROBE_V52 = 48, 44
+PROBE_REFERENCES, WORLD_LIGHTS = 0x68, 0x36
 SURFACE_NAMES = 0x0f
 # The client frees these once the level has started (as in Flowstate's own maps).
 TEMPORARY = {0x00, 0x02, 0x04, 0x0e, 0x18, 0x19, 0x1a, 0x1b, 0x23, 0x2a, 0x2b, 0x36, 0x53, 0x55, 0x66, 0x7a, 0x7b, 0x7d}
@@ -203,6 +205,61 @@ def server_bsp(path, lumps=None):
     return bytes(out)
 
 
+def season30_probes(probes, references, world_lights):
+    """Season 30 probe records (44 bytes) from Season 3's (48).
+
+    Season 3 links static lights from its probes; retail Season 30 maps link realtime lights
+    only and hold the static ones' direct light in the harmonics (average 1/4 of its strength,
+    gradient 1/2). A linked static light moves there. The links' weights say the probe sees it.
+    """
+    lights = []  # by hardware index: the world lights without the sky ambients
+    for at in range(0, len(world_lights) // 112 * 112, 112):
+        x, y, z, r, g, b, nx, ny, nz = struct.unpack_from('<9f', world_lights, at)
+        kind, = struct.unpack_from('<i', world_lights, at + 0x34)
+        inner, outer, exponent, radius, constant, linear, quadratic, flags = struct.unpack_from('<7fi', world_lights, at + 0x3c)
+        if kind != 5:
+            lights.append((kind, (x, y, z), (r, g, b), (nx, ny, nz), inner, outer, exponent, radius, constant, linear, quadratic, flags))
+    origins = {}
+    for x, y, z, index, _, _ in struct.iter_unpack('<3fIhH', references[:len(references) // 20 * 20]):
+        origins[index] = (x, y, z)
+    out = bytearray()
+    for n in range(len(probes) // PROBE_V47):
+        record = probes[n * PROBE_V47:n * PROBE_V47 + PROBE_V52]
+        weights, links = record[32:36], struct.unpack_from('<4H', record, 36)
+        static = [k for k in range(4) if weights[k] and links[k] < len(lights) and lights[links[k]][0] in (1, 2)
+                  and not lights[links[k]][11] & 8]
+        if not static or n not in origins:
+            out += record
+            continue
+        values = [v / 8192 for v in struct.unpack_from('<12h', record)]
+        for k in static:
+            kind, origin, colour, normal, inner, outer, exponent, radius, constant, linear, quadratic, flags = lights[links[k]]
+            delta = [a - b for a, b in zip(origin, origins[n])]
+            distance = math.sqrt(sum(v * v for v in delta))
+            if distance < 1 or radius > 0 and distance >= radius:
+                continue
+            toward = [v / distance for v in delta]
+            if flags & 0x20:  # remap's LocalLightFalloff
+                window = max(0.0, 1 - (distance / radius) ** 4) ** 2 if radius > 0 else 1.0
+                scale = window / (distance * distance + 1)
+            else:
+                scale = min(max(constant + linear * distance + quadratic * distance * distance, 0.0), 1.0)
+            if kind == 2:
+                cosine = -sum(a * b for a, b in zip(toward, normal))
+                cone = 1.0 if cosine >= inner else max(0.0, (cosine - outer) / (inner - outer)) if inner > outer else 0.0
+                scale *= cone ** exponent if exponent > 0 else cone
+            scale *= weights[k] / 255
+            for channel in range(3):
+                for axis in range(3):
+                    values[channel * 4 + axis] += colour[channel] * scale * toward[axis] / 2
+                values[channel * 4 + 3] += colour[channel] * scale / 4
+        kept = [k for k in range(4) if weights[k] and k not in static]
+        out += struct.pack('<12h', *(min(max(round(v * 8192), -32768), 32767) for v in values)) + record[24:32]
+        out += bytes([weights[k] for k in kept] + [0] * (4 - len(kept)))
+        out += struct.pack('<4H', *([links[k] for k in kept] + [0xffff] * (4 - len(kept))))
+    return bytes(out)
+
+
 def client_lumps(lumps):
     """(v52 lump bytes, v52 header lengths) from v47 lumps."""
     out = {i: data for i, data in lumps.items() if i != PAKFILE}  # cubemaps are RPak assets in Season 30
@@ -210,7 +267,7 @@ def client_lumps(lumps):
         data = out[PROBES]
         if len(data) % PROBE_V47:
             raise FormatError('unexpected light probe size')
-        out[PROBES] = b''.join(data[k:k + PROBE_V52] for k in range(0, len(data), PROBE_V47))
+        out[PROBES] = season30_probes(data, lumps.get(PROBE_REFERENCES, b''), lumps.get(WORLD_LIGHTS, b''))
     for tree in TREES:
         # v47 indices are 22 bits under two flag bits; v52 reads 24 bits and has no flags.
         data = bytearray(out.get(tree, b''))

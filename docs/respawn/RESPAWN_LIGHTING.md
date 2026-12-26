@@ -1116,8 +1116,11 @@ slope of mostly 0.7-1.3 (Colony, Kodai; `bakedper.py`), so the direct part is ri
 ### Character probes
 
 The harmonics hold only light from surfaces; the engine adds sky through the sky vector.
-Average = k x mean(L), linear part = 3 k x mean(L w), k = 0.25 (**fitted**: 0.25 on Stacks,
-0.21 on Township). remap's average had been 6-11 times retail's, with the linear part pointing
+Average = k x mean(L), linear part = 4 k x mean(L w), k = 0.25 (**fitted**: 0.25 on Stacks,
+0.21 on Township). The 4 was 3 until 26 December 2026: over open ground retail's vertical
+gradient is exactly -2.00 times the average on every TF1 and TF2 map checked, which only 4
+gives (a built town went from -1.51 to -2.02). Apex uses 2
+([notes](RESPAWN_APEX_S3.md#what-a-probe-holds-26-december-2026)). remap's average had been 6-11 times retail's, with the linear part pointing
 at the sky, which made props too bright.
 
 | | Township | Stacks | Colony | Kodai |

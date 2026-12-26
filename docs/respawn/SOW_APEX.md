@@ -192,8 +192,8 @@ emits exactly one cell (`EmitCells`) and only sky portals (`EmitPortals`), so th
 retail-shaped tree encoding is validated but multi-cell topology is not.
 
 **Missing:** broad authored geometry, water, moving props, projectile traces,
-authored portal graphs, large multi-cell culling measurement, and exact BVH field
-parity.
+and exact BVH field parity. Culling is
+[measured](RESPAWN_APEX_S3.md#culling-measured-26-december-2026).
 
 **Acceptance:** native trace suite on an authored large map with several cells;
 matched retail comparison; record all contents values and harness reports.

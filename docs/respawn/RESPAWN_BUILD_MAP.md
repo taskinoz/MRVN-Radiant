@@ -45,6 +45,9 @@ step is skipped with a warning, and the build still finishes:
 **Build and package for ...** builds; **Build and put in ...** also stages the mod. The compile output and the
 script's messages appear in the editor's console, errors in red. `python` must be on `PATH`.
 
+The menu offers the targets of the game chosen in the editor. For R1Delta choose **Titanfall 1 (R1Delta)**, for
+Titanfall Online choose **Titanfall Online**; both open the same maps.
+
 If you changed the build menu before, the editor keeps your own copy and does not show the new entries. Copy them
 from the gamepack's `default_build_menu.xml`.
 

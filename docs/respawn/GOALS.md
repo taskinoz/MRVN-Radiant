@@ -122,11 +122,20 @@ because a retail-complete map needs AI and titan navigation.
     `entities.ent` lacks: 45 (TitanfallOnline, from TF1), 71 (Titanfall2) and
     76 (ApexLegends). It lists each retail key, with a default only where most
     retail entities share the value.
-  - Still open: key meanings, spawnflags and editor models. Radiant loading
-    them is not yet checked (HV-03).
-- [ ] **ALL-07 Separate TF1 gamepack** `[missing]`: TF1 and TFO share the
+  - Radiant lists every class of each gamepack with no XML error (HV-03).
+  - Still open: key meanings, spawnflags and editor models.
+- [x] **ALL-07 Separate TF1 gamepack** `[missing]`: TF1 and TFO share the
   `TitanfallOnline` gamepack. R1Delta requires things TFO doesn't, such as
   `info_intermission`, the ±16384 envelope and per-map model VPKs.
+  - Done 26 December 2026: **Titanfall 1 (R1Delta)** is its own game in the
+    editor, with the R1Delta build entries and a hand-written
+    `info_intermission` that states both rules. Titanfall Online keeps its own
+    entries. Map format, compiler game and the other 67 classes are the same;
+    `test_gamepacks.py` fails if the two packs drift apart. Per-map model VPKs
+    no longer matter: R1Delta 5.0.10 mounts all of them.
+  - Opened in the editor: 68 of 68 classes listed, no XML error, and each
+    pack's Build menu shows its own two entries
+    (`F:/mrvn-light-ab/bm/all07*`, `all07-menus.png`).
 - [ ] **ALL-08 Asset browsers** `[missing]`: browse and place retail materials
   and models from VPK (TF1/TFO), RPak v7 (TF2) and RPak v8 (Apex) without
   extracting them by hand. Apex props need RSX Cast exports converted with
@@ -1686,7 +1695,7 @@ shadows and trigger touch also work.
       both, and levels load after each other (`F:/mrvn-light-ab/apex05`: `cells05.py`, `fs.py`, `seq.py`).
     - Light probes no longer land inside walls.
     - How much is culled is APEX-06.
-- [ ] **APEX-06 Authored portal graphs and culling** `[missing]`: measure
+- [x] **APEX-06 Authored portal graphs and culling** `[missing]`: measure
   culling on a large multi-cell map.
   - Progress 27 November 2026: world meshes now split along the cells, so
     culling can work at all.
@@ -1698,6 +1707,10 @@ shadows and trigger touch also work.
   - Still open: measuring culling in game. `cl_updatevisibility 0` freezes
     nothing visible in the S3 client, so this needs a draw-call capture
     (see HV-04).
+  - **Closed 26 December 2026** in R5Reloaded. The client's own count of submitted world indices can be read from its
+    memory, so no capture is needed. On the test town (214 cells) the median view submits 34% of the world, against 26% on
+    World's Edge and 28% on Kings Canyon. Against one cell, 12 of 60 views submit less than half
+    ([numbers](RESPAWN_APEX_S3.md#culling-measured-26-december-2026)).
 - [x] **APEX-07 BVH field parity** `[unproven]`: the tree encoding has the
   retail shape, but exact field parity isn't checked.
   - Done 26 December 2026: compared with five retail maps. Unused slots, surface types
@@ -2170,8 +2183,6 @@ otherwise.
 
 | Item | What's needed | Blocks |
 | --- | --- | --- |
-| HV-03 | Open each gamepack in MRVN-Radiant and check the generated `retail_entities.ent` loads | ALL-06 |
-| HV-04 | A RenderDoc/PIX draw-count capture of the Apex cell fixture, or a convar that locks visibility | APEX-06, making multi-cell the default |
 | TF1-24 | Several people to play a session on a custom TF1/TFO map together | TF1-24 |
 | TF2-28, APEX-26 | The same on a custom Northstar map and a custom Apex map, each player with their own account | Multiplayer half of TF2-28, APEX-26 |
 
@@ -2203,7 +2214,7 @@ answered.
   pools look steady across the four style-2 frames (columns 2–5) and match the
   baseline (column 1).
   - Confirmed by the user, 27 November 2026: the lights look steady.
-- [ ] **HV-04 Draw-call capture for Apex culling**: R5Reloaded S3 has no
+- [x] **HV-04 Draw-call capture for Apex culling** (no longer needed, 26 December 2026: APEX-06 reads the client's own count): R5Reloaded S3 has no
   convar that locks world visibility. To prove multi-cell culling (APEX-06),
   capture a frame of `.local/respawn/apex-cells-20261127/cells` (staged as
   `mp_mrvn_cells`) in RenderDoc or PIX from room A facing the end wall, and
@@ -2231,6 +2242,10 @@ answered.
       a fog-free `sky_camera`, which is how retail S3 renders its sky.
     - Rebuilt with it (`envs-sky`, `shot-sky/contact.png`), the sky shows the
       backdrop room in every view, with no stale frame.
-- [ ] **HV-03 Editor entity definitions**: open MRVN-Radiant with each gamepack
+- [x] **HV-03 Editor entity definitions**: open MRVN-Radiant with each gamepack
   (TitanfallOnline, Titanfall2, ApexLegends) and check that the entity list
   loads with the new `retail_entities.ent` classes and no XML errors.
+  - Checked 26 December 2026 by reading the class list of a running editor:
+    Titanfall2 94 of 94, TitanfallOnline 68 of 68, ApexLegends 78 of 78, no
+    XML error in the log. Control: the earlier TitanfallOnline `entities.ent`
+    without `</classes>` does log one (`F:/mrvn-light-ab/bm/hv03*`).

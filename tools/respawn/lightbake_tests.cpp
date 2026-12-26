@@ -592,6 +592,42 @@ int main() {
         }
         require(low == -1024 && high == 1040 && cloud[top].z == 16, "The box grows by the margin, the highest probe stays on top");
 
+        // Drawn models: a 2x2 sheet whose texture is solid only at u < 0.5, scaled and turned.
+        {
+            auto sheet = std::make_shared<TriangleMesh>();
+            const int leaf = sheet->addCutout({2, 1, {1, 0}});
+            const V3 a[3] = {{0, 0, 0}, {2, 0, 0}, {2, 2, 0}}, b[3] = {{0, 0, 0}, {2, 2, 0}, {0, 2, 0}};
+            const double ua[3][2] = {{0, 0}, {1, 0}, {1, 1}}, ub[3][2] = {{0, 0}, {1, 1}, {0, 1}};
+            sheet->add(a, ua, leaf);
+            sheet->add(b, ub, leaf);
+            sheet->finish();
+            // Model x runs along world y, y along -x, all ten times larger.
+            const V3 axes[3] = {{0, 10, 0}, {-10, 0, 0}, {0, 0, 10}};
+            Brush hull = box({-20, 0, 40}, {0, 20, 60});
+            hull.standIn = true;
+            Occluders scene({hull});
+            require(!scene.blocked({-10, 5, 0}, {-10, 5, 100}), "A stand-in brush blocks no light");
+            require(scene.inside({-10, 10, 50}), "A stand-in brush is still solid");
+            scene.addModels({MeshInstance(sheet, {0, 0, 50}, axes)});
+            require(scene.blocked({-10, 5, 0}, {-10, 5, 100}), "The solid half of the sheet blocks");
+            require(scene.blocked({-10, 5, 100}, {-10, 5, 0}), "It blocks from the other side too");
+            require(!scene.blocked({-10, 15, 0}, {-10, 15, 100}), "The hole lets light through");
+            require(!scene.blocked({-10, 25, 0}, {-10, 25, 100}), "Beside the sheet is open");
+            require(!scene.blocked({-10, 5, 0}, {-10, 5, 49}), "A segment that ends before the sheet is open");
+            require(!scene.blocked({-10, 5, 50}, {-10, 5, 100}), "A ray that starts on the sheet leaves it");
+            // Below a ceiling, a gather ray that a drawn model stops brings nothing.
+            const auto rays = [&](V3 from) {
+                Occluders room({box({-100, -100, 100}, {100, 100, 110})});
+                room.addModels({MeshInstance(sheet, {0, 0, 50}, axes)});
+                int found = 0;
+                gatherRays(from, {0, 0, 1}, room, 64, 1000, 1, false, [&](int, V3, V3) { ++found; });
+                return found;
+            };
+            require(rays({-10, 5, 49.5}) < 10 && rays({-10, 5, 51}) > 30, "A drawn model stops bounced light");
+            const std::vector<int> own{~0};
+            require(!scene.blocked({-10, 5, 0}, {-10, 5, 100}, &own), "A model can be ignored");
+        }
+
         std::cout << "Lightmap bake tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

@@ -131,6 +131,7 @@ void Titanfall::EmitEntity(const entity_t &e) {
     StringOutputStream  data;
     data << "{\n";
     for (const epair_t &pair : e2.epairs) {  // e2 to get editorclass changes
+        if (striEqualPrefix(pair.key.c_str(), "_remap_")) continue;  // compiler hints (18 MB on Angel City)
         data << "\"" << pair.key.c_str() << "\" \"" << pair.value.c_str() << "\"\n";
     }
     data << "}\n";

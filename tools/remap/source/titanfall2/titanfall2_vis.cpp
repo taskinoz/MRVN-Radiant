@@ -25,10 +25,12 @@
 #include "../model.h"
 #include "../bspfile_abstract.h"
 #include "titanfall2.h"
+#include "../respawn/lightbake.h"
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <memory>
 
 /*
     SetUpGameLump()
@@ -164,7 +166,50 @@ struct PropModel {
     MinMax bounds;
     Vector3 illumination{0, 0, 0};
     std::vector<PhyPiece> pieces;
+    std::shared_ptr<const Respawn::Bake::TriangleMesh> drawn;  // Titanfall 1 only
 };
+
+/*
+    DrawnModel()
+    The model's triangles as light blockers: solid materials, and cut-out ones where their
+    texture is solid. Glass and effects block nothing, nor does a material without an image:
+    nothing says that it is solid (Angel City's haze shells would shade the whole city).
+*/
+std::shared_ptr<const Respawn::Bake::TriangleMesh> DrawnModel(const char *model) {
+    auto mesh = std::make_shared<Respawn::Bake::TriangleMesh>();
+    std::map<const shaderInfo_t *, int> cutouts;
+    for (const AssMeshWalker *part : LoadModelWalker(model, 0)) {
+        const shaderInfo_t *shader = ShaderInfoForShader(part->getShaderName());
+        if (shader->compileFlags & (C_TRANSLUCENT | C_NODRAW)) continue;
+        int cutout = -1;
+        const image_t *image = shader->shaderImage;
+        if (!image || !image->pixels || strEqual(image->name.c_str(), DEFAULT_IMAGE)) continue;
+        if ((shader->compileFlags & C_ALPHASHADOW) && image->width > 0 && image->height > 0) {
+            const auto [entry, isNew] = cutouts.try_emplace(shader, -1);
+            if (isNew) {
+                Respawn::Bake::Cutout holes;
+                holes.width = image->width;
+                holes.height = image->height;
+                holes.solid.resize(std::size_t(image->width) * image->height);
+                for (std::size_t i = 0; i < holes.solid.size(); ++i) holes.solid[i] = image->pixels[i * 4 + 3] >= 128;
+                entry->second = mesh->addCutout(std::move(holes));
+            }
+            cutout = entry->second;
+        }
+        part->forEachFace([&](const Vector3 (&xyz)[3], const Vector2 (&st)[3]) {
+            Respawn::Bake::V3 p[3];
+            double uv[3][2];
+            for (int i = 0; i < 3; ++i) {
+                p[i] = {xyz[i].x(), xyz[i].y(), xyz[i].z()};
+                uv[i][0] = st[i].x();
+                uv[i][1] = st[i].y();
+            }
+            mesh->add(p, uv, cutout);
+        });
+    }
+    mesh->finish();
+    return mesh->size() ? mesh : nullptr;
+}
 
 const PropModel &LoadPropModel(const char *model) {
     static std::map<std::string, PropModel> cache;
@@ -181,6 +226,7 @@ const PropModel &LoadPropModel(const char *model) {
         phy.replace(phy.size() - 4, 4, ".phy");
         if (MemBuffer file = vfsLoadFile(phy.c_str())) out.pieces = ReadPhyPieces(file, true);
     }
+    if (g_game->bspVersion == 29) out.drawn = DrawnModel(model);
     return out;
 }
 }
@@ -207,12 +253,16 @@ bool Titanfall2::GameModelBounds(const char *model, const Matrix4 &transform, Mi
     (props whose probe is not shared with others: angel_city, corporate, colony and wargames in
     TF1, stacks, township and colony02 in TF2). studiomdl's default for that is the model's middle.
 
-    The prop's collision model shadows baked sun and bounce (TF2-13), as Source's VRAD does by
-    default, unless the prop is flagged 0x10 (no shadow) or the entity sets "disableshadows".
-    Retail's sun masks agree with collision models and not with render meshes: Colony's
-    atmosphere shell has no collision model and blocks no sun in retail, a fir's collision is
-    its trunk, and a crate's is its box. Titanfall 1 does the same: on four maps 89-90% of the
-    texels that only a prop's hull hides from the sun are dark.
+    In Titanfall 2 the prop's collision model shadows baked sun and bounce (TF2-13), as Source's
+    VRAD does by default, unless the prop is flagged 0x10 (no shadow) or the entity sets
+    "disableshadows". Retail's sun masks agree with collision models and not with render meshes:
+    Colony's atmosphere shell has no collision model and blocks no sun in retail, a fir's
+    collision is its trunk, and a crate's is its box.
+
+    Titanfall 1 uses the drawn model instead (VRAD's -StaticPropPolys and -TextureShadows). On
+    Angel City, Fracture and Airbase 98-100% of the texels whose sun ray meets a solid part of
+    one are dark in retail, leaves and models without collision included; translucent shells and
+    props flagged 0x10 let the sun through. A model that is not in the assets keeps its hulls.
 */
 void Titanfall2::EmitPropLighting(const char *model, const Matrix4 &transform, const MinMax &bounds,
                                   const Vector3 *lightingOrigin, bool shadows) {
@@ -222,12 +272,13 @@ void Titanfall2::EmitPropLighting(const char *model, const Matrix4 &transform, c
         : loaded.hasIllumination ? matrix4_transformed_point(transform, loaded.illumination)
         : (bounds.mins + bounds.maxs) * 0.5f);
     const std::size_t firstHull = Titanfall2::PropOccluderHullCount();
+    Titanfall2::Bsp::propModels.push_back(shadows && loaded.drawn ? Titanfall2::AddPropOccluderModel(loaded.drawn, transform) : -1);
     for (const PhyPiece &piece : loaded.pieces) {
         if (!shadows) break;
         std::vector<Vector3> world;
         world.reserve(piece.points.size());
         for (const Vector3 &point : piece.points) world.push_back(matrix4_transformed_point(transform, point));
-        Titanfall2::AddPropOccluderHull(world, piece.triangles);
+        Titanfall2::AddPropOccluderHull(world, piece.triangles, loaded.drawn != nullptr);
     }
     Titanfall2::Bsp::propHulls.push_back({firstHull, Titanfall2::PropOccluderHullCount() - firstHull});
 }

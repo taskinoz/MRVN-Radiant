@@ -200,14 +200,16 @@ def materials_from_vpk(library, files, work):
             shader, base_keys, _ = parse_vmt(base.decode('latin-1'))
             keys = {**base_keys, **keys}
         image = textures.get(f"materials/{norm(keys.get('$basetexture', '')).removesuffix('.vtf')}.vtf")
-        world = 'lightmapped' in shader or shader.startswith(('worldvertex', 'unlit', 'water'))
-        if image is None or not world and 'vertexlit' not in shader:
+        world = ('lightmapped' in shader or shader.startswith(('worldvertex', 'unlit', 'water'))) and not name.startswith('models/')
+        see_through = '1' in (keys.get('$translucent'), keys.get('$additive'))
+        # Effects on models, such as light shafts ("Basic"), only so that remap knows they cast no shadow.
+        if image is None or not world and not shader.startswith(('vertexlit', 'unlit')) and not see_through:
             continue
         try:
             picture = read_vtf(image.read_bytes())
         except (ValueError, IndexError):
             continue
-        library.material(name, picture, None, norm(keys.get('$surfaceprop', '')), keys.get('$alphatest') == '1', keys.get('$translucent') == '1', model=not world)
+        library.material(name, picture, None, norm(keys.get('$surfaceprop', '')), keys.get('$alphatest') == '1', see_through, model=not world)
 
 
 def run_rsx(rsx, pak, folder, *options):

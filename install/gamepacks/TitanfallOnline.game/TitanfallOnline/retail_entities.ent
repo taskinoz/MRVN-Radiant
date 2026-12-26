@@ -462,8 +462,8 @@ Retail class: 5 in 5 map(s) (mp_angel_city, mp_colony, mp_fracture, mp_lagoon, .
 <string key="_ambient" name="_ambient" value="">Colour and strength of the light from the sky. remap reads it. Set on 5 of 5; 5 distinct value(s).</string>
 <color key="_light" name="_light" value="">Colour and brightness: red green blue (0-255) and strength. Set on 5 of 5; 5 distinct value(s).</color>
 <angles key="angles" name="angles" value="">Direction as pitch, yaw, roll in degrees. Set on 5 of 5; 5 distinct value(s).</angles>
-<string key="cloudmask" name="cloudmask" value="">Texture of the moving cloud shadows. Set on 5 of 5; 5 distinct value(s).</string>
-<string key="cloudoffset" name="cloudoffset" value="">Position and scale of the cloud mask. (Inferred.) Set on 5 of 5; 5 distinct value(s).</string>
+<string key="cloudmask" name="cloudmask" value="">Texture of the cloud shadows, laid across the map along the sun. Set on 5 of 5; 5 distinct value(s).</string>
+<string key="cloudoffset" name="cloudoffset" value="">Top left corner (x y z) of the cloud mask and its width in units. Set on 5 of 5; 5 distinct value(s).</string>
 <real key="pitch" name="pitch" value="">Up and down angle in degrees, down is negative. It wins over the pitch in angles. Set on 5 of 5; 5 distinct value(s).</real>
 <integer key="shadows" name="shadows" value="1">1 lets the sun cast shadows. (Inferred.) Set on 5 of 5; 1 distinct value(s).</integer>
 <string key="spawnclass" name="spawnclass" value="reLight">Editor group of the entity (reLight, reEffect, ...). Not found in the games' code. Set on 5 of 5; 1 distinct value(s).</string>

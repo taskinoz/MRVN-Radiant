@@ -946,7 +946,8 @@ with props 0.02, without 0.65), and retail's SKY A halves there. But Colony's su
 near zero in remap everywhere: its atmosphere shell (`mp_colony_atmosphere01.mdl`, flags
 `0x4`, 14,000 units across) blocked the sun, and retail's do not. The shell has no
 collision model. Source's VRAD shadows static props with their collision models unless run
-with `-StaticPropPolys`, and MDL v53 embeds the PHY (found by its header: size 16, id 0,
+with `-StaticPropPolys` (which is what Titanfall 1's bake looks like,
+[below](#titanfall-1-against-retail-27-december-2026)), and MDL v53 embeds the PHY (found by its header: size 16, id 0,
 solid count, the MDL's checksum). Its convex pieces match the hull bounds; a fir's is its
 trunk, a crate's its box. Sun masks against retail per 16-unit bin (mean error, correlation):
 
@@ -1108,7 +1109,8 @@ slope of mostly 0.7-1.3 (Colony, Kodai; `bakedper.py`), so the direct part is ri
 ### Bounced light
 
 - Bounces are solved on the radiance grid until they converge (worldspawn `_bounces` caps them).
-- Static props reflect as well as block: `_propalbedo`, default 0.08, the mean colour of the
+- Static props reflect as well as block (not in Titanfall 1, see
+  [below](#titanfall-1-against-retail-27-december-2026)): `_propalbedo`, default 0.08, the mean colour of the
   props' textures (0.079-0.089 on four maps). It was 0.3, fitted to a wrong decode. TF2 leaves TEXTURE_DATA reflectivity
   at zero, so the BSP does not hold retail's values.
 - `_albedoscale` multiplies the world's reflectance (default 1).
@@ -1538,7 +1540,8 @@ Evidence there too: `pprobe.py`, `pp7.py`, `pp8.py`, `s3prop.py`, `p6/`.
   need a recompile. TF1 and Apex retail do store 0.
 - A prop set into a wall or floor had its probe inside the solid and drew black. The probe now moves
   to the nearest free point within 64 units. Of the props on Stacks, 133 were dark only in remap's
-  build and 18 are now. TF1 is unchanged: retail TF1 has such black props too.
+  build and 18 are now. TF1 follows the same rule
+  ([below](#titanfall-1-against-retail-27-december-2026)).
 
 Stacks in Northstar, seven cameras, difference from the retail BSP (sRGB):
 
@@ -1552,6 +1555,82 @@ Stacks in Northstar, seven cameras, difference from the retail BSP (sRGB):
 Two captures of one build differ by 0.001-0.006. Bounce uses retail's mean colour per material.
 Evidence: `.local/respawn/parity/mp_lf_stacks/` (`compiled-sky-old`, `-sky-new`, `-sun-new`, `-out-new`,
 `-final-new` and their captures), `.local/respawn/lighting-survey/` (`sunraw.py`, `pp2.py`-`pp5.py`).
+
+## Titanfall 1 against retail (27 December 2026)
+
+Angel City, Fracture and Airbase were rebuilt from the retail BSPs (retail meshes, props and lights),
+baked by remap and compared with retail in Titanfall Online and texel by texel. Five faults, all fixed;
+Titanfall 1 maps need a recompile, and their models must be in the project's assets.
+
+**1. No cloud shadows.** remap marked every cell with sky as a backdrop room, and while such a cell is
+visible the client draws neither cloud shadows nor occluders
+([cell flags](RESPAWN_TF1_LUMPS.md#cell-flags-27-december-2026)).
+
+**2. Props shade the bake with what is drawn.** Titanfall 2 uses their collision models. In Titanfall 1 a texel
+is dark when its sun ray meets a solid part of a drawn prop (`meshray.py`, share of texels dark in retail):
+
+| The ray meets | Dark in retail |
+| --- | --- |
+| a tree's leaves or trunk | 99-100% |
+| a model without collision (tank, crane, rocks) | 98-100% |
+| only the holes of a cut-out texture | 33-88% |
+| nothing | 3-9% |
+
+Props flagged `0x10`, and translucent ones such as Angel City's haze shells, cast nothing. That is VRAD with
+`-StaticPropPolys` and `-TextureShadows`. remap now does this for solid and `alphashadow` materials. A
+material without an image in the project (`$basetexture`, `qer_editorimage` or the shader's own name) casts nothing, and a model that is not there keeps its collision hulls. Its
+haze shells are made of `world/atmosphere/godray_500_fade`, a "Basic" material `asset_library.py` had left out.
+
+**3. Props stop bounced light and reflect none.** With props reflecting 0.08 and rays passing through leaves, the
+ground in the sun was 4.5 (Angel City), 2.3 (Fracture) and 1.5 (Airbase) times too bright. `_propalbedo` is
+0 by default in Titanfall 1 now. SKY A, remap over retail, median and mean absolute log error, where both have the same sky and sun:
+
+| Surface | Angel City before | now | Fracture before | now | Airbase before | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| All | 1.78, 1.15 | 1.24, 0.93 | 1.55, 0.77 | 1.07, 0.70 | 1.22, 0.68 | 1.03, 0.64 |
+| Floor in the sun | 4.52, 1.47 | 1.90, 0.85 | 2.31, 0.96 | 1.10, 0.56 | 1.53, 0.61 | 1.06, 0.42 |
+| Floor in shade | 1.92, 1.06 | 1.15, 0.83 | 1.41, 0.65 | 0.91, 0.67 | 1.12, 0.69 | 1.00, 0.70 |
+| Wall towards the sun | 1.07, 0.86 | 0.99, 0.86 | 1.41, 0.75 | 1.06, 0.78 | 1.11, 0.71 | 1.02, 0.76 |
+| Wall away from it | 1.74, 1.08 | 1.48, 1.03 | 1.52, 0.80 | 1.14, 0.77 | 1.21, 0.71 | 1.09, 0.73 |
+| Ceiling | 0.87, 1.31 | 0.99, 1.29 | 1.23, 0.82 | 1.08, 0.82 | 1.16, 0.81 | 1.03, 0.82 |
+
+"Before" already has the shadows of point 2 (in Angel City also those of the haze shells). The rule was found by trying what stops a ray (props, distance, fading), not in code. Light
+probes ignore props: retail's match a gather through the world alone.
+
+**4. Black props in walls.** The probe of a prop set into a wall now moves to free space, as in Titanfall 2.
+Black only in remap: Fracture 571 props to 157, Airbase 21 to 14, Angel City 451 to 378.
+
+**5. A recovered map's collision brushes cast light shadows.** Only its drawn triangles do now. This matters
+for rebuilt retail maps, not for brush maps.
+
+In game, free camera, retail against remap (sRGB error, luminance):
+
+| | Views | Error | Luminance |
+| --- | --- | --- | --- |
+| Angel City, 10 cameras | before | 0.10-0.19 | 1.06-1.30 |
+| | now | 0.022-0.074 | 0.87-1.04 |
+| Fracture, 9 cameras | seven of them | 0.015-0.059 | 0.78-1.03 |
+| | exposure still settling (first capture 0.152, repeated 0.019) | 0.019 | 1.03 |
+| | inside grass, at a missing floor material | 0.169 | 0.66 |
+| Airbase, 9 cameras | now | 0.020-0.059 | 0.87-1.03 |
+
+Two retail captures of one view differ by 0.001-0.05: ships, effects and exposure move.
+
+**Clouds are not in the bake.** An attempt to dim the sun's bounce by the cloud texture made Angel City's
+SKY A match, but only by accident: where the clouds lie does not correlate with retail's light (-0.16 and
+-0.10 on two maps), and retail's probes in the open have the full sun. Point 3 was the real cause.
+
+**What is left.**
+
+- Angel City's sunlit floors are still 1.9 times too bright in SKY A. The sun hides it in game.
+- Retail light passes through the back of single-sided surfaces. A hidden sheet under Angel City's ground
+  sees the sky in retail and not in remap. Nothing visible depends on it.
+- TF1 BSPs hold each material's reflectivity (TEXTURE_DATA), and remap's agrees within 0.005 on the materials that cover
+  most of the three maps, so the materials are not the cause.
+- A rebuilt retail map compiles to one visibility cell, so its sky room shows as a small floating city. The log says so.
+
+Evidence: `F:/mrvn-light-ab/tf1cmp/`, `tf1cmp-mp_fracture/`, `tf1cmp-mp_airbase/` (`f2/` builds, `run-*/` captures, `f2.png`
+sheets) and `F:/mrvn-light-ab/` (`meshray.py`, `litshade.py`, `cmpg.py`, `vs.py`, `kfit*.py`, `facmap.py`, `refl.py`, `bg0.py`).
 
 ## Remaining work
 

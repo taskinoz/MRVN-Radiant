@@ -27,6 +27,7 @@
 #include "qmath.h"
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 #include "../remap.h"
 #include "../lump_names.h"
@@ -46,6 +47,8 @@ void CompileR2BSPFile();
    ------------------------------------------------------------------------------- */
 
 
+namespace Respawn::Bake { class TriangleMesh; }
+
 namespace Titanfall2 {
     void SetUpGameLump();
     void EmitStaticProp(entity_t &e, int kind);
@@ -56,7 +59,10 @@ namespace Titanfall2 {
                           const Vector3 *lightingOrigin, bool shadows);
     // One convex piece of a static prop's collision model, in world space: it shadows
     // lightmap sun and bounce (TF2-13).
-    void AddPropOccluderHull(const std::vector<Vector3> &points, const std::vector<std::array<int, 3>> &triangles);
+    // With `standIn` a drawn model blocks the light instead, and the piece only marks solid space.
+    void AddPropOccluderHull(const std::vector<Vector3> &points, const std::vector<std::array<int, 3>> &triangles, bool standIn = false);
+    // A static prop's drawn model as a light blocker (Titanfall 1); returns its index.
+    int AddPropOccluderModel(std::shared_ptr<const Respawn::Bake::TriangleMesh> mesh, const Matrix4 &transform);
     std::size_t PropOccluderHullCount();
     void EmitLevelInfo();
     void CheckWorldIndexBudget(std::size_t firstMesh);
@@ -253,6 +259,7 @@ namespace Titanfall2 {
         inline std::vector<uint32_t>                 staticPropLightprobeIndices;  // 0x66, per static prop
         inline std::vector<Vector3>                  propLightingPoints;  // probe position per static prop (not a lump)
         inline std::vector<std::array<std::size_t, 2>>  propHulls;    // per static prop: first collision hull and count (not a lump)
+        inline std::vector<int>                         propModels;   // per static prop: its drawn model among the light blockers, or -1 (not a lump)
         inline std::vector<uint8_t>                  pakfile;
         inline std::vector<std::array<uint32_t, 2>>  lightprobeTree;
         inline std::vector<Respawn::Bake::ProbeReference>  lightprobeReferences;

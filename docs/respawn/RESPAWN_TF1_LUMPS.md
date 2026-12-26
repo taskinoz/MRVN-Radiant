@@ -294,7 +294,7 @@ December 2026 `prop_static` sets them from `solid`, `flags`, `disableshadows`, `
 `_cullradius`, or by the hull box in its `.mdl` (offset 104 in v52, 108 in v53).
 
 TF1 has no LIGHTPROBE_PARENT_INFOS, SHADOW_ENVIRONMENTS or RTL page lumps. Static
-prop object ids follow straight after the world meshes, not TF2's 64-aligned base.
+prop object ids start at the number of world meshes rounded up to 64, as in TF2.
 
 **The RTL texel holds light indices, not shadow masks** (decoded 20 November
 2026 from 1.79 million mapped Angel City texels):
@@ -835,9 +835,36 @@ remap's output has the same properties.
 
 Lumps 117 and 118 (`func_occluder`) are drawn to the depth buffer before the world, with the
 material `engine/occluderzfill` (TFO `engine.dll` `0x180420`, called at `client.dll` `0x709aa0`).
-This needs `r_zfill` and a camera in a cell without flag 4 (`client.dll` `0x5ea2b0`), the flag of
-cells with a sky portal. So an occluder does nothing outdoors. In a closed room it hides everything
-behind it, itself unseen, from both sides: put it inside a wall.
+This needs `r_zfill` and no visible cell with flag 4 (`client.dll` `0x5ea2b0`, see below). It hides
+everything behind it, itself unseen, from both sides: put it inside a wall.
+
+An earlier version of this note said that occluders do nothing outdoors. That was remap's fault, not
+the engine's: until 27 December 2026 it put flag 4 on every cell with a sky portal.
+
+## Cell flags (27 December 2026)
+
+Lump 0x6B holds `u16 portalCount, firstPortal, flags; s16 water` per cell. Checked on 17 TF1, 6 TF2
+and 3 Apex Season 3 retail maps:
+
+| Flags | Cells |
+| --- | --- |
+| 0 | no sky portal (portal type 1) |
+| 1 | at least one sky portal |
+| 3 | the cell of the `sky_camera` |
+| 5 | rooms set apart from play that see only sky: dropship intro scenery, the TF2 menu stage |
+
+While a cell with flag 4 is visible the client draws no cloud shadows and no occluders. `client.dll`
+`0x5e9030` ORs the flags of the visible cells, `0x5ea2b0` stores the result for the view, and
+`0x709aa0` passes it to `materialsystem_dx11.dll` `0x82f60`, whose draw setup then binds no cloud
+texture. remap set flag 1 on every cell and flag 4 on every cell with sky, so no map made with it had
+cloud shadows. It now follows the table. A cell gets flag 4 when all its portals
+are sky and no player spawns in it. Maps need a recompile.
+
+The same rule is used in all three games. Checked in game after the change: Stacks and a town of 28
+houses in Northstar (index counts equal in 60 views), and two maps in R5Reloaded, which load and draw
+as before; there the flags are the only lump that changed (`F:/mrvn-light-ab/apex13/cmp/d.py`).
+
+DLLs: `client.dll` sha256 `0c8bba1e...`, `materialsystem_dx11.dll` `cc978e94...` (TFO).
 
 ## PHYSICS_TRIANGLES decoded (21 November 2026)
 

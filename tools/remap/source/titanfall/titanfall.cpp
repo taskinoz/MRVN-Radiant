@@ -314,6 +314,8 @@ void CompileR1BSPFile() {
     for (entity_t &entity : entities) {
         const char *pszClassname = entity.classname();
 
+        if (entity.intForKey("_remap_preview")) continue; // editor-only recovered mesh proxy
+
         #define ENT_IS(classname) striEqual(pszClassname, classname)
 
         if (Titanfall2::IsLightEntity(entity))

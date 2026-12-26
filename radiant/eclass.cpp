@@ -93,6 +93,8 @@ class RadiantEclassCollector : public EntityClassCollector
 {
 public:
 	void insert( EntityClass* eclass ){
+		if( string_equal( eclass->name(), "worldspawn" ) )
+			eclass->fixedsize = false; // whatever the definition says: a point class would lose the map's brushes on load
 		Eclass_InsertAlphabetized( eclass );
 	}
 	void insert( const char* name, const ListAttributeType& list ){

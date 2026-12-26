@@ -1079,7 +1079,7 @@ Retail class: 4 in 3 map(s) (mp_angel_city, mp_black_water_canal, mp_drydock); w
 <targetname key="targetname" name="targetname" value="water_lod_control_1">Name that other entities and scripts use to find this one. Set on 2 of 4; 1 distinct value(s).</targetname>
 </point>
 
-<point name="worldspawn" color="0.8 0.8 0.8" box="-8 -8 -8 8 8 8">
+<group name="worldspawn" color="0.8 0.8 0.8">
 Retail class: 14 in 14 map(s) (mp_angel_city, mp_black_water_canal, mp_coliseum, mp_coliseum_column, ...); written to the bsp partition.
 -------- KEYS --------
 <integer key="_specular_intensity" name="_specular_intensity" value="0">Strength of the light's highlight, 0 is none. Set on 1 of 14; 1 distinct value(s).</integer>
@@ -1106,6 +1106,6 @@ Retail class: 14 in 14 map(s) (mp_angel_city, mp_black_water_canal, mp_coliseum,
 <string key="spawnclass" name="spawnclass" value="idWorldspawn">Editor group of the entity (reLight, reEffect, ...). Not found in the games' code. Set on 14 of 14; 1 distinct value(s).</string>
 <string key="world_maxs" name="world_maxs" value="">Corners of the map, set by the compiler. Set on 14 of 14; 13 distinct value(s).</string>
 <string key="world_mins" name="world_mins" value="">Corners of the map, set by the compiler. Set on 14 of 14; 13 distinct value(s).</string>
-</point>
+</group>
 
 </classes>

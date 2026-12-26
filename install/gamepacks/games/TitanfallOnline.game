@@ -11,6 +11,7 @@
   engine_macos="titanfallonline.app"
   prefix=""
   basegame="TitanfallOnline"
+  assetsdir="assets"
   basegamename="Titanfall Online"
   knowngame="missionpack"
   knowngamename="Titanfall Online"

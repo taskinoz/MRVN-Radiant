@@ -11,6 +11,7 @@
   engine_macos="apexlegends.app"
   prefix=""
   basegame="ApexLegends"
+  assetsdir="assets"
   basegamename="Apex legends"
   knowngame="missionpack"
   knowngamename="Apex legends"

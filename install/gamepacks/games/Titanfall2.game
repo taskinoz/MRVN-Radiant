@@ -11,6 +11,7 @@
   engine_macos="titanfall2.app"
   prefix=""
   basegame="Titanfall2"
+  assetsdir="assets"
   basegamename="Titanfall 2"
   knowngame="missionpack"
   knowngamename="Titanfall 2"

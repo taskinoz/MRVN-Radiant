@@ -129,7 +129,7 @@ void ApexLegends::EmitEntity(const entity_t &e) {
     "mdl/containers/barrel.rmdl" -> "models/mdl/containers/barrel.obj".
     The game lump still records the name from the entity.
 */
-static std::vector<const AssMeshWalker*> LoadEditorModel(const char *model) {
+std::vector<const AssMeshWalker*> ApexLegends::LoadEditorModel(const char *model) {
     const std::string name(model);
     std::vector<std::string> candidates{name, "models/" + name};
     const std::size_t dot = name.find_last_of('.');

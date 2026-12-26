@@ -60,7 +60,6 @@ namespace Titanfall2 {
     std::size_t PropOccluderHullCount();
     void EmitLevelInfo();
     void CheckWorldIndexBudget(std::size_t firstMesh);
-    bool WriteStreamingData(const char *filename);
     void EmitVisibility(const entity_t &world);
     // Chooses single- or multi-cell visibility; true when world faces should be split by cell.
     bool PrepareVisibilityCells(const entity_t &world);

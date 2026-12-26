@@ -45,7 +45,7 @@ Changes made while porting (commits on branch `apex-s3-compiler`):
 ```powershell
 # editor copies for props (RSX 2.4 CLI)
 rsx_nogui.exe -nogui -export -exportfullpaths --exporttypes mdl_ --exportdir EXPORT R5R/paks/Win64/common_mp.rpak
-python tools/respawn/cast_to_obj.py --tree EXPORT ASSETS        # writes ASSETS/models/mdl/...obj
+python tools/respawn/cast_to_obj.py --tree EXPORT ASSETS        # writes ASSETS/models/mdl/...obj with material GUIDs
 
 # compile, stage and test
 remap.exe -game apexlegends -fs_basepath BASE -bsp BASE/mp_mrvn_x.map   # BASE/assets holds shaders/ and models/
@@ -54,6 +54,9 @@ python tools/respawn/r5_harness.py --game R5R --state-dir .local/h      # leave 
 python tools/respawn/apex_native_regression.py --remap install/Release/remap.exe --game R5R `
     --connection .local/h/connection.json --work-dir NEW_FOLDER --assets ASSETS
 ```
+
+remap also writes `mp_mrvn_x.stbsp`, which tells the client which texture mips to load; `stage_r5_map.py`
+installs it as `stbsp/mp_mrvn_x.stbsp` ([notes](RESPAWN_TEXTURE_STREAMING.md)). Without it retail walls and props are blurred.
 
 Tool textures (`tools/toolstrigger` and so on) come from the MRVN resource pack;
 the r5valkyrie gamepack's `tools.shader` works. Map materials must already be

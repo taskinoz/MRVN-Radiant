@@ -185,7 +185,8 @@ which refuses a mod that ships files outside its own id.
   it for a finished BSP ([notes](docs/respawn/RESPAWN_TEXTURE_STREAMING.md)). Keep the pak small (a 49 MB
   uncompressed one drew only low mips, 8 MB of BC1 was fine) or put large mips in a starpak.
 - **Apex S3:** RePak with Season 3 templates (`build_apex_coliseum_materials.py`), or any
-  material already in a loaded pak (`world/dev/dev_gray_512`).
+  material already in a loaded pak (`world/dev/dev_gray_512`). The game reads texture streaming data from the
+  loose `stbsp/<map>.stbsp`; remap writes the file and `stage_r5_map.py` puts it there.
 - **Flowstate:** `flowstate_materials.py` writes the pak from DDS files: opaque, masked,
   translucent and unlit materials, and static props. No retail data in it. Every material of the map must be in a loaded pak, or the client crashes.
 - **Missing material:** a checkerboard (Apex S3, TF2). Translucent surfaces need

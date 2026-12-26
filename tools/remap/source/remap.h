@@ -1542,7 +1542,7 @@ void StoreSurfaceLightmaps(bool fastAllocate);
 int ExportEntitiesMain(Args &args);
 
 
-/* titanfall2/titanfall2.cpp */
+/* respawn/streaming.cpp */
 int StreamMain(Args &args);
 
 /* image.c */

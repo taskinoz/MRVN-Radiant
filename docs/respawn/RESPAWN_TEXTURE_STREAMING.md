@@ -1,6 +1,6 @@
-# Titanfall 2 texture streaming
+# Texture streaming in Titanfall 2 and Apex Season 3
 
-26 December 2026. How the game decides which texture mips to load, what remap writes for it, and how to
+26 December 2026. How the games decide which texture mips to load, what remap writes for it, and how to
 ship textures that stream.
 
 ## In short
@@ -8,12 +8,14 @@ ship textures that stream.
 - A texture whose large mips are in a starpak ("streamed", as nearly all retail ones are) is drawn with its small
   mips unless `<map>.stbsp` says its material is seen from where the camera is. This also applies to retail
   materials used in your own map.
-- **Compiling a Titanfall 2 map writes the file** beside the BSP. Pack it with the BSP; `build_map.py` does.
+- **Compiling a Titanfall 2 or Apex Season 3 map writes the file** beside the BSP. Titanfall 2 reads it from the VPK,
+  R5Reloaded from the loose folder `stbsp/`. `build_map.py` and `stage_r5_map.py` put it there.
 - A map compiled before this change has an empty file or none. Recompile it, or run
-  `remap -game titanfall2 -fs_basepath PROJECT -stream map.bsp`, then package it again.
+  `remap -game titanfall2 -fs_basepath PROJECT -stream map.bsp` (`-game apexlegends` for Apex), then package it again.
 - Worldspawn `_texturestreaming "0"` turns it off.
 - Static props are included when their models are in the project's `assets/models`. The log counts the ones that are
-  not; their textures stay at the small mips.
+  not; their textures stay at the small mips. Apex editor copies made before 26 December 2026 lack the material GUIDs:
+  convert the Cast exports again with `cast_to_obj.py`.
 - Textures without a starpak (RePak `"$disableStreaming": true`) are always complete and need none of this.
 
 ## What the game reads
@@ -53,11 +55,25 @@ mip = bin + stream_bsp_bucket_bias (-0.5) + log2(texture width) + log2(256 tan(f
 so a bin is log2 of the texture repeats per pixel, seen at 256 pixels and 90 degrees, plus 12. There is no height in
 the grid: a cell holds the records of everything above and below.
 
+### Apex Season 3
+
+The client (`r5apex.exe` of R5Reloaded, sha256 `3d0c8e3fd688f09b7e31466de515ed03a4215696256947c9f429b31bfdc59a45`) has the
+same code: `StreamDB_Init` is at RVA `0x3e8d70`, the camera at `0x3e0e00`, the readers at `0x3eb4f0` and `0x3eb8d0`.
+
+- It opens the loose file `stbsp/<level>.stbsp` in the game folder and takes versions 8.0 and 8.1.
+- `"StreamDB" "<name>"` in the level's settings (`.kv`) names another level's file. Without either, streamed textures stay
+  at their small mips.
+- 8.1 has 12 bits for the material and 4 for the bin, so up to 4096 materials and bins 0 to 15. The formula is the same.
+- The second word of a material record is `0x7FFFFFFF` in retail files. Written the same, not decoded.
+- World GUIDs are of `material/<name>_wldc.rpak`; a prop's are of its own material, `material/<name>_rgdp.rpak` in most
+  models. RSX Cast exports hold the GUID as the material's hash, and `cast_to_obj.py` writes it into the editor copy
+  (`usemtl NAME@GUID`).
+
 `stream_overlay 1` with `stream_overlay_mode` (`tex`, `mtl`, `bsp`, `short`) shows the state in game.
 
 ## What remap writes
 
-`tools/remap/source/respawn/stream_coverage.h`. For each cell it stands 60 units above every floor (and halfway up
+`tools/remap/source/respawn/stream_coverage.h` (records) and `streaming.cpp` (files and props). For each cell it stands 60 units above every floor (and halfway up
 tall spaces), looks in all directions with rays, and keeps the largest coverage of each material and bin. Sky shows the
 3D sky room. Translucent and alpha-tested surfaces are counted and seen through. A cell with no floor takes the nearest
 cell's records, up to 8 cells away.
@@ -73,12 +89,17 @@ Materials are complete: every material in retail's file is in ours, on both maps
 | Map | World materials: median bin difference | Props |
 | --- | --- | --- |
 | Stacks (with props) | -0.15 | -0.31 |
-| Kodai (with props) | 0.22 | -0.09 |
+| Kodai (with props) | 0.23 | -0.02 |
+| Firing Range (Apex Season 3, with props) | -0.36 | -0.31 |
 | Coliseum, Drydock, Glitch (world only) | 0.01, 0.17, 0.12 | |
 
-About 3% of retail's coverage is of materials that ours does not see from the same cell. Our coverage per material is
-smaller (median 0.3 to 0.7 of retail's), because retail measures other views; the game only ranks by it. Stacks takes
-5 s and Kodai, one of the largest maps, 67 s.
+In the Firing Range all 17 wall materials and 90 of 94 prop materials of retail's file are found.
+
+3 to 6% of retail's coverage is of materials that ours does not see from the same cell. Our coverage per material is
+smaller (median 0.3 to 0.7 of retail's), because retail measures other views; the game only ranks by it.
+
+Up to about 20,000 cells every cube face gets 16x16 rays; larger maps get fewer, down to 6x6, so that the total stays near
+200 million. Stacks takes 5 s, Kodai 29 s and the Firing Range 31 s.
 
 ### In game
 
@@ -89,7 +110,11 @@ Northstar, a room with a 2048-pixel streamed texture that has one colour per mip
 - a retail wall material (`colony_concrete_panel_b`) and a retail prop (an Angel City banner) are visibly sharper with
   their records, the banner the same as with records for everything everywhere.
 
-Evidence on the maintainer's machine: `F:/mrvn-light-ab/tf224/` (`s1.png`, `s2c.png`, `s3c.png`, `s4.png`, `cmp3.py`).
+R5Reloaded, a room with 12 retail wall materials and 48 retail props, compiled once and staged with and without the file:
+with it every panel is clearly sharper and so are the props that show detail; no crash in either.
+
+Evidence on the maintainer's machine: `F:/mrvn-light-ab/tf224/` (`s1.png`, `s2c.png`, `s3c.png`, `s4.png`, `cmp3.py`) and
+`F:/mrvn-light-ab/apex20/` (`lit.png`, `lit2.png`, `shots/`, `cmpa.py`).
 
 ## Shipping textures that stream
 
@@ -104,8 +129,7 @@ BC1, resident textures are simpler.
 
 ## Limits
 
-- At most 1024 materials. World materials come first; props past that get no records.
+- At most 1024 materials (4096 in Apex). World materials come first; props past that get no records.
 - Dynamic and script-made props, characters and weapons get no records. How the game picks
   their mips was not read.
-- Apex Season 3 uses version 8.1 (12-bit material, 4-bit bin). remap does not write it yet
-  (see APEX-20 in [GOALS.md](GOALS.md)).
+- Flowstate (Season 30) has a different format, which remap does not write.

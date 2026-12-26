@@ -487,6 +487,13 @@ struct Options {
     // Character probes hold this much of the light surfaces send to a point (not the sky's, which
     // the engine adds from the sky vector). Fitted: 0.25 on Stacks, 0.21 on Township.
     double probeBounce = 0.25;
+    // Linear part of the harmonics over the direction-weighted mean, at probeBounce 1. Over open
+    // ground retail's linear part is exactly -2.0 times the average in every Titanfall map
+    // checked, which 4 gives; in Apex it is about -1 (irradiance: 2).
+    double probeLinear = 4;
+    // Least share of a spot light's strength that ranks it outside its cone. The engine applies
+    // the cone per pixel, so a probe beside a narrow pool can still serve a character in it.
+    double probeSpotFloor = 0;
     double minimumSkyVisibility = 0.0; // optional diffuse floor; direct sun shadows are unchanged
     double luxelSize = 16.0;       // world units per texel, for sub-texel shadow samples
     int bounceSamples = 16;        // cosine-weighted gather rays per texel for one diffuse bounce (0: off)
@@ -1716,8 +1723,8 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
         const double fraction = std::max(options.minimumSkyVisibility, visible / sky.size());
         const V3 direction = visible > 0 ? normalize(bent) : V3{};
         // First-order harmonics of the light arriving from surfaces: its mean over the sphere,
-        // and three times its mean weighted by direction. Retail's linear part is 1.2-2.0 times
-        // the average, rarely near 3, and points away from the sky, towards lit ground. Full-sphere gathers are noisy: 32 rays let neighbouring
+        // and probeLinear times its mean weighted by direction, which points away from the sky,
+        // towards lit ground. Full-sphere gathers are noisy: 32 rays let neighbouring
         // probes 64 units apart differ 6-fold beside a light (E1M1), so take 8x the texel count.
         V3 fill{}, linear[3]{};
         if (bounce && !bounce->empty() && options.bounceSamples > 0) {
@@ -1734,7 +1741,7 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
             });
             const double scale = options.probeBounce * options.bounceScale / rays;
             fill = fill * scale;
-            for (V3& l : linear) l = l * (3 * scale);
+            for (V3& l : linear) l = l * (options.probeLinear * scale);
         } else {
             // Without bounce, a little of the sky colour keeps shaded characters from going black.
             fill = ambient * (0.04 * (0.4 + 0.6 * fraction));
@@ -1753,7 +1760,7 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
             const V3 toLight = light.origin - p;
             const double d = length(toLight);
             if (d >= light.zeroDistance || d < 1) continue;
-            const double score = falloff(light, d) * spotFactor(light, toLight * (-1.0 / d)) *
+            const double score = falloff(light, d) * std::max(options.probeSpotFloor, spotFactor(light, toLight * (-1.0 / d))) *
                                  std::max({light.intensity.x, light.intensity.y, light.intensity.z});
             if (!(score > picks[3].score)) continue;
             if (!sees(i, light.origin, &holders[l])) continue;

@@ -69,6 +69,21 @@ class FlowstateMapTests(unittest.TestCase):
             with self.assertRaises(FormatError):
                 fs.client_lumps(bad)
 
+    def test_static_lights_move_into_the_harmonics(self):
+        def light(kind, flags, origin, colour):
+            record = bytearray(112)
+            struct.pack_into('<6f', record, 0, *origin, *colour)
+            struct.pack_into('<i', record, 0x34, kind)
+            struct.pack_into('<7fi', record, 0x3c, 1, 0, 1, 400, 1, 0, 0, flags)  # no falloff inside 400 units
+            return bytes(record)
+        lights = light(5, 0, (0, 0, 0), (1, 1, 1)) + light(3, 0x18, (0, 0, 0), (1, 1, 1)) \
+            + light(1, 0x4, (100, 0, 0), (0.8, 0.4, 0)) + light(1, 0xc, (0, 0, 50), (1, 1, 1))
+        probe = struct.pack('<12h4h4B4HI', 0, 0, 0, 819, *[0] * 12, 255, 255, 0, 0, 1, 2, 0xffff, 0xffff, 0)
+        reference = struct.pack('<3fIhH', 0, 0, 0, 0, 0, 0)
+        values = struct.unpack('<16h4B4H', fs.season30_probes(probe, reference, lights))
+        self.assertEqual(values[:12], (3277, 0, 0, 2457, 1638, 0, 0, 819, 0, 0, 0, 0))
+        self.assertEqual(values[16:], (255, 0, 0, 0, 2, 0xffff, 0xffff, 0xffff))  # the realtime light stays linked
+
     def test_cubemaps_become_cube_assets(self):
         def block(value):  # mode 11, both endpoints the same 10-bit value
             word = 3

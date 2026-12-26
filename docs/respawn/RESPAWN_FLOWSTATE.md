@@ -111,7 +111,7 @@ Same lump numbers, all lump versions 0.
 
 | Lump | v47 | v52 |
 | --- | --- | --- |
-| `0x65` light probes | 48 bytes | **44**: the last 4 padding bytes are gone (31,904 probes, highest reference 31,903) |
+| `0x65` light probes | 48 bytes | **44**: the last 4 padding bytes are gone (31,904 probes, highest reference 31,903). Retail probes link no static light: its direct light is in the harmonics (average 1/4 of its strength, gradient 1/2), so `season30_probes()` moves it there and keeps realtime links. Characters are lit by a static light in the client, also with Season 3's links left in (`F:/mrvn-light-ab/apex13/fs-sheet.png`) |
 | `0x53` lightmap header | flags 1 | flags 11 (0x0b) |
 | `0x61` | empty | 2 bytes per lightmap texel |
 | `0x63`, `0x77` tree nodes | 8-bit count, 22-bit index, 2 flag bits | 8-bit count, **24-bit** index: the flags must be 0 or the client crashes |

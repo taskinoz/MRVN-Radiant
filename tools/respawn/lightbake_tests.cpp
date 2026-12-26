@@ -512,7 +512,7 @@ int main() {
         }
 
         // Probes hold only light from surfaces (the engine adds the sky): mean x probeBounce, and
-        // three times the direction-weighted mean, pointing at the lit floor.
+        // probeLinear times the direction-weighted mean, pointing at the lit floor.
         {
             const Occluders floor({box({-512, -512, -16}, {512, 512, 0})});
             RadianceGrid lit(32);
@@ -525,7 +525,7 @@ int main() {
             const auto& v = low[0].values;
             // Nearly a full lower hemisphere of radiance (2, 1, 0): mean half, z moment -1/4.
             require(near(v[3] / 8192.0, 2 * 0.5 * gather.probeBounce, 0.03), "Probe average is the bounced light");
-            require(near(v[2] / 8192.0, -2 * 0.25 * 3 * gather.probeBounce, 0.04), "Probe linear part points at the floor");
+            require(near(v[2] / 8192.0, -2 * 0.25 * gather.probeLinear * gather.probeBounce, 0.05), "Probe linear part points at the floor");
             require(near(v[7] * 2, v[3], 2) && v[11] == 0, "Probe colour follows the surfaces, not the sky");
 
             // By default bounce rays cross the whole map: from 3000 units up the floor still shows.

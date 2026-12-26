@@ -80,10 +80,10 @@ static inline float ComputeLightFade(float dist, const WorldLight_t &light) {
 }
 
 // Static point and spot lights (no WORLDLIGHT_FLAG_REALTIME) are baked into
-// lightmaps and probe SH. Realtime lights are drawn by the engine through
-// RTL slots (lump 0x69) and probe light references instead. This is the
-// model verified in-game for Titanfall 2; in S3 tests, static lights given
-// only RTL slots did not light surfaces with their colour or falloff.
+// lightmaps. Realtime lights are drawn by the engine through RTL slots (lump
+// 0x69) instead; probes reference both kinds. Retail S0-S3 does the same: no
+// texel gives a static light a slot, and plane A holds 1.0-1.1 times the light
+// predicted from its record.
 static inline bool BakeLocalLight(const WorldLight_t &light) {
     return (light.flags & WORLDLIGHT_FLAG_REALTIME) == 0;
 }
@@ -170,8 +170,6 @@ constexpr float INDIRECT_AMBIENT_SCALE = 0.5f;   // Scale factor for sky ambient
 constexpr int LIGHT_PROBE_GRID_SPACING = 256;   // Units between probes on grid
 constexpr int LIGHT_PROBE_MIN_SPACING = 96;     // Minimum spacing (retail S3 nearest-neighbour median: 89 World's Edge, 192 Firing Range)
 constexpr int LIGHT_PROBE_MAX_PER_AXIS = 64;    // Max probes per axis (prevent explosion)
-constexpr int LIGHT_PROBE_MAX_COUNT = -1;       // Maximum total light probes (-1 = unlimited)
-constexpr float LIGHT_PROBE_TRACE_DIST = 64000.0f;  // Ray trace distance
 
 
 // =============================================================================
@@ -268,15 +266,6 @@ static const Vector3 g_SphereNormals[NUM_SPHERE_NORMALS] = {
     {-0.951056f, -0.162460f, -0.262866f}, {-0.809017f, -0.309017f, -0.500000f},
 };
 
-// 6 box directions for ambient cube (+X, -X, +Y, -Y, +Z, -Z)
-static const Vector3 g_BoxDirections[6] = {
-    {1.0f, 0.0f, 0.0f},   // +X
-    {-1.0f, 0.0f, 0.0f},  // -X
-    {0.0f, 1.0f, 0.0f},   // +Y
-    {0.0f, -1.0f, 0.0f},  // -Y
-    {0.0f, 0.0f, 1.0f},   // +Z
-    {0.0f, 0.0f, -1.0f},  // -Z
-};
 
 
 
@@ -2011,6 +2000,38 @@ std::vector<Respawn::Bake::Brush> g_propPrisms;
 Respawn::Bake::V3 ToV3(const Vector3 &v) { return {v.x(), v.y(), v.z()}; }
 }
 
+static Respawn::Bake::Light SunBakeLight(const WorldLight_t &light) {
+    Respawn::Bake::Light sun;
+    sun.type = Respawn::Bake::LightType::Sun;
+    sun.direction = ToV3(light.normal);
+    sun.intensity = ToV3(light.intensity);
+    return sun;
+}
+
+// The point and spot lights as the shared baker takes them.
+static std::vector<Respawn::Bake::Light> LocalBakeLights() {
+    std::vector<Respawn::Bake::Light> lights;
+    for (std::size_t i = 0; i < ApexLegends::Bsp::worldLights.size(); i++) {
+        const WorldLight_t &light = ApexLegends::Bsp::worldLights[i];
+        if ((light.type != emit_point && light.type != emit_spotlight) || light.radius <= 0) continue;
+        Respawn::Bake::Light local;
+        local.type = light.type == emit_spotlight ? Respawn::Bake::LightType::Spot : Respawn::Bake::LightType::Point;
+        local.origin = ToV3(light.origin);
+        local.direction = ToV3(light.normal);
+        // The shared baker's PBR falloff holds the x100000 of the record.
+        local.pbrFalloff = (light.flags & WORLDLIGHT_FLAG_PBR) != 0;
+        local.intensity = ToV3(light.intensity) * (local.pbrFalloff ? 1e-5 : 1.0);
+        local.zeroDistance = light.radius;
+        local.attenuation = {light.constant_attn, light.linear_attn, light.quadratic_attn};
+        local.cosInner = light.stopdot;
+        local.cosOuter = light.stopdot2;
+        local.exponent = light.exponent;
+        local.hardwareIndex = ApexLegends::HardwareLightIndex(i);
+        lights.push_back(local);
+    }
+    return lights;
+}
+
 void ApexLegends::AddBakeOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c) {
     using Respawn::Bake::V3;
     const V3 p[3] = {ToV3(a), ToV3(b), ToV3(c)};
@@ -2177,31 +2198,11 @@ void ApexLegends::EmitCubemapPakfile() {
         if (ambient && ambient->intensity[0] + ambient->intensity[1] + ambient->intensity[2] > 0)
             skies[slot] = {ambient->intensity[0], ambient->intensity[1], ambient->intensity[2]};
         if (const WorldLight_t *light = ApexLegends::EnvironmentWorldLight(slot, emit_skylight)) {
-            Respawn::Bake::Light sun;
-            sun.type = Respawn::Bake::LightType::Sun;
-            sun.direction = {light->normal[0], light->normal[1], light->normal[2]};
-            sun.intensity = {light->intensity[0], light->intensity[1], light->intensity[2]};
-            environmentSuns[slot].push_back(sun);
+            environmentSuns[slot].push_back(SunBakeLight(*light));
         }
     }
-    for (const WorldLight_t &light : ApexLegends::Bsp::worldLights) {
-        const V3 intensity{light.intensity[0], light.intensity[1], light.intensity[2]};
-        if ((light.type == emit_point || light.type == emit_spotlight) && light.radius > 0) {
-            // These light only what the radiance grid does not hold (props).
-            Respawn::Bake::Light local;
-            local.type = light.type == emit_spotlight ? Respawn::Bake::LightType::Spot : Respawn::Bake::LightType::Point;
-            local.origin = {light.origin[0], light.origin[1], light.origin[2]};
-            local.direction = {light.normal[0], light.normal[1], light.normal[2]};
-            // The shared baker's PBR falloff holds the x100000 of the record.
-            local.pbrFalloff = (light.flags & WORLDLIGHT_FLAG_PBR) != 0;
-            local.intensity = local.pbrFalloff ? intensity * 1e-5 : intensity;
-            local.zeroDistance = light.radius;
-            local.attenuation = {light.constant_attn, light.linear_attn, light.quadratic_attn};
-            local.cosInner = light.stopdot;
-            local.cosOuter = light.stopdot2;
-            suns.push_back(local);
-        }
-    }
+    // These light only what the radiance grid does not hold (props).
+    for (const Respawn::Bake::Light &light : LocalBakeLights()) suns.push_back(light);
     std::string level = source;
     const std::size_t slash = level.find_last_of("/\\");
     if (slash != std::string::npos) level.erase(0, slash + 1);
@@ -3061,285 +3062,10 @@ static void ProbeBatchDistance(const std::vector<Vector3> &origins, const std::v
     });
 }
 
-/*
-    TraceRayGetSurfaceColor
-    Trace a ray and return the color of the hit surface.
-    Uses texture sampling when available for accurate color bleeding.
-    
-    Returns true if a surface was hit, with outColor set to the surface color.
-    The color is normalized to 0-1 range for use in radiosity calculations.
-*/
-static bool TraceRayGetSurfaceColor(const Vector3 &origin, const Vector3 &dir, 
-                                    float maxDist, Vector3 &outColor, float &outDist) {
-    // Default neutral gray if we can't sample
-    outColor = Vector3(0.5f, 0.5f, 0.5f);
-    outDist = maxDist;
-    
-    // Try HIPRT extended trace for UV coordinates
-    if (HIPRTTrace::IsSceneReady()) {
-        float hitDist;
-        Vector3 hitNormal;
-        int meshIndex;
-        Vector2 hitUV;
-        int primID;
-        
-        if (HIPRTTrace::TraceRayExtended(origin, dir, maxDist, hitDist, hitNormal, 
-                                          meshIndex, hitUV, primID)) {
-            outDist = hitDist;
-            
-            // Get the mesh and its shader
-            if (meshIndex >= 0 && meshIndex < static_cast<int>(Shared::meshes.size())) {
-                const Shared::Mesh_t &mesh = Shared::meshes[meshIndex];
-                
-                if (mesh.shaderInfo) {
-                    // Try to sample the actual texture
-                    if (mesh.shaderInfo->shaderImage && 
-                        mesh.shaderInfo->shaderImage->pixels &&
-                        mesh.shaderInfo->shaderImage->width > 0 && 
-                        mesh.shaderInfo->shaderImage->height > 0) {
-                        
-                        Color4f texColor;
-                        if (RadSampleImage(mesh.shaderInfo->shaderImage->pixels,
-                                          mesh.shaderInfo->shaderImage->width,
-                                          mesh.shaderInfo->shaderImage->height,
-                                          hitUV, texColor)) {
-                            // Convert from 0-255 to 0-1 range
-                            outColor[0] = texColor[0] / 255.0f;
-                            outColor[1] = texColor[1] / 255.0f;
-                            outColor[2] = texColor[2] / 255.0f;
-                            return true;
-                        }
-                    }
-                    
-                    // Fall back to shader average color if available
-                    if (mesh.shaderInfo->averageColor[0] > 0 || 
-                        mesh.shaderInfo->averageColor[1] > 0 || 
-                        mesh.shaderInfo->averageColor[2] > 0) {
-                        outColor[0] = mesh.shaderInfo->averageColor[0] / 255.0f;
-                        outColor[1] = mesh.shaderInfo->averageColor[1] / 255.0f;
-                        outColor[2] = mesh.shaderInfo->averageColor[2] / 255.0f;
-                        return true;
-                    }
-                    
-                    // Fall back to shader color if set
-                    if (mesh.shaderInfo->color[0] > 0 || 
-                        mesh.shaderInfo->color[1] > 0 || 
-                        mesh.shaderInfo->color[2] > 0) {
-                        outColor = mesh.shaderInfo->color;
-                        return true;
-                    }
-                }
-            }
-            return true;  // Hit something, even if we couldn't get color
-        }
-        return false;  // No hit
-    }
-    
-    // Fallback: just do visibility check, use neutral color
-    if (TraceRayAgainstMeshes_Fallback(origin, dir, maxDist)) {
-        return true;
-    }
-    return false;
-}
-
-
 // =============================================================================
 // SOURCE SDK STYLE LIGHT PROBE COMPUTATION
 // Adapted from leaf_ambient_lighting.cpp
 // =============================================================================
-
-/*
-    ComputeAmbientFromSphericalSamples
-    Sample lighting from 162 directions and accumulate into 6-sided ambient cube.
-    This is the core of Source SDK's ambient lighting computation.
-    
-    The 6-sided cube stores lighting from each major axis direction:
-    - cube[0] = +X, cube[1] = -X
-    - cube[2] = +Y, cube[3] = -Y  
-    - cube[4] = +Z, cube[5] = -Z
-    
-    Enhanced with texture color sampling for accurate color bleeding.
-*/
-/*
-    ProbeSkyBounce
-    Scale for the probes' neutral bounce term: the share of the probe's sphere
-    rays that reach sky, doubled and capped at 1 (an open yard sees about half
-    sky and keeps full bounce). A sealed room gets none. The old fixed bounce
-    gave every probe in sealed, unlit rooms SH DC 0.12, so characters were lit
-    in the dark (APEX-16, S3 client, 28 Nov 2026).
-*/
-static float ProbeSkyBounce(const std::vector<uint8_t> &dirHits, size_t probe) {
-    int open = 0;
-    for (int d = 0; d < NUM_SPHERE_NORMALS; d++)
-        if (!dirHits[probe * NUM_SPHERE_NORMALS + d]) open++;
-    return std::min(1.0f, 2.0f * open / NUM_SPHERE_NORMALS);
-}
-
-static void ComputeAmbientFromSphericalSamples(const Vector3 &position, 
-                                                const SkyEnvironment &sky,
-                                                Vector3 lightBoxColor[6]) {
-    // Initialize cube to zero
-    for (int i = 0; i < 6; i++) {
-        lightBoxColor[i] = Vector3(0, 0, 0);
-    }
-    
-    // Sample lighting from 162 uniformly distributed directions
-    Vector3 radcolor[NUM_SPHERE_NORMALS];
-    
-    for (int i = 0; i < NUM_SPHERE_NORMALS; i++) {
-        const Vector3 &dir = g_SphereNormals[i];
-        radcolor[i] = Vector3(0, 0, 0);
-        
-        // Trace ray in this direction with offset to avoid self-intersection
-        Vector3 rayOrigin = position + dir * 2.0f;
-        
-        Vector3 surfaceColor;
-        float hitDist;
-        if (!TraceRayGetSurfaceColor(rayOrigin, dir, LIGHT_PROBE_TRACE_DIST, surfaceColor, hitDist)) {
-            // Ray reached sky - add sky contribution (normalized 0-1 range)
-            // Probes use normalized colors; SH conversion handles final scaling
-            
-            // Sky ambient contribution (uniform from all directions)
-            radcolor[i] = radcolor[i] + sky.ambientColor;
-            
-            // Sun contribution (directional, only if facing sun)
-            float sunDot = vector3_dot(dir, sky.sunDir * -1.0f);
-            if (sunDot > 0) {
-                radcolor[i] = radcolor[i] + sky.sunColor * sunDot;
-            }
-            
-            // Additional hemisphere sky gradient (brighter toward zenith)
-            float upDot = dir[2];  // Z is up
-            if (upDot > 0) {
-                radcolor[i] = radcolor[i] + sky.ambientColor * (upDot * 0.5f);
-            }
-        } else {
-            // Ray hit geometry - use surface color for bounce lighting
-            Vector3 bounceColor;
-            bounceColor[0] = sky.ambientColor[0] * surfaceColor[0];
-            bounceColor[1] = sky.ambientColor[1] * surfaceColor[1];
-            bounceColor[2] = sky.ambientColor[2] * surfaceColor[2];
-            
-            // Distance falloff - closer surfaces contribute more
-            float distFactor = 1.0f;
-            if (hitDist < 512.0f) {
-                distFactor = 1.0f + (512.0f - hitDist) / 512.0f * 0.5f;
-            }
-            
-            // Normalized bounce (0-1 range)
-            radcolor[i] = bounceColor * (0.4f * distFactor);
-        }
-    }
-    
-    // Accumulate samples into 6-sided ambient cube
-    // Each cube side gets contribution from directions facing that side
-    for (int j = 0; j < 6; j++) {
-        float totalWeight = 0.0f;
-        
-        for (int i = 0; i < NUM_SPHERE_NORMALS; i++) {
-            float weight = vector3_dot(g_SphereNormals[i], g_BoxDirections[j]);
-            if (weight > 0) {
-                totalWeight += weight;
-                lightBoxColor[j] = lightBoxColor[j] + radcolor[i] * weight;
-            }
-        }
-        
-        // Normalize by total weight
-        if (totalWeight > 0.0f) {
-            lightBoxColor[j] = lightBoxColor[j] * (1.0f / totalWeight);
-        }
-    }
-    
-    // Add contribution from point lights (emit_surface lights)
-    // Similar to Source SDK's AddEmitSurfaceLights
-    for (const WorldLight_t &light : ApexLegends::Bsp::worldLights) {
-        // Skip non-point lights
-        if (light.type == emit_skyambient || light.type == emit_skylight) {
-            continue;
-        }
-        
-        // Check visibility to this light
-        Vector3 lightPos(light.origin[0], light.origin[1], light.origin[2]);
-        Vector3 delta = lightPos - position;
-        float distSq = vector3_dot(delta, delta);
-        
-        if (distSq < 1.0f) continue;  // Too close
-        
-        float dist = std::sqrt(distSq);
-        Vector3 dirToLight = delta * (1.0f / dist);
-        
-        // Check if light is blocked (with offset to avoid self-intersection)
-        Vector3 shadowOrigin = position + dirToLight * 2.0f;
-        if (TraceRayAgainstMeshes(shadowOrigin, dirToLight, dist - 4.0f)) {
-            continue;  // Light is occluded
-        }
-        
-        // Distance attenuation (matching VRAD formula used in lightmap baking)
-        float evalDist = std::max(dist, 1.0f);
-        float falloff = ApexLegends::LocalLightFalloff(light, evalDist);
-        
-        // Light intensity - use raw intensity (VRAD-scale)
-        Vector3 lightColor = light.intensity;
-        
-        // Add to appropriate cube sides based on direction
-        for (int i = 0; i < 6; i++) {
-            float weight = vector3_dot(dirToLight, g_BoxDirections[i]);
-            if (weight > 0) {
-                lightBoxColor[i] = lightBoxColor[i] + lightColor * (weight * falloff);
-            }
-        }
-    }
-}
-
-// Helper to clamp float to int16 range before casting
-static int16_t ClampToInt16(float value) {
-    return static_cast<int16_t>(std::clamp(value, -32768.0f, 32767.0f));
-}
-
-/*
-    ConvertCubeToSphericalHarmonics
-    Convert 6-sided ambient cube to L1 spherical harmonics format used by Apex.
-    
-    Apex uses 4 coefficients per color channel:
-    - [0] = X gradient (difference between +X and -X)
-    - [1] = Y gradient (difference between +Y and -Y)
-    - [2] = Z gradient (difference between +Z and -Z)
-    - [3] = DC (average/constant term)
-    
-    Based on official map analysis:
-    - DC values typically range from 0 to 3500 for normally lit areas
-    - Gradient values range from -3500 to +3500
-    - Input cube colors should be in 0-1 normalized range
-*/
-static void ConvertCubeToSphericalHarmonics(const Vector3 lightBoxColor[6], LightProbe_t &probe) {
-
-    const float shScale = 8192.0f;
-    
-    for (int channel = 0; channel < 3; channel++) {
-        // Extract color components for this channel from each cube side
-        float posX = lightBoxColor[0][channel];  // +X
-        float negX = lightBoxColor[1][channel];  // -X
-        float posY = lightBoxColor[2][channel];  // +Y
-        float negY = lightBoxColor[3][channel];  // -Y
-        float posZ = lightBoxColor[4][channel];  // +Z
-        float negZ = lightBoxColor[5][channel];  // -Z
-        
-        // DC term = average of all sides
-        float dc = (posX + negX + posY + negY + posZ + negZ) / 6.0f;
-        
-        // Directional gradients (difference between opposite sides)
-        // These encode the directional variation in lighting
-        float gradX = (posX - negX) * 0.5f;
-        float gradY = (posY - negY) * 0.5f;
-        float gradZ = (posZ - negZ) * 0.5f;
-        
-        // Store in probe (scale to int16 range)
-        probe.ambientSH[channel][0] = ClampToInt16(gradX * shScale);  // X gradient
-        probe.ambientSH[channel][1] = ClampToInt16(gradY * shScale);  // Y gradient
-        probe.ambientSH[channel][2] = ClampToInt16(gradZ * shScale);  // Z gradient
-        probe.ambientSH[channel][3] = ClampToInt16(dc * shScale);     // DC (ambient)
-    }
-}
 
 /*
     IsPositionInsideSolid
@@ -3820,18 +3546,6 @@ static void GenerateProbePositionsVoronoi(const MinMax &worldBounds,
                probePositions.size(), elapsed);
 }
 
-/*
-    AssignStaticLightsToProbe
-    Fills a probe's light references, sky vector and sun visibility (layout
-    as in TF2, retail S3 and the R5 SDK's dlightprobe_t):
-    - up to four realtime lights (static lights are baked into the SH; retail
-      also references static lights, which is not reproduced), strongest first by falloff * cone * intensity * visibility, stored as
-      hardware light indices with their visibility as the 1-255 weight;
-    - values 12-14: average unoccluded upper-hemisphere direction scaled by
-      cbrt(fraction of sky seen); value 15: fraction of the sun seen.
-    Visibility is averaged over a character-sized set of points around the
-    probe, since a probe lights a whole character.
-*/
 // Every retail S3 probe reference names a cubemap: here that of the envmap_volume around
 // it, else the nearest one it can see, else the nearest (-1 without cubemaps).
 static int16_t NearestCubemap(const Vector3 &probePos) {
@@ -3850,161 +3564,6 @@ static int16_t NearestCubemap(const Vector3 &probePos) {
         }
     }
     return seen >= 0 ? seen : nearest;
-}
-
-static const Vector3 kProbeJitter[8] = {
-    Vector3(12, 0, 20), Vector3(-12, 0, 20), Vector3(0, 12, 20), Vector3(0, -12, 20),
-    Vector3(12, 0, -20), Vector3(-12, 0, -20), Vector3(0, 12, -20), Vector3(0, -12, -20)};
-
-static float ProbeVisibility(const Vector3 &probePos, const Vector3 &target, bool directional) {
-    int open = 0;
-    for (const Vector3 &jitter : kProbeJitter) {
-        const Vector3 from = probePos + jitter;
-        Vector3 dir = directional ? target : target - from;
-        float dist = directional ? 65536.0f : vector3_length(dir);
-        if (dist < 1.0f) { open++; continue; }
-        dir = dir * (1.0f / (directional ? vector3_length(dir) : dist));
-        if (!TraceRayAgainstMeshes(from, dir, directional ? dist : dist - 2.0f)) open++;
-    }
-    return open / 8.0f;
-}
-
-static void AssignStaticLightsToProbe(const Vector3 &probePos, LightProbe_t &probe) {
-    struct Pick { float score; std::size_t light; float visible; };
-    std::vector<Pick> picks;
-    for (std::size_t i = 0; i < ApexLegends::Bsp::worldLights.size(); i++) {
-        const WorldLight_t &light = ApexLegends::Bsp::worldLights[i];
-        if (light.type != emit_point && light.type != emit_spotlight) continue;
-        if (BakeLocalLight(light)) continue;  // static lights are in the probe SH
-        const Vector3 delta = probePos - light.origin;
-        const float dist = vector3_length(delta);
-        if (dist < 1.0f) continue;
-        const float strength = std::max({light.intensity[0], light.intensity[1], light.intensity[2]});
-        // The spot cone ranks lights but doesn't gate them: the engine applies
-        // the cone per pixel, and a probe just outside a narrow cone still
-        // serves characters standing in the pool (APEX-16: 25-degree spots
-        // linked no probe at all).
-        const float spot = ApexLegends::LocalLightSpot(light, delta * (1.0f / dist));
-        const float score = ApexLegends::LocalLightFalloff(light, dist) * std::max(spot, 0.05f) * strength;
-        if (score <= 0.0f) continue;
-        picks.push_back({score, i, 0.0f});
-    }
-    std::sort(picks.begin(), picks.end(), [](const Pick &a, const Pick &b) { return a.score > b.score; });
-
-    int slot = 0;
-    for (Pick &pick : picks) {
-        if (slot == 4) break;
-        pick.visible = ProbeVisibility(probePos, ApexLegends::Bsp::worldLights[pick.light].origin, false);
-        if (pick.visible <= 0.0f) continue;
-        probe.staticLightIndexes[slot] = static_cast<uint16_t>(ApexLegends::HardwareLightIndex(pick.light));
-        probe.staticLightFlags[slot] = static_cast<uint8_t>(std::clamp<int>(std::lround(pick.visible * 255.0f), 1, 255));
-        slot++;
-    }
-    for (; slot < 4; slot++) {
-        probe.staticLightIndexes[slot] = 0xFFFF;
-        probe.staticLightFlags[slot] = 0;
-    }
-
-    // Sky vector: cosine-weighted golden-angle spiral over the upper hemisphere.
-    int visible = 0;
-    Vector3 bent(0, 0, 0);
-    for (int k = 0; k < 64; k++) {
-        const float z = std::sqrt((k + 0.5f) / 64.0f), r = std::sqrt(1.0f - z * z), a = k * 2.39996323f;
-        const Vector3 dir(r * std::cos(a), r * std::sin(a), z);
-        if (!TraceRayAgainstMeshes(probePos, dir, 65536.0f)) { visible++; bent = bent + dir; }
-    }
-    const float fraction = visible / 64.0f;
-    const Vector3 skyVector = visible ? vector3_normalised(bent) * std::cbrt(fraction) : Vector3(0, 0, 0);
-    for (int k = 0; k < 3; k++) probe.skyVector[k] = ClampToInt16(skyVector[k] * 8192.0f);
-
-    float sun = 0.0f;
-    if (const WorldLight_t *light = ApexLegends::EnvironmentWorldLight(ApexLegends::LightEnvironmentAt(probePos), emit_skylight))
-        sun = ProbeVisibility(probePos, light->normal * -1.0f, true);
-    probe.sunVisibility = ClampToInt16(sun * 8192.0f);
-    probe.padding = 0;
-}
-
-/*
-    CompressProbeList
-    Remove redundant probes that can be reconstructed from neighbors.
-    Adapted from Source SDK's CompressAmbientSampleList.
-*/
-struct ProbeCandidate {
-    Vector3 pos;
-    Vector3 cube[6];
-    bool keep;
-};
-
-static void CompressProbeList(std::vector<ProbeCandidate> &candidates, 
-                               int maxProbes = 1024) {
-    if (candidates.size() <= (size_t)maxProbes) return;
-    
-    Sys_FPrintf(SYS_VRB, "    Compressing %zu probes to %d...\n", candidates.size(), maxProbes);
-    
-    // Mark all as kept initially
-    for (auto &c : candidates) c.keep = true;
-    
-    // Iteratively remove least valuable probes
-    while (true) {
-        size_t keptCount = 0;
-        for (const auto &c : candidates) {
-            if (c.keep) keptCount++;
-        }
-        
-        if (keptCount <= (size_t)maxProbes) break;
-        
-        // Find the probe with smallest color difference from its nearest neighbor
-        float minDiff = FLT_MAX;
-        size_t minIdx = 0;
-        
-        for (size_t i = 0; i < candidates.size(); i++) {
-            if (!candidates[i].keep) continue;
-            
-            // Find nearest neighbor
-            float nearestDist = FLT_MAX;
-            float colorDiff = 0;
-            
-            for (size_t j = 0; j < candidates.size(); j++) {
-                if (i == j || !candidates[j].keep) continue;
-                
-                Vector3 delta = candidates[j].pos - candidates[i].pos;
-                float dist = vector3_dot(delta, delta);
-                
-                if (dist < nearestDist) {
-                    nearestDist = dist;
-                    
-                    // Compute color difference between cubes
-                    colorDiff = 0;
-                    for (int k = 0; k < 6; k++) {
-                        for (int c = 0; c < 3; c++) {
-                            float diff = std::abs(candidates[i].cube[k][c] - 
-                                                   candidates[j].cube[k][c]);
-                            colorDiff = std::max(colorDiff, diff);
-                        }
-                    }
-                }
-            }
-            
-            // Score: small distance + small color diff = redundant
-            float score = (1.0f / (nearestDist + 1.0f)) * (1.0f - colorDiff);
-            
-            if (score < minDiff || (score == minDiff && colorDiff < 0.01f)) {
-                minDiff = score;
-                minIdx = i;
-            }
-        }
-        
-        candidates[minIdx].keep = false;
-    }
-    
-    // Remove non-kept probes
-    std::vector<ProbeCandidate> kept;
-    for (auto &c : candidates) {
-        if (c.keep) kept.push_back(c);
-    }
-    candidates = kept;
-    
-    Sys_FPrintf(SYS_VRB, "    Kept %zu probes after compression\n", candidates.size());
 }
 
 // Legacy function for logging (called once to print sky info)
@@ -4030,11 +3589,6 @@ static void LogSkyEnvironment(const SkyEnvironment &sky) {
     - value: split coordinate (float) for internal, ref count (uint32) for leaf
 */
 constexpr int MAX_PROBES_PER_LEAF = 4;  // Max probes per leaf node (official maps use 1-4)
-
-struct ProbeRefRange {
-    uint32_t start;
-    uint32_t count;
-};
 
 // Forward declaration for recursive building
 static void BuildLightProbeTreeRecursiveFill(
@@ -4427,423 +3981,66 @@ void ApexLegends::EmitLightProbes() {
         Sys_Printf("  No probes - using world center fallback\n");
     }
     
-    // Create base probe template with correct default values
-    // Based on analysis of official Apex Legends BSP files
-    LightProbe_t baseProbe;
-    memset(&baseProbe, 0, sizeof(baseProbe));
-    baseProbe.staticLightIndexes[0] = 0xFFFF;
-    baseProbe.staticLightIndexes[1] = 0xFFFF;
-    baseProbe.staticLightIndexes[2] = 0xFFFF;
-    baseProbe.staticLightIndexes[3] = 0xFFFF;
-    // staticLightFlags: 0xFF for each valid light slot, 0x00 for unused
-    // Template starts with no valid lights - AssignNearestLights will set these
-    baseProbe.staticLightFlags[0] = 0x00;
-    baseProbe.staticLightFlags[1] = 0x00;
-    baseProbe.staticLightFlags[2] = 0x00;
-    baseProbe.staticLightFlags[3] = 0x00;
-    // Sky vector, sun visibility and light references are filled per probe
-    // by AssignStaticLightsToProbe.
-    
-    // Count non-sky worldlights for point light shadow rays
-    std::vector<size_t> pointLightIndices;
-    for (size_t li = 0; li < ApexLegends::Bsp::worldLights.size(); li++) {
-        const WorldLight_t &light = ApexLegends::Bsp::worldLights[li];
-        if (light.type == emit_skyambient || light.type == emit_skylight) continue;
-        // Realtime lights reach characters through probe light references
-        // (AssignStaticLightsToProbe) instead of SH.
-        if (!BakeLocalLight(light)) continue;
-        pointLightIndices.push_back(li);
-    }
-    
-    // Compute per-probe lighting using batch GPU dispatch
-    Sys_Printf("  Computing lighting for %zu probes (%zu point lights)...\n", probePositions.size(), pointLightIndices.size());
-    auto probeLightStart = std::chrono::high_resolution_clock::now();
-    
-    std::vector<ProbeCandidate> candidates;
-    candidates.reserve(probePositions.size());
-    
-    size_t numProbes = probePositions.size();
-    size_t numPointLights = pointLightIndices.size();
-    
-    // ===== Phase 1: Batch all 162-direction visibility rays for all probes =====
-    Sys_FPrintf(SYS_VRB, "    Phase 1: Generating %zu direction rays (%zu probes x 162 dirs)...\n",
-               numProbes * NUM_SPHERE_NORMALS, numProbes);
-    
-    size_t totalDirRays = numProbes * NUM_SPHERE_NORMALS;
-    std::vector<Vector3> dirRayOrigins(totalDirRays);
-    std::vector<Vector3> dirRayDirs(totalDirRays);
-    std::vector<float>   dirRayMaxDists(totalDirRays, LIGHT_PROBE_TRACE_DIST);
-    
-    for (size_t p = 0; p < numProbes; p++) {
-        const Vector3 &pos = probePositions[p];
-        for (int d = 0; d < NUM_SPHERE_NORMALS; d++) {
-            size_t idx = p * NUM_SPHERE_NORMALS + d;
-            dirRayOrigins[idx] = pos + g_SphereNormals[d] * 2.0f;
-            dirRayDirs[idx] = g_SphereNormals[d];
+    // Each probe is baked by the shared baker with the sun and sky of its light environment.
+    // As in retail S0-S3, its harmonics hold only the light surfaces send back: the engine adds
+    // the sky and sun from the values after them, and local lights, static ones too, from the
+    // four references. (Beside a referenced static light retail's gradient is 0.02 of the light's
+    // strength, as beside a realtime one; under open sky it points down, at the lit ground.)
+    Sys_Printf("  Computing lighting for %zu probes...\n", probePositions.size());
+    const auto probeLightStart = std::chrono::high_resolution_clock::now();
+    Respawn::Bake::Options probeOptions;
+    float bounceScale = 1.0f;
+    entities[0].read_keyvalue(bounceScale, "_bouncescale");
+    probeOptions.bounceScale = bounceScale;
+    probeOptions.bounceDistance = 131072;  // as the lightmaps
+    probeOptions.probeBounce = 1.0;        // physical, as plane A
+    probeOptions.probeLinear = 2.0;
+    probeOptions.probeSpotFloor = 0.05;    // APEX-16: 25-degree spots linked no probe at all
+    const std::vector<Respawn::Bake::Light> locals = LocalBakeLights();
+    static const Respawn::Bake::Occluders noOccluders;
+    const Respawn::Bake::Occluders &occluders = g_occluders ? *g_occluders : noOccluders;
+    std::vector<LightProbe_t> baked(probePositions.size());
+    for (std::size_t slot = 0; slot < skies.size(); slot++) {
+        std::vector<Respawn::Bake::V3> points;
+        std::vector<std::size_t> which;
+        for (std::size_t p = 0; p < probePositions.size(); p++) {
+            if (std::min(ApexLegends::LightEnvironmentAt(probePositions[p]), skies.size() - 1) != slot) continue;
+            points.push_back(ToV3(probePositions[p]));
+            which.push_back(p);
         }
+        if (points.empty()) continue;
+        std::vector<Respawn::Bake::Light> lights = locals;
+        const WorldLight_t *ambient = ApexLegends::EnvironmentWorldLight(slot, emit_skyambient);
+        if (const WorldLight_t *sun = ApexLegends::EnvironmentWorldLight(slot, emit_skylight)) lights.push_back(SunBakeLight(*sun));
+        const auto probes = Respawn::Bake::bakeProbes(points, lights, ambient ? ToV3(ambient->intensity) : Respawn::Bake::V3{},
+                                                      occluders, probeOptions, g_radiance.get());
+        static_assert(sizeof(LightProbe_t) == sizeof(Respawn::Bake::Probe), "Titanfall 2 and Apex share the probe record");
+        for (std::size_t i = 0; i < probes.size(); i++) std::memcpy(&baked[which[i]], &probes[i], sizeof(LightProbe_t));
     }
-    
-    // Batch visibility test (hit = geometry, miss = sky)
-    std::vector<uint8_t> dirHits(totalDirRays, 0);
-    ProbeBatchVisibility(dirRayOrigins, dirRayDirs, dirRayMaxDists, dirHits);
-    
-    {
-        auto now = std::chrono::high_resolution_clock::now();
-        double elapsed = std::chrono::duration<double>(now - probeLightStart).count();
-        Sys_FPrintf(SYS_VRB, "    Phase 1 complete: %zu direction rays dispatched (%.2fs)\n", totalDirRays, elapsed);
-    }
-    
-    // ===== Phase 2: Batch closest-hit for rays that hit geometry (need distance) =====
-    // Collect indices of rays that hit
-    std::vector<size_t> hitRayIndices;
-    hitRayIndices.reserve(totalDirRays / 2);
-    for (size_t i = 0; i < totalDirRays; i++) {
-        if (dirHits[i]) hitRayIndices.push_back(i);
-    }
-    
-    Sys_FPrintf(SYS_VRB, "    Phase 2: %zu rays hit geometry, getting distances...\n", hitRayIndices.size());
-    
-    // Batch closest-hit for hit rays to get distance (for distance falloff)
-    std::vector<float> hitDistances(totalDirRays, -1.0f);
-    if (!hitRayIndices.empty() && HIPRTTrace::IsSceneReady()) {
-        size_t numHitRays = hitRayIndices.size();
-        std::vector<Vector3> hitRayOrigins(numHitRays);
-        std::vector<Vector3> hitRayDirections(numHitRays);
-        std::vector<float>   hitRayMaxDists(numHitRays, LIGHT_PROBE_TRACE_DIST);
-        std::vector<float>   hitRayDists(numHitRays, -1.0f);
-        
-        for (size_t i = 0; i < numHitRays; i++) {
-            hitRayOrigins[i] = dirRayOrigins[hitRayIndices[i]];
-            hitRayDirections[i] = dirRayDirs[hitRayIndices[i]];
-        }
-        
-        HIPRTTrace::BatchTraceRay(static_cast<int>(numHitRays), hitRayOrigins.data(),
-                                   hitRayDirections.data(), hitRayMaxDists.data(), hitRayDists.data());
-        
-        // Map distances back to the full array
-        for (size_t i = 0; i < numHitRays; i++) {
-            hitDistances[hitRayIndices[i]] = hitRayDists[i];
-        }
-    } else if (!hitRayIndices.empty()) {
-        // CPU: only the bounce falloff (< 512 units) needs a distance; bisect it.
-        Respawn::Bake::detail::parallelFor(hitRayIndices.size(), 0, [&](std::size_t i) {
-            const size_t r = hitRayIndices[i];
-            float lo = 0.0f, hi = 512.0f;
-            if (!TraceRayAgainstMeshes(dirRayOrigins[r], dirRayDirs[r], hi)) {
-                hitDistances[r] = hi;
-                return;
-            }
-            for (int step = 0; step < 8; step++) {
-                const float mid = 0.5f * (lo + hi);
-                (TraceRayAgainstMeshes(dirRayOrigins[r], dirRayDirs[r], mid) ? hi : lo) = mid;
-            }
-            hitDistances[r] = hi;
-        });
-    }
-    
-    {
-        auto now = std::chrono::high_resolution_clock::now();
-        double elapsed = std::chrono::duration<double>(now - probeLightStart).count();
-        Sys_FPrintf(SYS_VRB, "    Phase 2 complete (%.2fs)\n", elapsed);
-    }
-    
-    // ===== Phase 3: Batch point light shadow rays for all probes =====
-    // Pre-compute per-probe per-light ray data
-    struct ProbeLightRayInfo {
-        Vector3 dirToLight;
-        float dist;
-        float falloff;
-        Vector3 lightColor;
-    };
-    
-    std::vector<Vector3> lightRayOrigins;
-    std::vector<Vector3> lightRayDirs;
-    std::vector<float>   lightRayMaxDists;
-    std::vector<size_t>  lightRayProbeIdx;  // which probe this ray belongs to
-    std::vector<ProbeLightRayInfo> lightRayInfos;
-    
-    if (numPointLights > 0) {
-        Sys_FPrintf(SYS_VRB, "    Phase 3: Generating point light shadow rays (%zu probes x %zu lights)...\n",
-                   numProbes, numPointLights);
-        
-        lightRayOrigins.reserve(numProbes * numPointLights);
-        lightRayDirs.reserve(numProbes * numPointLights);
-        lightRayMaxDists.reserve(numProbes * numPointLights);
-        lightRayProbeIdx.reserve(numProbes * numPointLights);
-        lightRayInfos.reserve(numProbes * numPointLights);
-        
-        for (size_t p = 0; p < numProbes; p++) {
-            const Vector3 &pos = probePositions[p];
-            
-            for (size_t li : pointLightIndices) {
-                const WorldLight_t &light = ApexLegends::Bsp::worldLights[li];
-                Vector3 lightPos(light.origin[0], light.origin[1], light.origin[2]);
-                Vector3 delta = lightPos - pos;
-                float distSq = vector3_dot(delta, delta);
-                
-                if (distSq < 1.0f) continue;
-                
-                float dist = std::sqrt(distSq);
-                Vector3 dirToLight = delta * (1.0f / dist);
-                
-                lightRayOrigins.push_back(pos + dirToLight * 2.0f);
-                lightRayDirs.push_back(dirToLight);
-                lightRayMaxDists.push_back(dist - 4.0f);
-                lightRayProbeIdx.push_back(p);
-                
-                ProbeLightRayInfo info;
-                info.dirToLight = dirToLight;
-                info.dist = dist;
-                
-                // Distance attenuation (VRAD formula)
-                float evalDist = std::max(dist, 1.0f);
-                info.falloff = ApexLegends::LocalLightFalloff(light, evalDist)
-                             * ApexLegends::LocalLightSpot(light, dirToLight * -1.0f);
-                info.lightColor = light.intensity;
-                lightRayInfos.push_back(info);
-            }
-        }
-        
-        // Batch dispatch
-        std::vector<uint8_t> lightHits(lightRayOrigins.size(), 0);
-        ProbeBatchVisibility(lightRayOrigins, lightRayDirs, lightRayMaxDists, lightHits);
-        
-        // Store hit results for Phase 4 processing
-        // We'll use the lightHits vector directly in Phase 4
-        // (swap into a member variable for use below)
-        lightRayOrigins.clear(); // free memory, we have lightHits and lightRayInfos
-        lightRayDirs.clear();
-        lightRayMaxDists.clear();
-        
-        // Process point light contributions per probe
-        // Build per-probe light box contributions
-        std::vector<std::array<Vector3, 6>> probeLightContribs(numProbes);
-        for (size_t p = 0; p < numProbes; p++) {
-            for (int i = 0; i < 6; i++) probeLightContribs[p][i] = Vector3(0, 0, 0);
-        }
-        
-        for (size_t r = 0; r < lightRayInfos.size(); r++) {
-            if (lightHits[r]) continue;  // Light is occluded
-            
-            size_t probeIdx = lightRayProbeIdx[r];
-            const ProbeLightRayInfo &info = lightRayInfos[r];
-            
-            // The L1 projection of a light from one direction: average 1/4, gradient 1/2
-            // (ConvertCubeToSphericalHarmonics takes the faces' mean and half differences).
-            for (int i = 0; i < 6; i++) {
-                const float weight = 0.25f + 0.5f * vector3_dot(info.dirToLight, g_BoxDirections[i]);
-                probeLightContribs[probeIdx][i] = probeLightContribs[probeIdx][i] + info.lightColor * (weight * info.falloff);
-            }
-        }
+    Sys_Printf("  Computed %zu probes in %.2fs\n", probePositions.size(),
+               std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - probeLightStart).count());
 
-        // One bounce: what the static lights reach where the probe's rays land, albedo 0.5.
-        if (g_occluders) {
-            float boxWeights[6] = {};
-            for (int j = 0; j < 6; j++)
-                for (int d = 0; d < NUM_SPHERE_NORMALS; d++)
-                    boxWeights[j] += std::max(static_cast<float>(vector3_dot(g_SphereNormals[d], g_BoxDirections[j])), 0.0f);
-            Respawn::Bake::detail::parallelFor(numProbes, 0, [&](std::size_t p) {
-                for (int d = 0; d < NUM_SPHERE_NORMALS; d++) {
-                    const size_t ray = p * NUM_SPHERE_NORMALS + d;
-                    if (!dirHits[ray]) continue;
-                    double fraction = 0;
-                    Respawn::Bake::V3 hitNormal{};
-                    const Vector3 from = dirRayOrigins[ray], end = from + dirRayDirs[ray] * LIGHT_PROBE_TRACE_DIST;
-                    if (!g_occluders->firstHit(ToV3(from), ToV3(end), fraction, hitNormal)) continue;
-                    const Vector3 normal(float(hitNormal.x), float(hitNormal.y), float(hitNormal.z));
-                    const Vector3 hit = from + (end - from) * float(fraction) + normal * 1.0f;
-                    Vector3 radiance(0, 0, 0);
-                    for (size_t li : pointLightIndices) {
-                        const WorldLight_t &light = ApexLegends::Bsp::worldLights[li];
-                        const Vector3 delta = light.origin - hit;
-                        const float dist = vector3_length(delta);
-                        if (dist < 1.0f) continue;
-                        const Vector3 l = delta * (1.0f / dist);
-                        const float scale = 0.5f * vector3_dot(normal, l) * ApexLegends::LocalLightFalloff(light, dist)
-                                          * ApexLegends::LocalLightSpot(light, l * -1.0f);
-                        const float strength = std::max({light.intensity[0], light.intensity[1], light.intensity[2]});
-                        if (scale * strength < 1e-3f || TraceRayAgainstMeshes(hit, l, dist - 2.0f)) continue;
-                        radiance = radiance + light.intensity * scale;
-                    }
-                    for (int j = 0; j < 6; j++) {
-                        const float weight = vector3_dot(g_SphereNormals[d], g_BoxDirections[j]);
-                        if (weight > 0) probeLightContribs[p][j] = probeLightContribs[p][j] + radiance * (weight / boxWeights[j]);
-                    }
-                }
-            });
-        }
-        
-        {
-            auto now = std::chrono::high_resolution_clock::now();
-            double elapsed = std::chrono::duration<double>(now - probeLightStart).count();
-            Sys_FPrintf(SYS_VRB, "    Phase 3 complete: %zu light shadow rays (%.2fs)\n", lightRayInfos.size(), elapsed);
-        }
-        
-        // ===== Phase 4: Assemble final ambient cubes from all data =====
-        Sys_FPrintf(SYS_VRB, "    Phase 4: Assembling %zu probe ambient cubes...\n", numProbes);
-        
-        for (size_t p = 0; p < numProbes; p++) {
-            ProbeCandidate candidate;
-            candidate.pos = probePositions[p];
-            candidate.keep = true;
-            const SkyEnvironment &sky = skies[std::min(ApexLegends::LightEnvironmentAt(probePositions[p]), skies.size() - 1)];
-            
-            // Compute radcolor from direction ray results
-            Vector3 radcolor[NUM_SPHERE_NORMALS];
-            
-            for (int d = 0; d < NUM_SPHERE_NORMALS; d++) {
-                size_t rayIdx = p * NUM_SPHERE_NORMALS + d;
-                const Vector3 &dir = g_SphereNormals[d];
-                radcolor[d] = Vector3(0, 0, 0);
-                
-                if (!dirHits[rayIdx]) {
-                    // Sky contribution
-                    radcolor[d] = radcolor[d] + sky.ambientColor * 0.5f;
-                    
-                    float sunDot = vector3_dot(dir, sky.sunDir * -1.0f);
-                    if (sunDot > 0) {
-                        radcolor[d] = radcolor[d] + sky.sunColor * (sunDot * 0.5f);
-                    }
-                    
-                    float upDot = dir[2];
-                    if (upDot > 0) {
-                        radcolor[d] = radcolor[d] + sky.ambientColor * (upDot * 0.3f);
-                    }
-                } else {
-                    // Geometry hit - use neutral bounce color (surface color requires extended trace)
-                    float hitDist = hitDistances[rayIdx];
-                    float distFactor = 1.0f;
-                    if (hitDist >= 0 && hitDist < 512.0f) {
-                        distFactor = 1.0f + (512.0f - hitDist) / 512.0f * 0.5f;
-                    }
-                    
-                    radcolor[d] = sky.ambientColor * (0.5f * 0.4f * distFactor * ProbeSkyBounce(dirHits, p));
-                }
-            }
-            
-            // Accumulate into 6-sided ambient cube
-            for (int j = 0; j < 6; j++) {
-                float totalWeight = 0.0f;
-                candidate.cube[j] = Vector3(0, 0, 0);
-                
-                for (int d = 0; d < NUM_SPHERE_NORMALS; d++) {
-                    float weight = vector3_dot(g_SphereNormals[d], g_BoxDirections[j]);
-                    if (weight > 0) {
-                        totalWeight += weight;
-                        candidate.cube[j] = candidate.cube[j] + radcolor[d] * weight;
-                    }
-                }
-                
-                if (totalWeight > 0.0f) {
-                    candidate.cube[j] = candidate.cube[j] * (1.0f / totalWeight);
-                }
-                
-                // Add point light contributions
-                candidate.cube[j] = candidate.cube[j] + probeLightContribs[p][j];
-            }
-            
-            candidates.push_back(candidate);
-        }
-    } else {
-        // No point lights - simpler path using only direction rays
-        for (size_t p = 0; p < numProbes; p++) {
-            ProbeCandidate candidate;
-            candidate.pos = probePositions[p];
-            candidate.keep = true;
-            const SkyEnvironment &sky = skies[std::min(ApexLegends::LightEnvironmentAt(probePositions[p]), skies.size() - 1)];
-            
-            Vector3 radcolor[NUM_SPHERE_NORMALS];
-            
-            for (int d = 0; d < NUM_SPHERE_NORMALS; d++) {
-                size_t rayIdx = p * NUM_SPHERE_NORMALS + d;
-                const Vector3 &dir = g_SphereNormals[d];
-                radcolor[d] = Vector3(0, 0, 0);
-                
-                if (!dirHits[rayIdx]) {
-                    radcolor[d] = radcolor[d] + sky.ambientColor * 0.5f;
-                    float sunDot = vector3_dot(dir, sky.sunDir * -1.0f);
-                    if (sunDot > 0) {
-                        radcolor[d] = radcolor[d] + sky.sunColor * (sunDot * 0.5f);
-                    }
-                    float upDot = dir[2];
-                    if (upDot > 0) {
-                        radcolor[d] = radcolor[d] + sky.ambientColor * (upDot * 0.3f);
-                    }
-                } else {
-                    float hitDist = hitDistances[rayIdx];
-                    float distFactor = 1.0f;
-                    if (hitDist >= 0 && hitDist < 512.0f) {
-                        distFactor = 1.0f + (512.0f - hitDist) / 512.0f * 0.5f;
-                    }
-                    radcolor[d] = sky.ambientColor * (0.5f * 0.4f * distFactor * ProbeSkyBounce(dirHits, p));
-                }
-            }
-            
-            for (int j = 0; j < 6; j++) {
-                float totalWeight = 0.0f;
-                candidate.cube[j] = Vector3(0, 0, 0);
-                
-                for (int d = 0; d < NUM_SPHERE_NORMALS; d++) {
-                    float weight = vector3_dot(g_SphereNormals[d], g_BoxDirections[j]);
-                    if (weight > 0) {
-                        totalWeight += weight;
-                        candidate.cube[j] = candidate.cube[j] + radcolor[d] * weight;
-                    }
-                }
-                
-                if (totalWeight > 0.0f) {
-                    candidate.cube[j] = candidate.cube[j] * (1.0f / totalWeight);
-                }
-            }
-            
-            candidates.push_back(candidate);
-        }
-    }
-    
-    {
-        auto now = std::chrono::high_resolution_clock::now();
-        double elapsed = std::chrono::duration<double>(now - probeLightStart).count();
-        Sys_Printf("  Computed %zu probes in %.2fs\n", probePositions.size(), elapsed);
-    }
-    
-    // Compress probe list if we have too many (Source SDK style optimization)
-    // Remove redundant probes that can be reconstructed from neighbors
-    //CompressProbeList(candidates, LIGHT_PROBE_MAX_COUNT);
-    
-    // Optional floor, a fraction of the sky ambient: probes sealed from the sky
-    // are black, and so would every model near them be.
+    // Optional floor, a fraction of the sky ambient, for maps that want no black models.
     const float probeFloor = entities.empty() ? 0.0f : entities[0].floatForKey("_remap_probe_floor", "0");
-    if (probeFloor > 0.0f) {
-        for (ProbeCandidate &candidate : candidates) {
-            const SkyEnvironment &sky = skies[std::min(ApexLegends::LightEnvironmentAt(candidate.pos), skies.size() - 1)];
-            for (Vector3 &side : candidate.cube)
-                for (int axis = 0; axis < 3; axis++)
-                    side[axis] = std::max(side[axis], sky.ambientColor[axis] * probeFloor);
+    for (std::size_t p = 0; p < baked.size(); p++) {
+        LightProbe_t &probe = baked[p];
+        if (probeFloor > 0.0f) {
+            const SkyEnvironment &sky = skies[std::min(ApexLegends::LightEnvironmentAt(probePositions[p]), skies.size() - 1)];
+            for (int channel = 0; channel < 3; channel++)
+                probe.ambientSH[channel][3] = std::max<int16_t>(probe.ambientSH[channel][3],
+                    static_cast<int16_t>(std::clamp<float>(sky.ambientColor[channel] * probeFloor * 8192.0f, 0.0f, 32767.0f)));
         }
-    }
-
-    // Convert candidates to final probe data
-    for (const ProbeCandidate &candidate : candidates) {
-        LightProbe_t probe = baseProbe;
-        
-        // Convert 6-sided cube to spherical harmonics
-        ConvertCubeToSphericalHarmonics(candidate.cube, probe);
-        
-        // Assign static worldlight indices for entity lighting
-        // This finds the most influential lights at this probe's position
-        AssignStaticLightsToProbe(candidate.pos, probe);
-        
         ApexLegends::Bsp::lightprobes.push_back(probe);
-        
+
         // Create probe reference
         LightProbeRef_t ref;
-        ref.origin = candidate.pos;
-        ref.lightProbeIndex = static_cast<uint32_t>(ApexLegends::Bsp::lightprobes.size() - 1);
-        ref.cubemapID = NearestCubemap(candidate.pos);
+        ref.origin = probePositions[p];
+        ref.lightProbeIndex = static_cast<uint32_t>(p);
+        ref.cubemapID = NearestCubemap(probePositions[p]);
         ref.padding = 0;
         ApexLegends::Bsp::lightprobeReferences.push_back(ref);
     }
-    
+
     // Build spatial lookup tree (KD-tree)
     // This is required for proper probe lookup - a single leaf doesn't work
     // for maps with probes spread over large distances
@@ -4963,8 +4160,8 @@ void ApexLegends::EmitLightProbes() {
     Each RTL page (lump 0x7A) is 63 uint16 hardware light indices (world
     index minus ambients), zero-filled; retail page values resolve to lights
     within range of the texel 99.96% of the time under this reading. Retail
-    lists static lights in its pages too; here only realtime lights get
-    slots, since static lights are baked into the lightmap.
+    lists static lights in its pages too, but no texel uses those entries
+    (0 of 3.7 million in three maps): static lights are baked into plane A.
 */
 namespace {
 void EncodeBC4Block(const uint8_t values[16], uint8_t out[8]) {

@@ -52,6 +52,10 @@ Respawn::EntPartition ApexLegends::EntityPartition(const entity_t &e) {
         return retail->partition;
     }
     using P = Respawn::EntPartition;
+    // Season 30 only: its client reads them from its own BSP's lump, as retail maps have them.
+    if (striEqual(cls, "env_exposure") || striEqual(cls, "exposure_volume")) {
+        return P::Bsp;
+    }
     if (striEqualPrefix(cls, "light") || striEqualPrefix(cls, "color") || striEqualPrefix(cls, "fog")
      || striEqualPrefix(cls, "env") || striEqualPrefix(cls, "sky")) {
         return P::Env;
@@ -87,6 +91,9 @@ bool ApexLegends::EntityNeedsInlineCollision(const entity_t &e) {
     const char *cls = e.valueForKey("classname");
     if (const auto *retail = Respawn::FindRetailEntityClass(Respawn::kApexLegendsEntityClasses, cls)) {
         return retail->inlineCollision;
+    }
+    if (striEqual(cls, "exposure_volume")) {
+        return false;  // retail Season 30 ones have a model only
     }
     const std::size_t n = std::strlen(cls);
     return striEqualPrefix(cls, "trigger_") || (n > 7 && striEqual(cls + n - 7, "_volume"));

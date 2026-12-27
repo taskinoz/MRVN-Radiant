@@ -584,8 +584,13 @@ Crates (`models/containers/crate.mdl`) dropped 64 units above a floor, in separa
 
 #### Cause: bit 35 of the heap address (27 December 2026)
 
-`vphysics.dll` gets the first contact of a falling prop wrong when bit 35 of its heap addresses is
-set. `TFO.exe` allows 64-bit address randomisation (`HIGH_ENTROPY_VA` in its PE header), so Windows
+The IVP manager in `vphysics.dll` keeps a stack of phases and marks an empty one with index -1.
+Many functions read the top entry without checking for that. Entry -1 is the high half of the heap
+pointer stored just before the stack, and its bit 3 is bit 35 of the address. When it is set, new
+contacts are handled as if a phase were active, and the prop sinks. The unchecked "clear flag"
+writes can also change that pointer.
+
+`TFO.exe` allows 64-bit address randomisation (`HIGH_ENTROPY_VA` in its PE header), so Windows
 sets that bit in about half of all launches. Retail `Titanfall.exe`, which R1Delta runs, lacks the
 flag and keeps its heap below 2^35.
 
@@ -597,7 +602,9 @@ Tested with `drop43z` in a separate copy of TFO:
 | the same at 6 addresses with bit 35 set | fixed | 8 | 8 |
 | original threading, own allocator at 2^40 | fixed | 7 | 0 |
 | original threading, the same address plus 2^35 | fixed | 3 | 3 |
-| **the unchanged DLL, `HIGH_ENTROPY_VA` cleared in `TFO.exe`** | Windows' | 10 | 0 |
+| the unchanged DLL, `HIGH_ENTROPY_VA` cleared in `TFO.exe` | Windows' | 10 | 0 |
+| **index starts at 0, at an address where the stock code always fails** | fixed | 1 | 0 |
+| **index starts at 0, `TFO.exe` unchanged** | Windows' | 10 | 0 |
 
 - **One bit decides:** 0x10700000000 is good and 0x10800000000 is bad. In 20 earlier launches
   with Windows' own heap where the crate's collision data was located, the 11 with the bit set
@@ -605,10 +612,18 @@ Tested with `drop43z` in a separate copy of TFO:
   blocks of those launches may have had the bit set.
 - **Retail Angel City** with the flag cleared: 0 of 6 launches bad (2 of 3 before), and
   every launch ends as in R1Delta except for one crate of twelve that differs in some.
-- **The fix:** `tfo_address_patch.py --game ... apply` clears the flag and nothing else; `revert`
-  undoes it. TFORevive could do the same for every player.
-- **Not found:** the instruction that reads the bit. Both kinds of launch have the same server state up
-  to the first contact; in a bad one the crate then gets one impact instead of several.
+- **The fix is R1Delta's** (`src/engine/vphysics/physics_manager.cpp` in its public source): start the
+  index at 0, so that an empty stack reads a zeroed entry. Pushes count up first, so real entries
+  move to 1-31. `tfo_physics_patch.py --game ... apply` changes those four bytes in
+  `Bin/vphysics.dll`; `revert` undoes it. TFORevive could write the same bytes when the DLL loads.
+- **Where, in TFO's DLL** (sha256 `2faad372...`): the constructor sets the index (manager `+0x140100`)
+  at `0xda9b6`; the stack is at `+0x140080` and the pointer at `+0x140078`. The new-contact function
+  `0xd9280` reads the entry at `0xd92f0` and tests bit 3. 16 of the 19 uses are unchecked.
+- **Titanfall 2 has the same code:** its `bin/x64_retail/vphysics.dll` (sha256 `2452d36b...`) sets -1 at
+  `0x680f2` (index `+0x140120`, stack `+0x1400a0`, pointer `+0x140098`), 20 of 22 uses are unchecked
+  (bit 3 at `0x6df5c`), and `Titanfall2.exe` allows the high addresses. Not tested in game (TF2-36).
+- **Another R1Delta fix, not needed here:** a contact destroyed while it is the newest stays on the
+  manager's list and can crash the level shutdown (`src/vphysics/physics_mindist.cpp`).
 - **Ruled out:** the DLL version, uninitialised heap and stack memory, reads past the end of
   a block, parallel processing, `vphysics_threadmode 0`, the timing of the steps, and reuse of freed memory.
 - **Good launches still differ a little** in where stacked and thrown crates end, because of the

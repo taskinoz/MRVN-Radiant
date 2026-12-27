@@ -1490,7 +1490,10 @@ namespace {
 
         g_surfacePropertyMap.clear();
         const shaderInfo_t *shader = entity.brushes.front().sides.front().shaderInfo;
-        const int surface = EmitSurfaceProperty(shader ? CollisionSurfaceFlags(*shader) : S_VERTEX_UNLIT, CONTENTS_APEX_SOLID,
+        const bool exposure = striEqual(entity.classname(), "exposure_volume");
+        const int contents = exposure ? 0x10E31240 : CONTENTS_APEX_SOLID;  // as in retail Season 30 maps
+        const int surface = exposure ? EmitSurfaceProperty(0x0610, contents, "tools/toolsexposurevolume", APEX_SURFACE_DEFAULT)
+                                     : EmitSurfaceProperty(shader ? CollisionSurfaceFlags(*shader) : S_VERTEX_UNLIT, CONTENTS_APEX_SOLID,
                                                 shader ? shader->shader.c_str() : "tools/toolstrigger", APEX_SURFACE_DEFAULT);
 
         // A node takes up to four hulls, or the four quarters of a longer run
@@ -1521,7 +1524,7 @@ namespace {
                 all.extend(boxes[slot]);
             }
             ApexLegends::BVHNode_t &node = ApexLegends::Bsp::bvhNodes[index];
-            node.cmIndex = ApexLegends::EmitContentsMask(CONTENTS_APEX_SOLID);
+            node.cmIndex = ApexLegends::EmitContentsMask(contents);
             node.childType0 = types[0];
             node.childType1 = types[1];
             node.childType2 = types[2];
@@ -1556,7 +1559,9 @@ void ApexLegends::EmitBVHNode(const entity_t &entity) {
     g_modelBVHNodeBase = static_cast<uint32_t>(model.bvhNodeIndex);
     g_modelBVHLeafBase = static_cast<uint32_t>(model.bvhLeafIndex);
 
-    if (striEqualPrefix(entity.classname(), "trigger_") && !entity.brushes.empty() && !entity.brushes.front().sides.empty()
+    // The Season 30 client looks for the camera in these hulls, and crashes on a volume without any.
+    const bool exposure = striEqual(entity.classname(), "exposure_volume");
+    if ((exposure || striEqualPrefix(entity.classname(), "trigger_")) && !entity.brushes.empty() && !entity.brushes.front().sides.empty()
      && !EntityNeedsInlineCollision(entity)) {
         EmitHullBVH(model, entity);
         return;

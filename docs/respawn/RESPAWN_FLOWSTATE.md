@@ -96,6 +96,38 @@ the localization result and the six-view large-map report, and pins runtime,
 package, source and capture hashes. Its SHA-256 is
 `587970a409c83e97035f756eb10ae01fd5486d301207ec6c574213d36a3d9a28`.
 
+### Exposure, 27 December 2026
+
+The Season 30 client multiplies the picture by an exposure that it adapts to the view. Without an
+entity it stays between 0.5 and 3. A test town with dark materials, seen through the player's eye
+(median linear brightness):
+
+| Setting | Sunlit street | Room |
+| --- | ---: | ---: |
+| No entity | 0.100 | 0.0015 |
+| `env_exposure` 1 to 3 | 0.098 | 0.0037 |
+| 1 to 3, compensation +2 | 0.191 | 0.0015 |
+| 1 to 1, compensation -2 | 0.056 | - |
+| the room in an `exposure_volume`, 1 to 8, +2 | - | 0.0044 |
+| the same map in Season 3 | 0.065 | 0.0048 |
+
+- **Rooms are darker than in Season 3 because the exposure stops at 3.** Raise `auto_max`, or put the
+  room in a volume with its own `env_exposure`. Retail does: its maxima go from 1 to 6 in `mp_lobby`,
+  `mp_rr_thunderdome` and `mp_quicklighting_test`. (The room differs between the first three rows,
+  although each may reach 3; unexplained.)
+- **`env_exposure`** has `auto_min`, `auto_max`, `auto_compensation` (stops), `auto_speed` and
+  `auto_force_value`. The default is the first one in the map, or one with spawnflag 1. The client
+  copies the values to `mat_autoexposure_*`.
+- **`exposure_volume`** is a brush entity with a `target` and a `priority`. It counts while the
+  player's eye is inside. The client needs its collision as convex hulls, with contents `0x10E31240`
+  and surface `TOOLSEXPOSUREVOLUME`; with triangles it crashed (`r5apex_dx12.exe+0x33D4BF`). remap
+  writes the hulls.
+- **Both belong in the client BSP's entity lump**, not in `_env.ent`, where they do nothing.
+- **Take pictures through the player's eye** (`"player_eye": true` in the ARES harness). Its usual
+  World Crawler camera ignores all of this and draws at an exposure of 1.
+
+Evidence, local only: `F:/mrvn-light-ab/fs03` (`town33.py`, `peek.py`, `cmp32.py`).
+
 ## Where a map lives
 
 | File | Holds |

@@ -2278,13 +2278,17 @@ Goals:
   - 3 December 2026: prop LODs switch in the client. Large props were drawn black: a probe
     inside the prop baked black and lit it. Fixed in remap (probes inside closed props are
     dropped; props take the probe nearest their centre), with a regression check.
-- [ ] **FS-08 Lighting, collision and gameplay parity** `[missing]`: repeat the
+- [x] **FS-08 Lighting, collision and gameplay parity** `[done]`: repeat the
   Apex section 4 items that apply to the S30 client.
   - Brightness, 27 December 2026: checked. The Season 30 client multiplies the picture by an exposure
     between 0.5 and 3, and dark rooms reach the 3. Maps can set it with `env_exposure` and
     `exposure_volume`, which remap now writes as retail does
     ([notes](RESPAWN_FLOWSTATE.md#exposure-27-december-2026)).
-  - Open: character lighting, alpha-tested shadows, brush entities and movers, and triggers on this client.
+  - Closed 27 December 2026: moved and linked brushes, invisible triggers, a fence's cut-out shadow and
+    character light in sun, shade, a lamp-lit and an unlit room are right in the client
+    ([notes](RESPAWN_FLOWSTATE.md#movers-triggers-cut-out-shadows-and-character-light-27-december-2026),
+    `F:/mrvn-light-ab/fs08`). No player walked into the triggers with this client; their effects run on the
+    Season 3 server.
 
 ---
 

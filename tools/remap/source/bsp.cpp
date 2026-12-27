@@ -607,6 +607,9 @@ int BSPMain( Args& args ){
 	const char *fileName = args.takeBack();
 	auto argsToInject = args.getVector();
 	{
+		while ( args.takeArg( "-overlays" ) ) {
+			Shared::ReadOverlays( args.takeNext() );
+		}
 		while ( args.takeArg( "-tempname" ) ) {
 			strcpy( tempSource, args.takeNext() );
 		}

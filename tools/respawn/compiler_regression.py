@@ -2719,6 +2719,49 @@ def apex_prop_solid_fixture(folder, command, reports, game):
     reports.append({'game': game, 'fixture': 'apex-prop-solid', 'issues': []})
 
 
+def apex_overlay_glass_fixture(folder, command, reports, game):
+    """Static props go in by class: opaque, partly translucent, translucent, and the header's two runs overlap in
+    the middle one. "-overlays" draws a blended second mesh over a material, with the same triangles and light."""
+    models = Path(command[4]) / 'assets/models/compat'
+    corners = [(x, y, z) for x in (-16, 16) for y in (0, 32) for z in (-16, 16)]
+    faces = ((1, 2, 4, 3), (5, 7, 8, 6), (1, 5, 6, 2), (3, 4, 8, 7), (1, 3, 7, 5), (2, 6, 8, 4))
+    for name, materials in (('all_glass', ('compat/glass_pane',)), ('part_glass', ('compat/floor', 'compat/glass_pane'))):
+        (models / f'{name}.obj').write_text(''.join(f'v {x} {y} {z}\n' for x, y, z in corners) + 'vt 0 0\n' + ''.join(
+            f'usemtl {m}\n' + ''.join('f ' + ' '.join(f'{i}/1' for i in face) + '\n' for face in faces[k::len(materials)])
+            for k, m in enumerate(materials)))
+    path, overlays = folder / 'apex-overlay-glass.map', folder / 'apex-overlay-glass.txt'
+    prop = lambda x, model, **keys: entity(classname='prop_static', model=f'models/compat/{model}.obj', origin=f'{x} 128 0', **keys)  # noqa: E731
+    path.write_text('{\n"classname" "worldspawn"\n' + box((0, 0, -16), (1024, 256, 0), 'floor') + '\n' + box((400, 200, 0), (600, 216, 128), 'bump')
+                    + '\n}\n' + entity(classname='light', origin='500 100 100', _light='255 255 255 300')
+                    + prop(128, 'all_glass') + prop(256, 'part_glass') + prop(384, 'probe_box') + prop(700, 'probe_box', _remap_prop_class='2'))
+    overlays.write_text('compat/bump compat/bump_glow\n')
+    with path.with_suffix('.log').open('wb') as stream:
+        subprocess.run(command[:-2] + ['-overlays', str(overlays)] + command[-2:-1] + [str(path)], stdout=stream, stderr=subprocess.STDOUT, check=True)
+    data, lumps = path.with_suffix('.bsp').read_bytes(), inspect(path.with_suffix('.bsp'))['lumps']
+    lump = lambda i: data[lumps[i]['offset']:lumps[i]['offset'] + lumps[i]['length']]  # noqa: E731
+    props = lump(0x23)[20:]
+    at = 4 + 128 * struct.unpack_from('<I', props)[0]
+    order = [struct.unpack_from('<f', props, at + 12 + 64 * i)[0] for i in range(4)]
+    if struct.unpack_from('<3I', props, at) != (4, 2, 1) or order != [384, 256, 128, 700]:
+        raise RuntimeError(f'Apex static props {order}, header {struct.unpack_from("<3I", props, at)}')
+    sorts, indices, vertices = list(struct.iter_unpack('<HhHHI', lump(0x52))), lump(0x4F), list(struct.iter_unpack('<2I2fi2fI', lump(0x49)))
+    drawn = {}
+    for i, record in enumerate(struct.iter_unpack('<IH16sHI', lump(0x50))):
+        first, count, _, sort, flags = record
+        texture, page, _, _, base = sorts[sort]
+        start = struct.unpack_from('<I', lump(0x02), 16 * texture)[0]
+        name = lump(0x0F)[start:].split(b'\0')[0].decode().lower().replace(chr(92), '/')
+        corner = [v + base for v in struct.unpack_from(f'<{3 * count}H', indices, 2 * first)]
+        if name.startswith('compat/bump'):
+            drawn.setdefault(name[7:], []).append((i, page, [vertices[v][0] for v in corner], [vertices[v][5:7] for v in corner]))
+    transparent = struct.unpack_from('<2I', lump(0x7B))[1]
+    if sorted(drawn) != ['bump', 'bump_glow'] or [m[1:] for m in drawn['bump']] != [m[1:] for m in drawn['bump_glow']]:
+        raise RuntimeError(f'Apex overlay differs from the mesh under it: { {k: len(v) for k, v in drawn.items()} }')
+    if max(m[0] for m in drawn['bump']) >= transparent or min(m[0] for m in drawn['bump_glow']) < transparent:
+        raise RuntimeError(f'Apex overlay is not among the translucent meshes (from {transparent})')
+    reports.append({'game': game, 'fixture': 'apex-overlay-glass', 'issues': []})
+
+
 def apex_record_checks(folder, reports, game):
     """Every map compiled so far passes the v47 validator, without the warnings retail does not give either."""
     maps = sorted(folder.glob('*.bsp'))
@@ -2871,6 +2914,7 @@ textures/compat/trigger
             apex_surface_type_fixture(folder, command, reports, game)
             apex_contents_fixture(folder, command, reports, game)
             apex_prop_solid_fixture(folder, command, reports, game)
+            apex_overlay_glass_fixture(folder, command, reports, game)
             brush_entity_origin_fixture(folder, command, reports, game)
             apex_record_checks(folder, reports, game)
         if game != "apexlegends":

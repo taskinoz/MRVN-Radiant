@@ -146,10 +146,38 @@ class FlowstateMaterials(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<9I', state('world/x/glass')), (*fm.TRANSLUCENT_BLEND, 1))
         self.assertEqual(constant('world/x/glass', 144), 0.5)
         self.assertEqual([constant('world/x/lamp', 356 + 4 * i) for i in range(3)], [8, 6, 3])
-        for name in ('unlit', 'glass'):
+        for name in ('unlit', 'glass', 'glow'):
             code = (fm.SHADERS / f'world_{name}_ps.dxil').read_bytes()
             self.assertEqual(code[:4], b'DXBC')
             self.assertNotEqual(code[4:20], bytes(16))
+
+    def test_emissive_world_material_has_a_layer(self):
+        manifest = {'world/x/sign': {'albedo': 'a.dds', 'emissive': 'e.dds', 'emissive_intensity': [4, 2, 1]}, 'world/x/wall': {'albedo': 'a.dds'}}
+        self.assertEqual(fm.glow_layers(manifest), {'world/x/sign': 'world/x/sign_glow'})
+        pak = Reader(self.build(manifest, {'a.dds': dds(), 'e.dds': dds()}))
+        rows = {r[0]: r for r in pak.rows}
+        self.assertNotIn(fs.string_to_guid('material/world/x/wall_glow_wldc.rpak'), rows)
+        row = rows[fs.string_to_guid('material/world/x/sign_glow_wldc.rpak')]
+        head = pak.at(row[2], 0, 200)
+        self.assertEqual((head[132], struct.unpack_from('<5Q', head, 48)), (fm.TRANSLUCENT, (0,) * 5))  # blended, no depth or colour pass
+        self.assertEqual(struct.unpack_from('<3f', pak.at(row[4], 16, 592), 356), (4, 2, 1))
+
+    def test_model_kinds(self):
+        entry = lambda **keys: {'model': True, 'albedo': 'a.dds', **keys}  # noqa: E731
+        manifest = {'m/box': entry(), 'm/lamp': entry(emissive='e.dds', emissive_intensity=3), 'm/net': entry(kind='masked', two_sided=True),
+                    'm/pane': entry(kind='translucent')}
+        self.assertEqual(fm.glow_layers(manifest), {})  # model shaders have an emissive slot
+        pak = Reader(self.build(manifest, {'a.dds': dds(), 'e.dds': dds()}))
+        rows = {r[0]: r for r in pak.rows}
+        guid = lambda name: fs.string_to_guid(f'material/{name}_rgdp.rpak')  # noqa: E731
+        head = {n: pak.at(rows[guid(n)][2], 0, 200) for n in manifest}
+        self.assertEqual([head[n][132] for n in manifest], [0x20, 0x20, 0xb0, 0x22])  # retail's flags
+        self.assertEqual([struct.unpack_from('<Q', head[n], 88)[0] for n in manifest], [fm.MODEL_SETS[k][0] for k in ('opaque', 'emissive', 'masked', 'translucent')])
+        self.assertEqual(struct.unpack_from('<3f', pak.at(rows[guid('m/lamp')][4], 16, 592), 372), (3, 3, 3))
+        self.assertEqual(struct.unpack_from('<5Q', head['m/pane'], 48), (0,) * 5)
+        self.assertTrue(all(g in rows for g in struct.unpack_from('<4Q', head['m/net'], 48)))  # depth materials of its own
+        with self.assertRaises(FormatError):
+            self.build({'m/x': entry(kind='unlit')})
 
     def test_loading_screen(self):
         image = Image.new('RGB', (1920, 1080), (200, 30, 30))

@@ -33,6 +33,7 @@
 #include "../bspfile_abstract.h"
 #include "../model.h"
 #include "../respawn/entity_partitions.h"
+#include "../respawn/static_prop_order.h"
 #include <cstring>
 #include <cmath>
 #include <algorithm>
@@ -170,7 +171,7 @@ std::vector<const AssMeshWalker*> ApexLegends::LoadEditorModel(const char *model
     return {};
 }
 
-void ApexLegends::EmitStaticProp(entity_t &e) {
+void ApexLegends::EmitStaticProp(entity_t &e, int kind) {
     const char *model = e.valueForKey("model");
     int16_t pathIdx = -1;
     MinMax minmax;
@@ -204,11 +205,11 @@ void ApexLegends::EmitStaticProp(entity_t &e) {
         pathIdx = ApexLegends::Bsp::gameLumpPaths.size() - 1;
     }
 
-    // Increment prop counts
-    // All remap-compiled props are treated as opaque for now
+    // Props arrive by class: opaque (0), partly translucent (1), translucent (2). The two runs
+    // of the header overlap in the partly translucent ones, which the client draws in both passes.
     ApexLegends::Bsp::gameLumpPropHeader.numStaticProps++;
-    ApexLegends::Bsp::gameLumpPropHeader.numOpaqueProps++;
-    ApexLegends::Bsp::gameLumpPropHeader.firstTransProp++;
+    ApexLegends::Bsp::gameLumpPropHeader.numOpaqueProps += kind < 2;
+    ApexLegends::Bsp::gameLumpPropHeader.firstTransProp += kind < 1;
 
     ApexLegends::GameLumpProp_t &prop = ApexLegends::Bsp::gameLumpProps.emplace_back();
     memset(&prop, 0, sizeof(prop));
@@ -340,10 +341,12 @@ void ApexLegends::EmitStaticProp(entity_t &e) {
                 std::vector<ApexLegends::BakeTriangle_t> triangles;
                 for (const AssMeshWalker* mesh : meshes) {
                     // Glass, effects, foliage and grates let light through: the retail Firing Range is
-                    // sunlit through a god-ray model. An editor copy names materials "path@GUID".
+                    // sunlit through a god-ray model.
                     std::string material = mesh->getShaderName();
-                    if (const std::size_t at = material.rfind('@'); at != std::string::npos) material.resize(at);
-                    const shaderInfo_t *shader = ShaderInfoForShader(material.c_str());
+                    const shaderInfo_t *shader = Respawn::ModelShader(material);
+                    if (shader) material = shader->shader.c_str();
+                    else if (const std::size_t at = material.rfind('@'); at != std::string::npos) material.resize(at);
+                    shader = ShaderInfoForShader(material.c_str());  // loads its image
                     if (shader->compileFlags & (C_TRANSLUCENT | C_ALPHASHADOW | C_NODRAW)) continue;
                     mesh->forEachFace([&](const Vector3 (&xyz)[3], const Vector2 (&)[3]) {
                         triangles.push_back({toWorld(xyz[0]), toWorld(xyz[1]), toWorld(xyz[2]), shader});

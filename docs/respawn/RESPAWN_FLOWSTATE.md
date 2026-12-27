@@ -210,7 +210,13 @@ round), permanent ones smallest first. Retail puts the top two in an optional st
 works. Pixel shaders ask for mips through their streaming target, every fourth pixel: material id
 in the high half, the smaller squared UV derivative times 4096 in the low half.
 
-Not written yet: emissive maps on lit materials, vertex colour blends, sun
+**Emissive maps** (27 December 2026, `F:/mrvn-light-ab/fs04/sheet.png`): no always loaded world shader set
+has an emissive slot. The glow is a second mesh with the same vertices and lightmap, `<name>_glow`,
+blended with `flowstate/world_glow_ps.dxil` (premultiplied blending with alpha 0 adds). remap makes
+it from `-overlays FILE` (a line `material overlay` each); `build_map.py` writes that file from the
+manifest. The glow does not light the room: add a `light`.
+
+Not written yet: vertex colour blends, sun
 shadows on glass.
 
 ## Models
@@ -263,7 +269,16 @@ client's `mdl_` 20. The server loads the Season 3 model, so each prop is packed 
 
 - **Shaders:** model materials (`rgdp`, type 1) name a shader set of `common.rpak` with the six
   sticker slots, `0x95d81cd67987a4d4`, for both passes, flags 0x56000020 at 132, and
-  `code_private/depth_*_rgdp`. Nothing of ours is needed. Opaque only.
+  `code_private/depth_*_rgdp`. Nothing of ours is needed.
+- **Other model kinds** (27 December 2026, `F:/mrvn-light-ab/fs04/sheet.png`, `glass.png`), all from
+  `common.rpak`: emissive `0x7c885d4cdc124ded` (seven textures, tint at uber 372); masked
+  `0xda04f2829b6d11e4` with colour pass `0xd549b17b018094e0`, flag 0x10 and depth materials of its own
+  (`0x770306c45119d76e`, `vsm` `0x9c6eb498a8dc66af`); translucent `0x86d74cff9b505e48`, flag 0x02, no
+  depth or colour pass. The last two take four textures. `build_map.py` packs `own_models` for both
+  sides, so steps 1 and 2 need one compile. Animated models are not converted.
+- **Glass props need the right place in the prop lump.** The client draws translucent materials only
+  for props from the header's third word on, see
+  [static prop runs](RESPAWN_APEX_S3.md#static-prop-runs-27-december-2026).
 - **Records** (RSX's `studiohdr_v19_2_t`, 244 bytes): offsets are 16 bits and even; an odd value
   is an offset divided by 16. Material GUIDs are the Season 3 ones. Studio flags gain 0x10000 when
   0x2 is set. The `mdl_` record is 96 bytes with the studio data, name and vertex data at 0, 8, 24,

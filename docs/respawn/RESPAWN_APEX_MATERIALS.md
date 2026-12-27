@@ -29,7 +29,7 @@
 
    Without `build_map.py`: run `apex_materials.py`, then `stage_r5_map.py --own-pak <map>_materials.rpak`.
 
-It is the manifest of `flowstate_materials.py`, so a map can use one file for both games. Only Season 3 takes `emissive`.
+It is the manifest of `flowstate_materials.py`, so a map can use one file for both games. Season 3's model materials are opaque only; Season 30 also takes masked and translucent ones.
 The editor needs its own copies: `assets/textures/<name>.png` and a shader with the compile flags (`$compileflag trans`
 for glass, `$contentflag grate` for a fence).
 

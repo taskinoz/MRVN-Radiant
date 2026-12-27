@@ -482,3 +482,17 @@ One cell goes over 100% because the sky view draws the world a second time. Per 
 count at the median and under half in 12 of 60 views (the lowest is 2%). Views down open streets gain
 nothing and cost up to 24% more, as splitting meshes along cells adds triangles.
 Evidence: `F:/mrvn-light-ab/apex05/` (`count06.py`, `counts06.json`).
+
+## Static prop runs, 27 December 2026
+
+The static prop header (0x23, after the names) holds the prop count, the end of the props with opaque
+materials and the start of the props with translucent ones. The two runs overlap: a table with a glass top
+is in both passes. Aqueduct has 5,863 props, 5,857 and 5,833; Desertlands 456,842, 456,173 and 454,099;
+Kings Canyon (S2) 433,026, 432,956 and 432,471. TF1 and TF2 have the same two words.
+
+remap counted every Apex prop as opaque, so **glass on props was never drawn**, in Season 3 and in the Season 30
+client. It now sorts them as it does for TF1 and TF2: by `_remap_prop_class`, by the class retail maps give the
+model (`static_prop_classes.py --apex`, 158 of 2,554 models on six S0-S3 maps are not opaque), or by the
+`$compileflag trans` of the model's materials. In R5Reloaded the top of `glass_coffee_table` and a beer glass
+show with the new compiler and are missing with the old one (`F:/mrvn-light-ab/fs04/s3sheet.png`).
+Existing maps need a recompile.

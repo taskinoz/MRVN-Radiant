@@ -292,6 +292,14 @@ class Build:
         address, finish = self.monitor.listen()
         command = [str(self.tools['remap']), *(['-connect', address] if address else []), '-game', GAMES[self.target][0],
                    '-fs_basepath', str(self.basepath), *self.game_args, *self.settings.get('remap_args', ()), '-bsp', str(source)]
+        if self.target == 'flowstate' and self.path('materials'):
+            # Season 30 has no world shader with an emissive map: remap draws the glow as a second layer.
+            from flowstate_materials import glow_layers
+            layers = glow_layers(json.loads(self.path('materials').read_text(encoding='utf-8')))
+            if layers:
+                overlays = folder / 'overlays.txt'
+                overlays.write_text(''.join(f'{name} {layer}\n' for name, layer in sorted(layers.items())), encoding='utf-8')
+                command[-1:-1] = ['-overlays', str(overlays)]
         self.command = command
         log = folder / 'compile.log'
         with log.open('wb') as stream:
@@ -520,8 +528,15 @@ class Build:
         if materials is None:
             self.warn('no "materials" (a flowstate_materials.py manifest): the client crashes on a material that no loaded pak has')
         name = re.sub('[^a-z0-9]', '', re.sub('^mp_(mrvn_)?', '', self.level)) or 'map'
-        result = build_flowstate_map.build_mod(self.bsp, self.name, name, package, title=self.title, materials=materials,
-                                               loadscreen=self.path('loadscreen'))
+        # The server is Season 3's: it loads the models as r5studiomdl wrote them, for collision.
+        own, server = [(self.map.parent / m).resolve() for m in self.settings.get('own_models', ())], None
+        if own:
+            import apex_materials
+            if 'repak' not in self.tools:
+                raise BuildError('"own_models" need RePak (repak in tools.json)')
+            server = apex_materials.build({}, self.map.parent, f'{self.level}_server', self.out / 'server', self.tools['repak'], False, own)
+        result = build_flowstate_map.build_mod(self.bsp, self.name, name, package, server_rpak=server, title=self.title, materials=materials,
+                                               loadscreen=self.path('loadscreen'), own_models=own)
         self.root = Path(result['mod'])
         self.level_in_game = result['level']
         mod = self.root / 'mod.vdf'

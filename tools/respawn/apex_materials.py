@@ -85,11 +85,9 @@ def code_depth(kind, two_sided):
 def materials(manifest):
     """{material: entry} -> [(asset path, record, constants, {slot: DDS key})]; textures are named by slot for now."""
     out = []
-    check_manifest({n: {k: v for k, v in e.items() if k not in ('emissive', 'emissive_intensity')} if isinstance(e, dict) else e for n, e in manifest.items()})
+    check_manifest(manifest, model_kinds=('opaque',))
     for name, entry in sorted(manifest.items()):
         kind, model = entry.get('kind', 'opaque'), bool(entry.get('model'))
-        if 'emissive' in entry and kind != 'opaque' or 'emissive_intensity' in entry and 'emissive' not in entry:
-            raise FormatError(f'{name}: only opaque materials can have an emissive texture, and emissive_intensity needs one')
         kind_of = 'rgdp' if model else 'wldc'
         surface = entry.get('surface', 'default')
         two = TWO_SIDED if entry.get('two_sided') else 0

@@ -43,14 +43,14 @@
     - vertexIndex: Index into vertices lump
     - normalIndex: Index into vertex normals lump
     - uv0: Texture coordinates
-    - negativeOne: Always -1 (unused)
+    - colour: RGBA, white in retail
 */
 void ApexLegends::EmitVertexUnlit(Shared::Vertex_t &vertex) {
     ApexLegends::VertexUnlit_t& ul = ApexLegends::Bsp::vertexUnlitVertices.emplace_back();
     ul.vertexIndex = Titanfall::EmitVertex(vertex.xyz);
     ul.normalIndex = Titanfall::EmitVertexNormal(vertex.normal);
     ul.uv0         = vertex.textureUV;
-    ul.negativeOne = -1;
+    ul.colour      = vertex.colour;
 }
 
 /*
@@ -80,19 +80,18 @@ void ApexLegends::EmitVertexLitFlat(Shared::Vertex_t &vertex) {
     - vertexIndex: Index into vertices lump
     - normalIndex: Index into vertex normals lump
     - uv0: Texture coordinates
-    - negativeOne: Special marker value (0x00FFFFFF, NOT -1)
+    - colour: RGBA tint; alpha blends the two layers of a blend material
     - uv1: Lightmap coordinates
-    - normalIndex2: Second normal index with 0x80000000 flag
+    - tangentIndex: Tangent in the vertex normals lump, see Titanfall::MeshTangents
 */
-void ApexLegends::EmitVertexLitBump(Shared::Vertex_t &vertex, const Vector2 &lightmapUV) {
+void ApexLegends::EmitVertexLitBump(Shared::Vertex_t &vertex, const Vector2 &lightmapUV, uint32_t tangent) {
     ApexLegends::VertexLitBump_t& lv = ApexLegends::Bsp::vertexLitBumpVertices.emplace_back();
     lv.vertexIndex = Titanfall::EmitVertex(vertex.xyz);
     lv.normalIndex = Titanfall::EmitVertexNormal(vertex.normal);
     lv.uv0         = vertex.textureUV;
-    lv.negativeOne = 0x00FFFFFF;  // Special marker value (NOT -1, which causes crash)
-    lv.uv1         = lightmapUV;
-    // normalIndex2: second normal index with 0x80000000 flag - reuse same normal
-    lv.normalIndex2 = lv.normalIndex | 0x80000000;
+    lv.colour       = vertex.colour;
+    lv.uv1          = lightmapUV;
+    lv.tangentIndex = tangent;
 }
 
 /*
@@ -103,14 +102,14 @@ void ApexLegends::EmitVertexLitBump(Shared::Vertex_t &vertex, const Vector2 &lig
     - vertexIndex: Index into vertices lump
     - normalIndex: Index into vertex normals lump
     - uv0: Texture coordinates
-    - unknown0: Special marker value (0x00FFFF01)
-    - unknown1: Unknown (usually 0)
+    - colour: 0x00FFFF01 on most retail vertices
+    - tangentIndex: as for Lit Bump
 */
-void ApexLegends::EmitVertexUnlitTS(Shared::Vertex_t &vertex) {
+void ApexLegends::EmitVertexUnlitTS(Shared::Vertex_t &vertex, uint32_t tangent) {
     ApexLegends::VertexUnlitTS_t& ul = ApexLegends::Bsp::vertexUnlitTSVertices.emplace_back();
     ul.vertexIndex = Titanfall::EmitVertex(vertex.xyz);
     ul.normalIndex = Titanfall::EmitVertexNormal(vertex.normal);
     ul.uv0         = vertex.textureUV;
-    ul.unknown0    = 0x00FFFF01;  // Special marker value (matches official BSP)
-    ul.unknown1    = 0;
+    ul.colour       = 0x00FFFF01;
+    ul.tangentIndex = tangent;
 }

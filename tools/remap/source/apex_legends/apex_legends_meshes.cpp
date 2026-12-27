@@ -123,6 +123,8 @@ void ApexLegends::EmitMeshes(const entity_t &e) {
         MinMax  aabb;
 
         // Save vertices and vertexnormals
+        const std::vector<std::array<uint32_t, 2>> tangents = (pool == 2 || pool == 3)
+            ? Titanfall::MeshTangents(mesh) : std::vector<std::array<uint32_t, 2>>();
         for (std::size_t i = 0; i < mesh.vertices.size(); i++) {
             Shared::Vertex_t vertex = mesh.vertices.at(i);
             const Vector3 worldPosition = vertex.xyz;  // lightmaps are laid out and baked in the world
@@ -132,12 +134,12 @@ void ApexLegends::EmitMeshes(const entity_t &e) {
             aabb.extend(vertex.xyz);
 
             if (CHECK_FLAG(m.flags, S_VERTEX_UNLIT_TS)) {
-                ApexLegends::EmitVertexUnlitTS(vertex);
+                ApexLegends::EmitVertexUnlitTS(vertex, tangents.at(i)[0]);
             } else if (CHECK_FLAG(m.flags, S_VERTEX_LIT_BUMP)) {
                 // Get lightmap UV for this vertex
                 Vector2 lightmapUV(0, 0);
                 ApexLegends::GetLightmapUV(meshIndex, static_cast<int>(i), worldPosition, lightmapUV);
-                ApexLegends::EmitVertexLitBump(vertex, lightmapUV);
+                ApexLegends::EmitVertexLitBump(vertex, lightmapUV, tangents.at(i)[0]);
             } else if (CHECK_FLAG(m.flags, S_VERTEX_UNLIT)) {
                 ApexLegends::EmitVertexUnlit(vertex);
             } else {

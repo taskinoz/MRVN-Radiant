@@ -497,6 +497,30 @@ model (`static_prop_classes.py --apex`, 158 of 2,554 models on six S0-S3 maps ar
 show with the new compiler and are missing with the old one (`F:/mrvn-light-ab/fs04/s3sheet.png`).
 Existing maps need a recompile.
 
+## Vertex colour and tangents (27 December 2026)
+
+Found while asking why the rebuilt Firing Range (APEX-19) looked darker and less hazy than retail.
+
+- **Vertex colour.** Bytes 16-19 of the unlit (0x47) and bump-lit (0x49) vertices are RGBA. RGB tints the surface and alpha
+  blends the two layers of a `_bm` blend material, such as sand over rock. Opaque white is the common value: 1.93 of 2.47
+  million bump-lit vertices on Kings Canyon, 2.29 of 3.1 million on World's Edge, 14,850 of 36,895 on the Firing Range. remap wrote
+  `0x00FFFFFF`, alpha 0, on every bump-lit vertex, so a blend material showed only its rock layer. Its comment said -1 crashes the game;
+  it does not.
+- **Tangent.** The last word of a bump-lit vertex is the vertex-normal index of a unit tangent along +dP/du, with bit 31 set for
+  a mirrored bitangent. On the Firing Range's map 97% and on World's Edge 99% of the checked triangles have a tangent within
+  0.9 of that direction, and the bit follows the UV handedness on over 99%. remap wrote the normal itself. It now uses the same
+  function as Titanfall 2, `Titanfall::MeshTangents`. The rule is fitted to retail data.
+- **Tangent-space unlit (0x4A)** vertices get the tangent too. Their colour stays `0x00FFFF01`, the value on most retail ones.
+- Flowstate's client BSP is made from the same file, so it had both faults. Recompile Apex and Flowstate maps.
+- Colours come from recovered meshes (`.rsm`). Brushes and patches are opaque white: the editor has nowhere to paint alpha.
+- **In game** (R5Reloaded, `F:/mrvn-light-ab/apex19/`, `p7`, `p8`, `shots/`): with retail's colours the sand is back in every view, with no
+  crash. `compiler_regression.py` checks both fields.
+
+**Fog and sky.** The rest of the difference was the test copy: it had no fog and no 3D sky. Retail's `env_fog_controller`,
+`sky_camera`, panorama model and sun effect, put in the `.map`, came through remap and give retail's haze and sky.
+The engine tests the 3D sky's depth at true scale (`skyscale` 1000). A map moved by D needs its `sky_camera` moved by
+-D/1000 against the panorama, or the panorama's sea can cover the floor.
+
 ## Survival and every playlist (27 December 2026)
 
 A town of our own (`mp_mrvn_modes`, one client, `playlists_r5_patch.txt` with `min_players 1`) was loaded under all 22

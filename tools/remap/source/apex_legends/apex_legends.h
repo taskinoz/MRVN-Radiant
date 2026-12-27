@@ -272,8 +272,8 @@ namespace ApexLegends {
     uint16_t    EmitMaterialSort(uint32_t index, int offset, int count, int16_t lightmapIdx);
     void        EmitVertexUnlit(Shared::Vertex_t &vertex);
     void        EmitVertexLitFlat(Shared::Vertex_t &vertex);
-    void        EmitVertexLitBump(Shared::Vertex_t &vertex, const Vector2 &lightmapUV);
-    void        EmitVertexUnlitTS(Shared::Vertex_t &vertex);
+    void        EmitVertexLitBump(Shared::Vertex_t &vertex, const Vector2 &lightmapUV, uint32_t tangent);
+    void        EmitVertexUnlitTS(Shared::Vertex_t &vertex, uint32_t tangent);
     std::size_t EmitObjReferences(Shared::visNode_t &node);
     int         EmitVisChildrenOfTreeNode(Shared::visNode_t node);
     void        EmitVisTree();
@@ -424,7 +424,7 @@ namespace ApexLegends {
         uint32_t  vertexIndex;
         uint32_t  normalIndex;
         Vector2   uv0;
-        int32_t   negativeOne;
+        Color4b   colour;
     };
 
     // 0x48
@@ -440,9 +440,9 @@ namespace ApexLegends {
         uint32_t  vertexIndex;
         uint32_t  normalIndex;
         Vector2   uv0;
-        int32_t   negativeOne;
+        Color4b   colour;        // alpha blends the layers of a blend material
         Vector2   uv1;
-        uint32_t  normalIndex2;  // Second normal index with 0x80000000 flag
+        uint32_t  tangentIndex;  // into the normals; 0x80000000: mirrored bitangent
     };
 
     // 0x4A
@@ -450,8 +450,8 @@ namespace ApexLegends {
         uint32_t  vertexIndex;
         uint32_t  normalIndex;
         Vector2   uv0;
-        int32_t   unknown0;
-        int32_t   unknown1;
+        int32_t   colour;
+        uint32_t  tangentIndex;  // as in VertexLitBump_t
     };
 
     // 0x4B

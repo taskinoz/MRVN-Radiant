@@ -425,11 +425,12 @@ void Titanfall::EmitVertexBlinnPhong(Shared::Vertex_t &vertex) {
     Tangent references for normal-mapped vertices, as retail Coliseum/Glitch
     store them: the vertex-normal index of a unit tangent along +dP/du with the
     normal component removed, and bit 31 set when the bitangent runs against
-    +dP/dv. The second tangent word is always zero. Titanfall 1 (Angel City and
+    +dP/dv. The second tangent word is always zero. Apex keeps only the first
+    word (checked on canyonlands and desertlands). Titanfall 1 (Angel City and
     the TFO lobby) instead stores two plain indices: the tangent, then the
     bitangent cross(normal, tangent) flipped to follow +dP/dv.
 */
-static std::vector<std::array<uint32_t, 2>> MeshTangents(const Shared::Mesh_t &mesh) {
+std::vector<std::array<uint32_t, 2>> Titanfall::MeshTangents(const Shared::Mesh_t &mesh) {
     std::vector<Vector3>  du(mesh.vertices.size(), Vector3(0, 0, 0)), dv(mesh.vertices.size(), Vector3(0, 0, 0));
     for (std::size_t i = 0; i + 2 < mesh.triangles.size(); i += 3) {
         const uint16_t  t[3] = {mesh.triangles[i], mesh.triangles[i + 1], mesh.triangles[i + 2]};
@@ -556,7 +557,7 @@ void Titanfall::EmitMeshes(const entity_t &e) {
 
         // Save vertices and vertexnormals
         const std::vector<std::array<uint32_t, 2>>  tangents = (vertexFormat == 2 || vertexFormat == 3)
-                                              ? MeshTangents(mesh) : std::vector<std::array<uint32_t, 2>>();
+                                              ? Titanfall::MeshTangents(mesh) : std::vector<std::array<uint32_t, 2>>();
         for (std::size_t i = 0; i < mesh.vertices.size(); i++) {
             Shared::Vertex_t  vertex = mesh.vertices.at(i);
 

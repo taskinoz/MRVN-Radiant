@@ -496,3 +496,40 @@ model (`static_prop_classes.py --apex`, 158 of 2,554 models on six S0-S3 maps ar
 `$compileflag trans` of the model's materials. In R5Reloaded the top of `glass_coffee_table` and a beer glass
 show with the new compiler and are missing with the old one (`F:/mrvn-light-ab/fs04/s3sheet.png`).
 Existing maps need a recompile.
+
+## Survival and every playlist (27 December 2026)
+
+A town of our own (`mp_mrvn_modes`, one client, `playlists_r5_patch.txt` with `min_players 1`) was loaded under all 22
+playlists. All load.
+
+| Playlists | Game mode | Result |
+| --- | --- | --- |
+| `fs_survival`, `_duos`, `_solos`, `fs_ltm_mortalevoshields`, `fs_ltm_armedanddangerous`, `fs_fallingforever`, `fs_doormovementpractice`, `fs_grapplemovementpractice`, `fs_mantlejumppractice`, `survival_firingrange`, `survival_dev`, `menufall`, `dev_default` | `survival` | runs, no script errors in the first 14 s. A copy of `fs_survival` with a faster ring was played from the lobby through the flight, the landing and the ring |
+| `fs_prophunt`, `fs_duckhunt` | own | runs, no script errors in the first 14 s; rounds were not played |
+| `fs_dm`, `fs_1v1`, `fs_movementgym` | `fs_dm` | stops: no location for the map (`sh_gamemode_fsdm.nut`) and no voting room (`_GetVotingLocation`) |
+| `fs_infected`, `custom_ctf` | own | stops: no location for the map |
+| `fs_aimtrainer` | own | stops: no menu camera for the map (`CoolCameraOnMenu`) |
+| `map_editor_deprecated` | own | stops: `mdl/base_models` is missing from its own asset list; not our map |
+
+The stopping modes choose locations with a `switch ( GetMapName() )` in shared scripts, so a level script cannot
+add a map. Add a case there, with `NewLocationSettings( name, [ NewLocPair( origin, angles ) ], cameraOffset )`.
+
+What survival needs from a map:
+
+- **Drop ship:** no entities. The level script must call `SURVIVAL_SetPlaneHeight` (0 otherwise, so the ship flies at ground level),
+  `SURVIVAL_SetMapCenter` and `SURVIVAL_SetMapDelta`. `stage_r5_map.py` now writes them: 256 units under the sky above the
+  first spawn, and a path that ends where the ground does. The rider hangs 525 units below the ship. Riders are exempt from the bounds
+  check, by their parent: the `playerInPlane` net bool stays false in this install, even after a write, on World's Edge too.
+  For the same reason the use key does not drop a rider early here; everyone lands when the flight ends.
+- **Ring:** no entities. It starts at a radius of 65,000 and shrinks as the playlist's `deathfield_*` values say.
+- **Loot bins:** `prop_dynamic` with `script_name survival_lootbin`, model `mdl/props/loot_bin/loot_bin_01_animated.rmdl`, `solid 6`.
+  The model is in a pak every level loads.
+- **Ground loot:** `script_ref` with `editorclass info_survival_weapon_location`. The game places it only on maps with a zone data table;
+  the staged level script now calls `SURVIVAL_PlaceGroundItems()`.
+- **Loot quality:** `script_ref` with `editorclass info_survival_loot_zone` (`zone_class` `zone_low`, `zone_medium`, `zone_high`,
+  `script_radius`, `script_height`) or `info_survival_loot_hotzone`. Without one everything is `zone_low`.
+
+Three bins held 3 to 6 items each and spilled all of them when opened; six ground points gave eight items. The map also has an
+`env_exposure` for Season 30, which Season 3 ignores without harm. Also fixed: the stager only looked for a spawn in `_spawn.ent`, but
+`info_player_start` is in `_script.ent`, so a map with nothing else sent stray players to the middle of its bounds. Not explained: the
+client crashed (`r5apex.exe+0x4745B0`) once when this map loaded straight after World's Edge.

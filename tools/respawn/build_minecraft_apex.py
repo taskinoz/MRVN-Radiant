@@ -46,7 +46,7 @@ def survival_level_script(mins, maxs, spawn, dome=None):
     `dome` is the glass enclosure's (x, y, radius): the dropship crosses it, so anyone
     who lands outside it is returned to the spawn.
     """
-    text = stage_r5_map.level_script(LEVEL, mins, maxs, spawn)
+    text = stage_r5_map.level_script(LEVEL, mins, maxs, spawn, survival=False)
     text = text.replace('    print( "MRVN_LEVEL_INIT', '''#if SERVER
     SURVIVAL_SetPlaneHeight( 8192 )
     SURVIVAL_SetAirburstHeight( 2048 )
@@ -62,9 +62,6 @@ def survival_level_script(mins, maxs, spawn, dome=None):
 }
 
 #if SERVER''', 1)
-    text = text.replace('            vector p = player.GetOrigin()', '''            if ( player.GetPlayerNetBool( "playerInPlane" ) )
-                continue
-            vector p = player.GetOrigin()''')
     if dome:
         x, y, radius = dome
         text = text.replace('IsAlive( player ) && ( p.x <', f'IsAlive( player ) && ( Distance2D( p, <{x:.1f},{y:.1f},0> ) > {radius:.1f} || p.x <')

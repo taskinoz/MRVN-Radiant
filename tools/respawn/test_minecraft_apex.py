@@ -42,7 +42,7 @@ class SurfaceTests(unittest.TestCase):
         script=port.survival_level_script((-35500,-35500,-2000),(35500,35500,12000),(-24,936,-236))
         self.assertIn('SURVIVAL_SetPlaneHeight( 8192 )',script)
         self.assertIn('Freefall_SetPlaneHeight( 8192 )',script)
-        self.assertIn('player.GetPlayerNetBool( "playerInPlane" )',script)
+        self.assertIn('IsValid( player.GetParent() )',script)
         self.assertIn('<-24.0,936.0,-236.0>',script)
         self.assertEqual(script.count('#if'),script.count('#endif'))
         self.assertNotIn('Distance2D',script)

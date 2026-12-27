@@ -323,6 +323,9 @@ first survey. Most of the waste came from how the work was run, not from failed 
   checkout needed the untracked `windeps/` folder linked in, and a tools-only configure
   (Glib2 is missing). Compare `remap.exe`'s date with `git log -1 -- tools/remap` before
   a test.
+- **Bare metal is black in Apex:** the map has no cubemaps under its level name (`materials/maps/<level>/cubemaps.hdr.vtf`
+  in the BSP's PAKFILE), for example because the BSP was renamed by hand. `stage_r5_map.py` renames them.
+- **Two Apex pictures differ in brightness:** automatic exposure. Set `mat_autoexposure_force_value 1` for both, and 0 afterwards.
 - **Noise or black in textures exported from R5Reloaded's paks:** its install has no
   `pc_all*.opt.starpak`, and RSX without `tools/respawn/rsx/rsx-cli.patch` exports the missing mip anyway.
 - **An R5Reloaded level loads and falls back to the title screen**, with `Couldn't find asset

@@ -25,14 +25,17 @@ and records every installed path in ``mrvn_installed_LEVEL.json`` so that
 """
 import argparse
 import hashlib
+import io
 import json
 import re
 import shutil
 import struct
+import zipfile
 from pathlib import Path
 
 from pack_vpk import pack_files
 
+PAKFILE = 0x28
 PARTITIONS = ("env", "fx", "script", "snd", "spawn")
 BASE_PAK = "mp_rr_desertlands_64k_x_64k"  # shader sets of apex_materials.py, and world/dev/dev_gray_512
 DEFAULT_PAKS = (BASE_PAK, "common_flowstate_small", "flowstate_all_loot")
@@ -128,6 +131,32 @@ def first_spawn(*partitions):
     return None
 
 
+def rename_cubemaps(bsp, level):
+    """Name the cubemaps in the BSP's embedded archive after LEVEL. The game looks for them under the
+    map's own name; without them everything that only reflects (bare metal) is black."""
+    data = bytearray(bsp.read_bytes())
+    entry = 16 + 16 * PAKFILE
+    offset, length = struct.unpack_from("<2I", data, entry) if len(data) >= entry + 16 else (0, 0)
+    if not length:
+        return False
+    new = io.BytesIO()
+    renamed = False
+    with zipfile.ZipFile(io.BytesIO(bytes(data[offset:offset + length]))) as old, zipfile.ZipFile(new, "w") as archive:
+        archive.comment = old.comment
+        for info in old.infolist():
+            content = old.read(info)
+            folder = info.filename.split("/")
+            if len(folder) == 4 and folder[:2] == ["materials", "maps"] and folder[3] == "cubemaps.hdr.vtf" and folder[2] != level:
+                info.filename = "/".join((*folder[:2], level, folder[3]))
+                renamed = True
+            archive.writestr(info, content)
+    if renamed:
+        data += bytes(-len(data) % 16)
+        struct.pack_into("<2I", data, entry, len(data), len(new.getvalue()))
+        bsp.write_bytes(data + new.getvalue())
+    return renamed
+
+
 def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscreen=None, repak=None, own_paks=()):
     """own_paks: RPaks of apex_materials.py; a .starpak beside one is shipped with it."""
     level = level_name(level)
@@ -145,6 +174,7 @@ def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscree
     maps.mkdir(parents=True)
     source_stem = bsp.stem
     shutil.copyfile(bsp, maps / f"{level}.bsp")
+    rename_cubemaps(maps / f"{level}.bsp", level)
     for extra in sorted(bsp.parent.glob(f"{source_stem}.bsp.*.bsp_lump")):
         shutil.copyfile(extra, maps / extra.name.replace(source_stem, level, 1))
     for part in PARTITIONS:

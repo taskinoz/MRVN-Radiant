@@ -413,8 +413,9 @@ void Titanfall2::EmitStaticProp(entity_t &e, int kind) {
     }
     unsignedField("_remap_prop_collision_add", prop.collision_flags[0]);
     unsignedField("_remap_prop_collision_remove", prop.collision_flags[1]);
+    if (e.valueForKey("lightingorigin")[0]) prop.flags |= 2;
     if (prop.flags & 2) {
-        e.read_keyvalue(prop.unk, "_remap_prop_lighting_origin");
+        Shared::PropLightingOrigin(e, prop.unk);
         for (int axis = 0; axis < 3; ++axis) if (!std::isfinite(prop.unk[axis])) Error("Nonfinite enabled prop lighting origin");
     }
 

@@ -151,7 +151,8 @@ crashing; what was fixed is listed with its in-game evidence.
 | Visibility (0x77–0x79, 0x25, 0x27) | One root per cell; internal nodes before leaves; unmixed child blocks; depth-first references; 0x25 subtree totals per internal node; 0x27 u16 per node | One ±50000 root, 8-bit count of every reference | 320 barrels all draw (the fork dropped objects past 255) |
 | CSM (0x63, 0x64) | u32 refs: every shadow mesh plus shadow-casting props by object id; light-space node bounds | Shadow meshes only | Barrels cast sun shadows |
 
-Each static prop has a probe of its own (0x66 names it, no reference in 0x68 does), sampled around its box
+Each static prop without a lighting origin has a probe of its own (0x66 names it, no reference in 0x68 does; props that
+share an origin [share a probe](#lighting-origins-and-cubemaps-of-props-27-december-2026)), sampled around its box
 ([rule](RESPAWN_LIGHTING.md#sky-vector-and-prop-light-27-december-2026)).
 Static lights are baked into plane A, and RTL slots go to realtime lights only,
 as in retail. Probes link both kinds
@@ -520,6 +521,37 @@ Found while asking why the rebuilt Firing Range (APEX-19) looked darker and less
 `sky_camera`, panorama model and sun effect, put in the `.map`, came through remap and give retail's haze and sky.
 The engine tests the 3D sky's depth at true scale (`skyscale` 1000). A map moved by D needs its `sky_camera` moved by
 -D/1000 against the panorama, or the panorama's sea can cover the floor.
+
+## Lighting origins and cubemaps of props (27 December 2026)
+
+Measured on five retail builds (staging, Kings Canyon S0, S1 and S2, World's Edge); no code was found for it.
+
+- **Flag 0x02** means that the prop is lit from its lighting origin (record +0x28). 12-18% of retail props have it.
+  Props with the same origin share exactly one probe, for 100% of about 76,000 origins, so the rocks of one stack
+  agree about the sun. remap set the flag on every prop and gave each a probe of its own.
+- **What that probe holds** is fitted on 38 groups of the Firing Range. The sky is the mean of eight corners 32 units
+  around the origin (rms 0.13). A group of several props is in the sun if any corner of any member's box sees it
+  (21 of 22 groups; sampled at the origin only 16, and whole cliffs went dark). A single prop is in the sun if the origin
+  is (15 of 16; by its own box 10). The exception is one rock stair that retail keeps dark.
+- **Cubemap (+0x22, int16):** every retail prop names one, never -1: that of the nearest probe reference in space
+  (99.7% on staging, 96.3% on World's Edge, 97.5% on Kings Canyon S2). remap wrote -1. TF2 has the same field in its low 16 bits
+  ([notes](RESPAWN_LIGHTING.md#cubemaps-of-static-props-27-december-2026)).
+- **Flag 0x10:** none of about 37,000 such props is in the sun's shadow tree. `disableshadows` now sets it and leaves the prop out.
+  The meaning of 0x20 is unknown.
+
+In a map, `lightingorigin` on a `prop_static` names an entity (an `info_target` or `info_lighting`) whose place lights
+the prop. Give the parts of one rock formation or building the same one. `_remap_prop_lighting_origin` takes a point.
+
+**Cubemaps under a new level name.** The game reads `materials/maps/<level>/cubemaps.hdr.vtf` from the BSP. A map
+compiled under one name and staged under another lost its cubemaps, and bare metal was black.
+`stage_r5_map.py` now renames them.
+
+**Sky in the cubemaps.** The default (0.6 of the ambient) is fitted on TF2 and does not hold here: straight up,
+retail's sky is 2.6-2.9 times the ambient on Kings Canyon and the Firing Range and 0.24 times on World's Edge. It is the
+level's sky picture, so set worldspawn `_cubemapsky "r g b"` to its linear colour. The Firing Range needs about
+`0.5 0.52 0.58`; without it the reflections of its main area were 2.7 times too dark.
+
+Not matched: retail leaves 22-28% of the props without flag 0x10 out of the shadow tree, by where the sun reaches; remap keeps all.
 
 ## Survival and every playlist (27 December 2026)
 

@@ -16,7 +16,7 @@ import zipfile
 
 from inspect_bsp import inspect
 from validate_records import load_records, outside_collision_box, validate
-from game_lump import decode_sprp_v12, inspect_game_lump, parse_directory, relocate_bsp
+from game_lump import decode_sprp_v12, decode_sprp_v13, inspect_game_lump, parse_directory, relocate_bsp
 from portals import locate_cell, connected, ordering_cycles, view_blocks, closest_corners
 import physics_triangles
 import stbsp
@@ -802,6 +802,11 @@ def prop_light_fixture(folder, command, reports, game):
             fields = [(p[9], p[10], p[11], p[28]) for p in sprp]
             if fields != [(6, 4, 0, 1), (6, 0x14, 0, 1), (0, 4, 3, 2), (6, 6, 0, 1), (6, 0x14, 0, 2), (6, 0x16, 0, 1)]:
                 raise RuntimeError(f'TF1 static prop solid, flags, skin and scale: {fields}')
+        else:
+            start = parse_directory(lump(0x23), lumps[0x23]['offset'])[0]['relative_offset']
+            named = [p['cubemap_raw'] for p in decode_sprp_v13(lump(0x23)[start:], True)['placements']]
+            if len(named) != len(props) or any(c >= lumps[0x2A]['length'] // 16 for c in named):
+                raise RuntimeError(f'TF2 static props name cubemaps {named}')
     lit, every = found['prop-light'], found['prop-light-all']
     bottom = lambda tris, z: sum(all(abs(v[2] - z) < 0.01 for v in t) for t in tris)
     if (bottom(lit, 0), bottom(lit, -32), bottom(lit, 216), bottom(lit, 200)) != (bottom(every, 0), 0, bottom(every, 216), 0):
@@ -2178,7 +2183,9 @@ def apex_probe_placement_fixture(folder, command, reports, game):
     saw the sun), and the spot room's probes must link the spot even outside its
     narrow cone. A large closed prop stands in the spawn room: no probe may sit inside it
     (such a probe sees only the prop, bakes black and lit the prop black), and the prop
-    must take its light from a probe outside it, as must a second box in the spot room."""
+    must take its light from a probe outside it, as must a second box in the spot room. Two more
+    boxes in the dark room name one lighting origin in the spot room: they share a probe that
+    links the spot. The last has disableshadows, which keeps it out of the sun's shadow tree."""
     models = folder.parent / 'assets/models/compat'
     models.mkdir(parents=True, exist_ok=True)
     # Editor copies are Y up: x, z, -y. A 120 x 120 x 180 box.
@@ -2196,7 +2203,10 @@ def apex_probe_placement_fixture(folder, command, reports, game):
                  _light='255 255 255 400', _distance='500', _cone='25', _inner_cone='15')
         + entity(classname='info_player_start', origin='-1024 0 16', angles='0 0 0')
         + ''.join(entity(classname='prop_static', model='models/compat/probe_box.obj', origin=f'{x} {box_centre[1]} 0')
-                  for x in (box_centre[0], 100)), encoding='utf-8')
+                  for x in (box_centre[0], 100))
+        + entity(classname='info_target', targetname='lit_here', origin='-128 0 120')
+        + ''.join(entity(classname='prop_static', model='models/compat/probe_box.obj', origin=f'{x} -96 0', lightingorigin='lit_here', **keys)
+                  for x, keys in ((box_centre[0], {}), (-930, {'disableshadows': '1'}))), encoding='utf-8')
     with path.with_suffix('.log').open('wb') as log:
         subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
     bsp = path.with_suffix('.bsp')
@@ -2215,6 +2225,9 @@ def apex_probe_placement_fixture(folder, command, reports, game):
         tree_nodes = len(payload(0x67)) // 8
         cubemap_count = len(payload(0x2a)) // 16
         prop_probes = [i for (i,) in struct.iter_unpack('<I', payload(0x66))]
+        prop_base = struct.unpack_from('<4I', payload(0x7b))[3]
+        casters = {i - prop_base for (i,) in struct.iter_unpack('<I', payload(0x64)) if i >= prop_base}
+        prop_records = payload(0x23)[-64 * 4 - 4:-4]  # a count of 0 follows them
 
     def in_box(x, y, z):
         return abs(x - box_centre[0]) < 60 and abs(y - box_centre[1]) < 60 and 0 < z < 180
@@ -2223,9 +2236,14 @@ def apex_probe_placement_fixture(folder, command, reports, game):
         raise RuntimeError(f'Apex probes inside a static prop {inside}')
     # As in retail a prop has a probe of its own, which no reference names. The second box stands
     # beside the spotlight: a probe taken inside it would be linked to no light.
-    if (len(prop_probes) != 2 or set(prop_probes) & {r[3] for r in references}
-            or [probes[i][20] == 0xFFFF for i in prop_probes] != [True, False]):
+    if (len(prop_probes) != 4 or set(prop_probes) & {r[3] for r in references} or prop_probes[2] != prop_probes[3]
+            or len(set(prop_probes)) != 3 or [probes[i][20] == 0xFFFF for i in prop_probes] != [True, False, False, False]):
         raise RuntimeError(f'Apex prop probe {prop_probes}: {[probes[i] for i in prop_probes]}')
+    if casters != {0, 1, 2}:
+        raise RuntimeError(f'Apex props in the shadow tree: {casters}')
+    records = [struct.unpack_from('<BHh', prop_records, 64 * i + 0x1F) for i in range(4)]
+    if [r[0] for r in records] != [4, 4, 6, 0x16] or any(not 0 <= r[2] < cubemap_count for r in records):
+        raise RuntimeError(f'Apex prop flags and cubemaps: {records}')
     # Retail S3 and S30: brush, cubemap, 0, first reference, references, first node, nodes.
     if parents != [(0, 0, 0, 0, len(references), 0, tree_nodes)]:
         raise RuntimeError(f'Apex probe parent info {parents}')

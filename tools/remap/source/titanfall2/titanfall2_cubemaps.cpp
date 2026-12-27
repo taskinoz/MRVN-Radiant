@@ -667,6 +667,11 @@ void Titanfall2::EmitCubemaps(const Respawn::Bake::Occluders *occluders, const R
             if (d < best) { best = d; ref.cubemap = int32_t(i); }
         }
     }
+    // A static prop names the cubemap of its own probe, whose index is the prop's. No prop of six
+    // retail maps has none (0xffff); 93-99% have that of the probe nearest them.
+    for (const Respawn::Bake::ProbeReference &ref : Titanfall2::Bsp::lightprobeReferences)
+        if (ref.probe < Titanfall2::Bsp::gameLumpProps.size() && Titanfall2::Bsp::gameLumpProps[ref.probe].envCubemap == 0xffff)
+            Titanfall2::Bsp::gameLumpProps[ref.probe].envCubemap = static_cast<uint16_t>(ref.cubemap);
 
     // Each cubemap sees the bake's lit surfaces and the first environment's sky.
     std::vector<Respawn::Bake::Light> suns;

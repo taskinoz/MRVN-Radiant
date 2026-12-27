@@ -1030,6 +1030,9 @@ check; only the TFO-specific gaps are listed here.
     fix. With its four bytes in `vphysics.dll` and nothing else changed, 0 of 10 launches are bad.
     `tfo_physics_patch.py` applies and reverts it
     ([results](RESPAWN_TF1_LUMPS.md#cause-bit-35-of-the-heap-address-27-december-2026)).
+  - 28 December 2026: the maintainer's own TFO install is patched and stays so. There, crates
+    fell through the floor in 6 of 10 launches with the stock DLL and in 0 of 12 with the patch.
+    Reported to TFORevive (`TFORevive/bugs` issue 60, private).
 - [x] **TFO-03 Water and crate drops** `[unproven]`: these currently work only
   in some launches.
   - Closed 25 December 2026: the failing launches are TFO-02, and are not about water. In good
@@ -2322,7 +2325,6 @@ otherwise.
 | APEX-26 | The same on a custom map in Apex itself (R5Reloaded or Flowstate), each player with their own account | APEX-26 |
 | FS-05 | Install a Flowstate map package by hand from its ZIP, play it and remove it; decide whether to try signed catalog publishing | FS-05 |
 | FS-07 | Not you: a Flowstate runtime whose server survives a level change (stock maps crash it too) | FS-07 |
-| TFO physics | Your OK to change four bytes in your own `Bin/vphysics.dll` (`tfo_physics_patch.py --game "D:/Games/Titanfall Online" apply`; `revert` undoes it). Until then about half of TFO launches there have bad prop physics | Nothing; tests use a separate copy |
 
 Agents: add new rows here when work waits on the user, and remove them when
 answered.

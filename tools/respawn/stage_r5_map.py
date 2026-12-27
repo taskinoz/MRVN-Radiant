@@ -58,18 +58,39 @@ def bsp_bounds(bsp):
     return values[:3], values[3:]
 
 
-def level_script(level, mins, maxs, spawn):
+def level_script(level, mins, maxs, spawn, survival=True):
+    """The level's server script. survival: put the drop ship under the sky above the spawn (its height is
+    0 otherwise; its path ends where the ground does, a drop of more than the map's height), and place the
+    ground loot, which the game only does itself on maps with a zone data table."""
     pad = 512
     lo = [m - pad for m in mins]
     hi = [m + pad for m in maxs]
+    ship = f"""
+void function MRVN_SetUpSurvival()
+{{
+    FlagWait( "EntitiesDidLoad" )
+    if ( GameRules_GetGameMode() != "survival" )
+        return
+    vector start = <{spawn[0]:.1f},{spawn[1]:.1f},{spawn[2] + 72:.1f}>
+    TraceResults up = TraceLine( start, start + <0,0,50000>, [], TRACE_MASK_NPCWORLDSTATIC, TRACE_COLLISION_GROUP_NONE )
+    float height = up.fraction < 1.0 ? up.endPos.z - 256.0 : {maxs[2]:.1f}
+    SURVIVAL_SetPlaneHeight( height )
+    SURVIVAL_SetAirburstHeight( start.z + ( height - start.z ) * 0.25 )
+    SURVIVAL_SetMapCenter( <{(mins[0] + maxs[0]) / 2:.1f},{(mins[1] + maxs[1]) / 2:.1f},0> )
+    SURVIVAL_SetMapDelta( {maxs[2] - mins[2] + 512:.1f} )
+    print( "MRVN_DROP_SHIP_HEIGHT " + height )
+    if ( !Flag( "Survival_LootSpawned" ) )
+        SURVIVAL_PlaceGroundItems()
+}}
+""" if survival else ""
     return f"""global function CodeCallback_MapInit
 
 void function CodeCallback_MapInit()
 {{
     print( "MRVN_LEVEL_INIT {level}" )
-    thread MRVN_KeepPlayersInBounds()
+    thread MRVN_KeepPlayersInBounds(){chr(10) + '    thread MRVN_SetUpSurvival()' if survival else ''}
 }}
-
+{ship}
 void function MRVN_KeepPlayersInBounds()
 {{
     FlagWait( "EntitiesDidLoad" )
@@ -77,6 +98,8 @@ void function MRVN_KeepPlayersInBounds()
     {{
         foreach ( entity player in GetPlayerArray() )
         {{
+            if ( IsValid( player.GetParent() ) ) // a rider of the drop ship; the playerInPlane net bool can stay false
+                continue
             vector p = player.GetOrigin()
             if ( IsAlive( player ) && ( p.x < {lo[0]:.1f} || p.x > {hi[0]:.1f} || p.y < {lo[1]:.1f} || p.y > {hi[1]:.1f} || p.z < {lo[2]:.1f} || p.z > {hi[2]:.1f} ) )
             {{
@@ -90,11 +113,9 @@ void function MRVN_KeepPlayersInBounds()
 """
 
 
-def first_spawn(spawn_ent):
-    """Find an authored start, including Apex's human spawn partitions."""
-    if not spawn_ent.is_file():
-        return None
-    text = spawn_ent.read_text(errors="replace")
+def first_spawn(*partitions):
+    """Find an authored start. remap writes info_player_start to _script.ent and the human spawns to _spawn.ent."""
+    text = "".join(p.read_text(errors="replace") for p in partitions if p.is_file())
     blocks = re.findall(r"\{[^{}]*\}", text)
     for classname in ('info_player_start', 'info_spawnpoint_human_start', 'info_spawnpoint_human'):
         for block in blocks:
@@ -170,7 +191,7 @@ def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscree
     pack_files(files, output / "vpk", f"server_{level}.bsp.pak000")
 
     mins, maxs = bsp_bounds(maps / f"{level}.bsp")
-    spawn = first_spawn(maps / f"{level}_spawn.ent") or [(a + b) / 2 for a, b in zip(mins, maxs)]
+    spawn = first_spawn(maps / f"{level}_spawn.ent", maps / f"{level}_script.ent") or [(a + b) / 2 for a, b in zip(mins, maxs)]
     levels = output / "platform/scripts/levels"
     (levels / "settings").mkdir(parents=True)
     script = f"mp/levels/_{level}.nut"

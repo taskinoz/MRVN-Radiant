@@ -1216,9 +1216,13 @@ also work.
     finds water on mp_black_water_canal. So authored water is collision contents, which work
     (above). Evidence: `.local/respawn/tf2-water/drop/run`, `retail/run`, `retail/runcanal`.
 
-- [ ] **TF2-36 Props through floors** `[research]`: TF2's `vphysics.dll` has the unchecked phase-stack
+- [x] **TF2-36 Props through floors** `[research]`: TF2's `vphysics.dll` has the unchecked phase-stack
   reads that make props fall in TFO (TFO-02), and `Titanfall2.exe` allows the addresses that trigger
   them. Drop crates in several Northstar launches and compare with bit 35 of the pointer.
+  - Closed 27 December 2026: TF2 does not have the fault. 25 of 25 Northstar launches rested all twelve
+    crates on the floor. The faulty code never runs: `VPhysics031` in the live game lists no environment, and
+    none was in memory at any of ten samples through a match. What moves the props instead was not
+    identified. One flat fixture in `tdm` only ([notes](RESPAWN_TF1_LUMPS.md)). Evidence: `F:/mrvn-light-ab/tf236`.
 
 ### Lighting, shadows and reflections
 
@@ -2079,9 +2083,14 @@ shadows and trigger touch also work.
     its model had no bounds and no hull. It now refuses a grapple as retail's does
     (`F:/mrvn-light-ab/apex07/probe-p9`). What `trigger_no_zipline` blocks stays unproven: the
     placement test fails on the retail Firing Range too. Its record matches retail's.
-- [ ] **APEX-25 Modes and playlists** `[unproven]`: survival (ring/deathfield,
+- [x] **APEX-25 Modes and playlists** `[unproven]`: survival (ring/deathfield,
   loot, drop path) plus every playlist beyond the tested Flowstate-script setup,
   with full mode discovery recorded.
+  - Closed 27 December 2026: a custom town loads under all 22 playlists of R5Reloaded. The 13 survival
+    playlists run without script errors, checked for 14 s each and one full flight, with drop ship, ring, loot bins and ground loot, after two fixes in
+    `stage_r5_map.py`. Prop hunt and duck hunt run; six playlists stop because their shared scripts name each
+    supported map, and the map editor mode is broken itself ([table](RESPAWN_APEX_S3.md#survival-and-every-playlist-27-december-2026)). Riders cannot leave the ship early
+    in this install, on World's Edge either. Evidence: `F:/mrvn-light-ab/apex25`.
 - [ ] **APEX-26 Multiplayer first-person session** `[missing]`.
 - [x] **APEX-27 Retail gameplay entities** `[done]`: ziplines, doors,
   minimap, loading screen and level RPak contents.

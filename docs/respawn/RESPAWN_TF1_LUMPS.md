@@ -621,7 +621,11 @@ Tested with `drop43z` in a separate copy of TFO:
   `0xd9280` reads the entry at `0xd92f0` and tests bit 3. 16 of the 19 uses are unchecked.
 - **Titanfall 2 has the same code:** its `bin/x64_retail/vphysics.dll` (sha256 `2452d36b...`) sets -1 at
   `0x680f2` (index `+0x140120`, stack `+0x1400a0`, pointer `+0x140098`), 20 of 22 uses are unchecked
-  (bit 3 at `0x6df5c`), and `Titanfall2.exe` allows the high addresses. Not tested in game (TF2-36).
+  (bit 3 at `0x6df5c`), and `Titanfall2.exe` allows the high addresses. It does not matter in game (TF2-36): 25 of
+  25 Northstar launches rested twelve dropped crates, because no VPhysics environment exists in a match. The
+  interface object (`+0x1caef0`) lists its environments at `+8` with the count at `+0x20`, which was 0, and
+  no object with the environment's vtable (`+0x198e10`) was in memory at ten samples. What simulates
+  the crates was not found; IVP is the only physics engine named in the DLLs.
 - **Another R1Delta fix, not needed here:** a contact destroyed while it is the newest stays on the
   manager's list and can crash the level shutdown (`src/vphysics/physics_mindist.cpp`).
 - **Ruled out:** the DLL version, uninitialised heap and stack memory, reads past the end of

@@ -2297,6 +2297,9 @@ otherwise.
 | --- | --- | --- |
 | TF1-24 | Several people to play a session on a custom TF1/TFO map together | TF1-24 |
 | TF2-28, APEX-26 | The same on a custom Northstar map and a custom Apex map, each player with their own account | Multiplayer half of TF2-28, APEX-26 |
+| APEX-19 | A look at the shots in `F:/mrvn-light-ab/apex19/` (`stacks-final.png`, `fr-sheet6.png`): is the lightmap good enough? Known fault: a faint half shadow on the outer texels of sharply bent patches | APEX-19 |
+| FS-05 | Install a Flowstate map package by hand from its ZIP, play it and remove it; decide whether to try signed catalog publishing | FS-05 |
+| FS-07 | Not you: a Flowstate runtime whose server survives a level change (stock maps crash it too) | FS-07 |
 | TFO physics | Your OK to change four bytes in your own `Bin/vphysics.dll` (`tfo_physics_patch.py --game "D:/Games/Titanfall Online" apply`; `revert` undoes it). Until then about half of TFO launches there have bad prop physics | Nothing; tests use a separate copy |
 
 Agents: add new rows here when work waits on the user, and remove them when

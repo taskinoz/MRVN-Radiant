@@ -1974,6 +1974,16 @@ shadows and trigger touch also work.
     ([notes](RESPAWN_APEX_S3.md#vertex-colour-and-tangents-27-december-2026)). Fixed; with retail's fog, sky and
     colours the eight views look like retail (`F:/mrvn-light-ab/apex19/`: `p7`, `p8`, `shots/mp_mrvn_frsky`; sheets
     `.local/respawn/apex19-review/fr-sheet8a.jpg`, `fr-sheet8b.jpg`). Recompile Apex and Flowstate maps.
+  - Light on props, 27 December 2026: the maintainer still saw a dark main area and too few shadows on the rock stairs. Five
+    causes, fixed ([notes](RESPAWN_APEX_S3.md#lighting-origins-and-cubemaps-of-props-27-december-2026)): rocks of one stack had probes of
+    their own instead of a shared one; a prop's reflected light came from one side; props named no cubemap; a map
+    staged under a new name lost its cubemaps; the sky in the cubemaps was too dark (`_cubemapsky`). The sun now agrees with retail on
+    93.0% of 3,798 props (87.7% before). Compared at a fixed exposure (`mat_autoexposure_force_value 1`), since the game's own
+    differs between two runs by up to 1.6 times. Recompile Apex, Flowstate and TF2 maps.
+    Evidence: `F:/mrvn-light-ab/apex19/` (`lo4.py`-`lo7.py`, `cor.py`, `iso.py`, `skyfit.py`, `after10.py`, `p10`-`p12`, `shots-fixed/`);
+    `.local/respawn/apex19-review/fr-sheet13a.jpg`, `fr-sheet13b.jpg` (retail, before, after). The error of the five main views fell by a fifth to two fifths.
+  - Still darker than retail: shaded floors of the lower range, 0.53-0.87 of retail's brightness on screen. The baked light there
+    has a part that no shipped light explains, and the test map is a crop.
   - Known fault: a faint half shadow on the outer texels of sharply bent patches.
   - Progress 29 November 2026
     (`.local/respawn/apex-bake-20261128/`, `build_bake.py`, `lmdump.py`):

@@ -250,14 +250,16 @@ void ApexLegends::EmitStaticProp(entity_t &e, int kind) {
 
     prop.flags = (uint8_t)e.intForKey("staticPropFlags") | 0x04;  // Bit 2 always set (engine requires for staticPropFlags 0x40)
     prop.skin = (uint16_t)e.intForKey("skin");
-    prop.envCubemap = 0xFFFF;       // Use default cubemap
+    prop.envCubemap = 0;            // set with the prop's light probe
 
     float fadeDist = e.floatForKey("fademindist");
     if (fadeDist == 0.0f) fadeDist = -1.0f;  // -1 = engine calculates default
     prop.fadeDist = fadeDist;
-    // Use prop origin as lighting sample point; set flags bit 1 for custom origin
-    prop.flags |= 0x02;
+    // Flag 2: lit from a point of its own. Props that name the same point share one light probe.
     prop.lightingOrigin = origin;
+    prop.flags &= ~0x02;
+    if (Shared::PropLightingOrigin(e, prop.lightingOrigin)) prop.flags |= 0x02;
+    if (e.intForKey("disableshadows")) prop.flags |= 0x10;  // retail keeps these out of the sun's shadow tree
     prop.diffuseModulation[0] = 255;  // R
     prop.diffuseModulation[1] = 255;  // G
     prop.diffuseModulation[2] = 255;  // B

@@ -804,8 +804,9 @@ void Titanfall::EmitStaticProp(entity_t &e, int kind) {
     // When the second is set, the first replaces the prop's solid contents (see build_tf1_ain.py).
     prop.collisionFlagsAdd = e.intForKey("_remap_prop_collision_add");
     prop.collisionFlagsRemove = e.intForKey("_remap_prop_collision_remove");
+    if (e.valueForKey("lightingorigin")[0]) prop.flags |= 2;
     if (prop.flags & 2) {
-        e.read_keyvalue(prop.lightingOrigin, "_remap_prop_lighting_origin");
+        Shared::PropLightingOrigin(e, prop.lightingOrigin);
         for (int axis = 0; axis < 3; ++axis)
             if (!std::isfinite(prop.lightingOrigin[axis])) Error("Nonfinite enabled prop lighting origin");
     }

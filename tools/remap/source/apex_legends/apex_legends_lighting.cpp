@@ -783,6 +783,7 @@ void ApexLegends::EmitShadowMeshes() {
         std::vector<std::pair<uint32_t, MinMax>> casters;
         for (uint32_t m = range.meshes[0]; m < range.meshes[1]; m++) casters.emplace_back(m, shadowMeshBounds[m]);
         for (const auto &[propIndex, bounds] : ApexLegends::Bsp::staticPropShadowBounds) {
+            if (ApexLegends::Bsp::gameLumpProps.at(propIndex).flags & 0x10) continue;  // disableshadows
             const std::size_t owner = volumes.empty() || !bounds.valid() ? 0 : CasterEnvironment(volumes, (bounds.mins + bounds.maxs) * 0.5f);
             if (owner == slot) casters.emplace_back(propBase + propIndex, bounds);
         }

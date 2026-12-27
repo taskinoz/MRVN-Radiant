@@ -124,6 +124,7 @@ namespace Shared {
     void MakeMeshes(const entity_t &e);
     Placement_t EntityPlacement(const entity_t &e);
     void PlaceMeshes(const Placement_t &placement);
+    bool PropLightingOrigin(const entity_t &e, Vector3 &point);
     void MakeVisReferences();
     visNode_t MakeVisTree(std::vector<Shared::visRef_t> refs, float parentCost);
     void MergeVisTree(Shared::visNode_t &node);

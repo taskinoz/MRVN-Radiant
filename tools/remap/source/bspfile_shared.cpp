@@ -142,6 +142,21 @@ Shared::Placement_t Shared::EntityPlacement(const entity_t &e) {
 }
 
 /*
+    PropLightingOrigin()
+    The point a static prop is lit from, if it names one: "lightingorigin" is the targetname of an
+    info_lighting (or any entity), "_remap_prop_lighting_origin" the point itself. Props that share
+    a point are lit as one object.
+*/
+bool Shared::PropLightingOrigin(const entity_t &e, Vector3 &point) {
+    if (const char *name = e.valueForKey("lightingorigin"); name[0]) {
+        const entity_t *target = FindTargetEntity(name);
+        if (target != nullptr && target->read_keyvalue(point, "origin")) return true;
+        Sys_Warning("Static prop at %s: no entity named %s for its lightingorigin\n", e.valueForKey("origin"), name);
+    }
+    return e.read_keyvalue(point, "_remap_prop_lighting_origin");
+}
+
+/*
     PlaceMeshes()
     Moves the shared meshes to where the game shows them
 */

@@ -1510,9 +1510,14 @@ probe often sat inside the next rock, so whole canyon walls drew black in R5Relo
 nearly every prop a probe of its own that no reference names, and remap now does too. Where retail
 samples it is fitted, from the eight corners of the prop's box, 8 units out:
 
-- sun: 1 if any corner sees it;
+- sun: 1 if any corner sees it (props with a lighting origin
+  [differ](RESPAWN_APEX_S3.md#lighting-origins-and-cubemaps-of-props-27-december-2026));
 - sky: the mean of the eight, where a corner inside a wall or another prop counts as closed;
-- reflected light and light links: those of the corner with the most open sky.
+- light links: those of the corner with the most open sky;
+- reflected light: retail's is nearly even from all sides. The mean directional part of a prop probe is 1-8% of
+  its average term, against 41-51% (vertical) for space probes, on five builds. remap took the most open corner's, so one side
+  was too bright. The average term is now that of the corners weighted by brightness squared (rms 0.038 of 0.059, median
+  ratio 0.94; plain mean 0.64) and the directional part a third of their mean.
 
 | Against retail's prop probes | Firing Range | Aqueduct |
 | --- | --- | --- |
@@ -1556,6 +1561,15 @@ Stacks in Northstar, seven cameras, difference from the retail BSP (sRGB):
 Two captures of one build differ by 0.001-0.006. Bounce uses retail's mean colour per material.
 Evidence: `.local/respawn/parity/mp_lf_stacks/` (`compiled-sky-old`, `-sky-new`, `-sun-new`, `-out-new`,
 `-final-new` and their captures), `.local/respawn/lighting-survey/` (`sunraw.py`, `pp2.py`-`pp5.py`).
+
+### Cubemaps of static props (27 December 2026)
+
+Every static prop of six retail TF2 maps names a cubemap in its record (the low 16 bits of the field at +0x22);
+none has 0xffff. It is that of the probe reference nearest the prop: Angel City 92.8%, Colony 99.0%, Glitch 99.4%,
+Homestead 99.0%, Stacks 97.8%, Relic 97.6%. remap wrote 0xffff, and now names that of the prop's own probe, unless
+`_remap_prop_cubemap` sets one. Apex has the same rule. Measured, not read from code.
+Stacks rebuilt with the rule, instead of retail's own numbers, differs from retail in Northstar by 0.014-0.031 (0.014-0.036
+before; seven views).
 
 ## Titanfall 1 against retail (27 December 2026)
 

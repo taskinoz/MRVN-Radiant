@@ -1,5 +1,8 @@
+import io
+import struct
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import stage_r5_map
@@ -14,6 +17,26 @@ class StageR5MapTests(unittest.TestCase):
             self.assertEqual(stage_r5_map.first_spawn(spawn, script), [0, -5000, 16])
             script.unlink()
             self.assertIsNone(stage_r5_map.first_spawn(spawn, script))
+
+    def test_cubemaps_take_the_staged_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bsp = Path(folder) / "m.bsp"
+            store = io.BytesIO()
+            with zipfile.ZipFile(store, "w") as archive:
+                archive.comment = b"XZP1 0"
+                archive.writestr("materials/maps/m/cubemaps.hdr.vtf", b"cube")
+                archive.writestr("materials/maps/m/other.txt", b"text")
+            data = bytearray(16 + 16 * 128)
+            entry = 16 + 16 * stage_r5_map.PAKFILE
+            struct.pack_into("<2I", data, entry, len(data), len(store.getvalue()))
+            bsp.write_bytes(data + store.getvalue() + b"end")
+            self.assertTrue(stage_r5_map.rename_cubemaps(bsp, "mp_mrvn_new"))
+            result = bsp.read_bytes()
+            offset, length = struct.unpack_from("<2I", result, entry)
+            with zipfile.ZipFile(io.BytesIO(result[offset:offset + length])) as archive:
+                self.assertEqual(archive.namelist(), ["materials/maps/mp_mrvn_new/cubemaps.hdr.vtf", "materials/maps/m/other.txt"])
+                self.assertEqual((archive.read(archive.namelist()[0]), archive.comment), (b"cube", b"XZP1 0"))
+            self.assertFalse(stage_r5_map.rename_cubemaps(bsp, "mp_mrvn_new"))
 
     def test_level_script_sets_a_drop_ship_height_and_leaves_its_riders(self):
         script = stage_r5_map.level_script("mp_x", (-100, -200, -10), (300, 200, 990), (1, 2, 16))

@@ -4297,27 +4297,58 @@ void ApexLegends::EmitLightProbes() {
     // reference names. The rule is fitted (1,500 props of the Firing Range, 1,200 of Aqueduct) to
     // samples at the corners of the prop's box, 8 units out: the sun if any corner sees it (agrees
     // on 89% and 89%; from the middle of the box 79%), the mean open sky of the eight (rms 0.17
-    // and 0.16; from the middle 0.40), and the reflected light and lights of the most open one.
+    // and 0.16; from the middle 0.40), and the lights of the most open one. Retail's reflected light is
+    // nearly even from all sides on props (five builds: the directional part is a tenth of the space
+    // probes'), so the average term is that of the corners weighted by their brightness squared and
+    // the directional one a third of their mean (3,800 props of the Firing Range).
     // The nearest space probe is often inside the next rock. A prop with every corner inside a
     // wall or another prop takes the space probe nearest its middle.
+    // Props with the same lighting origin (flag 2) share one probe: true for all 76,000 origins of
+    // five retail builds. Fitted on 38 groups of the Firing Range: the open sky is that 32 units around
+    // the point (rms 0.13); a group of several is in the sun if any corner of a member's box is (21 of
+    // 22, the point itself 16 of 22), a single prop if the point is (15 of 16, its box 10).
     std::vector<Vector3> propCentres;
     for (const ApexLegends::GameLumpProp_t &prop : ApexLegends::Bsp::gameLumpProps) propCentres.push_back(prop.origin);
     for (const auto &[propIndex, bounds] : ApexLegends::Bsp::staticPropShadowBounds)
         if (propIndex < propCentres.size() && bounds.valid()) propCentres[propIndex] = (bounds.mins + bounds.maxs) * 0.5f;
+    std::vector<uint32_t> probeOwner(propCentres.size());  // the prop whose probe each one uses
+    std::vector<uint32_t> sharing(propCentres.size(), 0);  // props that use the probe of each one
+    {
+        std::map<std::array<float, 3>, uint32_t> groups;
+        for (uint32_t i = 0; i < propCentres.size(); i++) {
+            probeOwner[i] = i;
+            const ApexLegends::GameLumpProp_t &prop = ApexLegends::Bsp::gameLumpProps[i];
+            if (!(prop.flags & 0x02)) continue;
+            const Vector3 &at = prop.lightingOrigin;
+            propCentres[i] = at;
+            probeOwner[i] = groups.try_emplace({at.x(), at.y(), at.z()}, i).first->second;
+            sharing[probeOwner[i]]++;
+        }
+    }
     const uint32_t numStaticProps = ApexLegends::Bsp::gameLumpPropHeader.numStaticProps;
     if (numStaticProps > 0 && !ApexLegends::Bsp::lightprobeReferences.empty()) {
         ApexLegends::Bsp::staticPropLightprobeIndices.resize(numStaticProps);
         std::vector<Vector3> corners, cornerProps;
         std::vector<uint32_t> cornerOwner;
+        enum : uint8_t { USE_SUN = 1, USE_SKY = 2 };
+        std::vector<uint8_t> cornerUse;
         for (const auto &[propIndex, bounds] : ApexLegends::Bsp::staticPropShadowBounds) {
             if (propIndex >= numStaticProps || propIndex >= propCentres.size() || !bounds.valid()) continue;
-            for (int c = 0; c < 8; c++) {
-                corners.emplace_back(c & 1 ? bounds.maxs[0] + 8.0f : bounds.mins[0] - 8.0f,
-                                     c & 2 ? bounds.maxs[1] + 8.0f : bounds.mins[1] - 8.0f,
-                                     c & 4 ? bounds.maxs[2] + 8.0f : bounds.mins[2] - 8.0f);
-                cornerProps.push_back(propCentres[propIndex]);
-                cornerOwner.push_back(static_cast<uint32_t>(propIndex));
-            }
+            const uint32_t owner = probeOwner[propIndex];
+            auto sample = [&](const Vector3 &lo, const Vector3 &hi, float out, uint8_t use) {
+                for (int c = 0; c < 8; c++) {
+                    corners.emplace_back(c & 1 ? hi[0] + out : lo[0] - out,
+                                         c & 2 ? hi[1] + out : lo[1] - out,
+                                         c & 4 ? hi[2] + out : lo[2] - out);
+                    cornerProps.push_back((lo + hi) * 0.5f);
+                    cornerOwner.push_back(owner);
+                    cornerUse.push_back(use);
+                }
+            };
+            const bool point = ApexLegends::Bsp::gameLumpProps[propIndex].flags & 0x02;
+            const bool group = sharing[owner] > 1;
+            if (!point || group) sample(bounds.mins, bounds.maxs, 8.0f, point ? USE_SUN : USE_SUN | USE_SKY);
+            if (point && owner == propIndex) sample(propCentres[propIndex], propCentres[propIndex], 32.0f, group ? USE_SKY : USE_SUN | USE_SKY);
         }
         std::vector<uint8_t> buried(corners.size(), 0);
         if (g_occluders)
@@ -4329,6 +4360,7 @@ void ApexLegends::EmitLightProbes() {
             if (buried[i]) continue;
             corners[kept] = corners[i];
             cornerProps[kept] = cornerProps[i];
+            cornerUse[kept] = cornerUse[i];
             cornerOwner[kept++] = cornerOwner[i];
         }
         corners.resize(kept);
@@ -4338,6 +4370,8 @@ void ApexLegends::EmitLightProbes() {
         std::vector<int64_t> own(numStaticProps, -1);
         std::vector<int16_t> ownSun(numStaticProps, 0);
         std::vector<std::array<double, 4>> ownSky(numStaticProps, {0, 0, 0, 0});  // direction, open share
+        struct Bounce { std::array<double, 12> terms{}; double count = 0, weight = 0; };
+        std::vector<Bounce> ownBounce(numStaticProps);
         auto openness = [&](std::size_t i) {
             const LightProbe_t &p = cornerProbes[i];
             const double sky = std::hypot(double(p.skyVector[0]), double(p.skyVector[1]), double(p.skyVector[2]));
@@ -4345,20 +4379,48 @@ void ApexLegends::EmitLightProbes() {
         };
         for (std::size_t i = 0; i < cornerProbes.size(); i++) {
             const uint32_t prop = cornerOwner[i];
-            ownSun[prop] = std::max<int16_t>(ownSun[prop], cornerProbes[i].sunVisibility);
+            if (cornerUse[i] & USE_SUN) ownSun[prop] = std::max<int16_t>(ownSun[prop], cornerProbes[i].sunVisibility);
+            if (!(cornerUse[i] & USE_SKY)) continue;
             // A sky vector's length is the cube root of the open share.
             const auto &vector = cornerProbes[i].skyVector;
             const double length = std::hypot(double(vector[0]), double(vector[1]), double(vector[2])) / 8192;
             for (int k = 0; k < 3; k++) ownSky[prop][k] += vector[k] / 8192.0 * length * length;
             ownSky[prop][3] += length * length * length / 8;
+            const auto &sh = cornerProbes[i].ambientSH;
+            const double average = std::max(1.0, 0.2126 * sh[0][3] + 0.7152 * sh[1][3] + 0.0722 * sh[2][3]);
+            Bounce &bounce = ownBounce[prop];
+            for (int k = 0; k < 12; k++) bounce.terms[k] += sh[k / 4][k % 4] * (k % 4 == 3 ? average * average : 1.0);
+            bounce.count++;
+            bounce.weight += average * average;
             if (own[prop] < 0 || openness(i) > openness(std::size_t(own[prop]))) own[prop] = int64_t(i);
         }
         std::size_t ownProbes = 0;
+        std::vector<const LightProbeRef_t *> nearest(numStaticProps);
+        Respawn::Bake::detail::parallelFor(numStaticProps, 0, [&](std::size_t i) {
+            float best = FLT_MAX;
+            for (const LightProbeRef_t &ref : ApexLegends::Bsp::lightprobeReferences) {
+                const float dx = ref.origin[0] - propCentres[i].x(), dy = ref.origin[1] - propCentres[i].y(), dz = ref.origin[2] - propCentres[i].z();
+                const float distance = dx * dx + dy * dy + dz * dz;
+                if (nearest[i] && distance >= best) continue;
+                best = distance;
+                nearest[i] = &ref;
+            }
+        });
         for (uint32_t i = 0; i < numStaticProps; i++) {
             const Vector3 &centre = propCentres[i];
+            // The nearest space probe also names the prop's cubemap (96-99.7% on three retail maps).
+            const uint32_t bestIdx = nearest[i]->lightProbeIndex;
+            ApexLegends::Bsp::gameLumpProps[i].envCubemap = static_cast<int16_t>(nearest[i]->cubemapID);
+            if (probeOwner[i] != i) {
+                ApexLegends::Bsp::staticPropLightprobeIndices[i] = ApexLegends::Bsp::staticPropLightprobeIndices[probeOwner[i]];
+                continue;
+            }
             if (own[i] >= 0) {
                 LightProbe_t probe = cornerProbes[std::size_t(own[i])];
                 probe.sunVisibility = ownSun[i];
+                for (int k = 0; k < 12; k++)
+                    probe.ambientSH[k / 4][k % 4] = static_cast<int16_t>(std::clamp<long>(std::lround(
+                        ownBounce[i].terms[k] / (k % 4 == 3 ? ownBounce[i].weight : 3 * ownBounce[i].count)), -32768, 32767));
                 const auto &sky = ownSky[i];
                 if (const double length = std::hypot(sky[0], sky[1], sky[2]); length > 0)
                     for (int k = 0; k < 3; k++)
@@ -4368,20 +4430,6 @@ void ApexLegends::EmitLightProbes() {
                 ApexLegends::Bsp::lightprobes.push_back(probe);
                 ownProbes++;
                 continue;
-            }
-            // Find nearest light probe reference by distance
-            float bestDistSq = FLT_MAX;
-            uint32_t bestIdx = 0;
-            for (uint32_t j = 0; j < ApexLegends::Bsp::lightprobeReferences.size(); j++) {
-                const LightProbeRef_t &ref = ApexLegends::Bsp::lightprobeReferences[j];
-                float dx = ref.origin[0] - centre.x();
-                float dy = ref.origin[1] - centre.y();
-                float dz = ref.origin[2] - centre.z();
-                float distSq = dx*dx + dy*dy + dz*dz;
-                if (distSq < bestDistSq) {
-                    bestDistSq = distSq;
-                    bestIdx = ref.lightProbeIndex;
-                }
             }
             ApexLegends::Bsp::staticPropLightprobeIndices[i] = bestIdx;
         }

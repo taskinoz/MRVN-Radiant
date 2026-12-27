@@ -28,6 +28,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
+#include <fstream>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -159,6 +161,21 @@ void Shared::PlaceMeshes(const Placement_t &placement) {
     MakeMeshes()
     Makes the initial shared meshes for a given entity
 */
+// The blended copy of a material that "-overlays" names, or null.
+static shaderInfo_t *OverlayShader(const shaderInfo_t *shader) {
+    static std::map<std::string, shaderInfo_t> made;
+    const char *name = shader->shader.c_str();
+    const auto found = Shared::overlays.find(std::strncmp(name, "textures/", 9) == 0 ? name + 9 : name);
+    if (found == Shared::overlays.end()) return nullptr;
+    const auto [entry, isNew] = made.try_emplace(found->first, *shader);
+    if (isNew) {
+        entry->second.shader(("textures/" + found->second).c_str());
+        entry->second.compileFlags = (entry->second.compileFlags & ~C_ALPHASHADOW) | C_TRANSLUCENT;
+    }
+    return &entry->second;
+}
+
+
 void Shared::MakeMeshes(const entity_t &e) {
     // Multiple entities can have meshes, make sure we clear before making new meshes
     Shared::meshes.clear();
@@ -587,6 +604,18 @@ void Shared::MakeMeshes(const entity_t &e) {
         group->clear();
         for (std::vector<Shared::Mesh_t> &run : runs)
             std::move(run.begin(), run.end(), std::back_inserter(*group));
+        // Overlays are blended, so they join the transparent meshes. The opaque ones come first in
+        // the final order: their index here is the one they keep.
+        if (group == &opaque_meshes && !Shared::overlays.empty()) {
+            for (std::size_t i = 0; i < opaque_meshes.size(); ++i) {
+                shaderInfo_t *overlay = OverlayShader(opaque_meshes[i].shaderInfo);
+                if (!overlay) continue;
+                Shared::Mesh_t &copy = trans_meshes.emplace_back(opaque_meshes[i]);
+                copy.shaderInfo = overlay;
+                copy.noCollision = true;
+                copy.overlayOf = static_cast<int>(i);
+            }
+        }
     }
 
     // rebuild Shared::meshes from the sorted groups
@@ -599,6 +628,19 @@ void Shared::MakeMeshes(const entity_t &e) {
     #undef COPY_MESHES
 
     // TODO: pack lightmaps for lit meshes
+}
+
+
+/*
+    ReadOverlays()
+    Reads the "-overlays" file: a material and the one to draw over it on each line.
+*/
+void Shared::ReadOverlays(const char *filename) {
+    std::ifstream file(filename);
+    if (!file) Error("Couldn't read the overlays file %s", filename);
+    std::string material, overlay;
+    while (file >> material >> overlay) Shared::overlays[material] = overlay;
+    Sys_Printf("%9zu materials have an overlay\n", Shared::overlays.size());
 }
 
 

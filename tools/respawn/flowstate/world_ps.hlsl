@@ -1,4 +1,5 @@
-// World pixel shaders for Season 30: unlit (signs, light panels, screens) and glass.
+// World pixel shaders for Season 30: unlit (signs, light panels, screens), glass, and the glow that
+// an emissive texture adds over a lit material (its own mesh, drawn with the glass blending).
 // Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 //
 // Opaque lit materials use the game's own pixel shader (world_vs.hlsl). These are for the
@@ -6,6 +7,7 @@
 //
 //   dxc -T ps_6_0 -E ps_main -O3 -Qstrip_debug -Qstrip_reflect -Fo world_unlit_ps.dxil world_ps.hlsl
 //   dxc -T ps_6_0 -E ps_main -O3 -Qstrip_debug -Qstrip_reflect -DGLASS -Fo world_glass_ps.dxil world_ps.hlsl
+//   dxc -T ps_6_0 -E ps_main -O3 -Qstrip_debug -Qstrip_reflect -DGLOW -Fo world_glow_ps.dxil world_ps.hlsl
 cbuffer CBufUberStatic : register(b0)
 {
     float4 c_uv1RotScale : packoffset(c0);
@@ -147,6 +149,9 @@ Output ps_main(Input i)
     const float fresnel = 0.04 + 0.96 * pow(1 - nv, 5);
     const float3 reflection = cubemaps.SampleLevel(allSamplers[1], float4(mirror, cube), mip).rgb * (c_envMapLightScale * occlusion * fresnel);
     colour = colour * light * alpha + reflection;
+#endif
+#ifdef GLOW
+    alpha = 0;  // premultiplied blending: nothing of what is behind it is covered
 #endif
     colour = lerp(colour, fog.rgb * alpha, fog.a);
     if (c_desaturate != 0)

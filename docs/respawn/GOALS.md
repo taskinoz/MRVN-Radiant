@@ -2198,7 +2198,12 @@ Goals:
     shadow: remap put translucent meshes in the Apex shadow meshes.
   - 1 December 2026: our own static props draw in the client (`models.png`):
     `flowstate_props.py` converts `r5studiomdl` output. Textures stream from a starpak
-    (`stream.png`). Open: animated and masked models, emissive maps on lit materials.
+    (`stream.png`).
+  - 27 December 2026: emissive maps on walls and models, cut-out models and glass models work in the
+    client (`F:/mrvn-light-ab/fs04/sheet.png`, `glass.png`), and `build_map.py --target flowstate` packs
+    `own_models` for client and server. remap had never drawn glass on Apex props: it counted all
+    props as opaque. Fixed for Season 3 too (`fs04/s3sheet.png`, R5Reloaded).
+    Open: animated models.
 - [ ] **FS-05 Mod packaging** `[partial]` (automated clean installation and
   removal pass; human installation remains open): a Flowstate mod (`mods.vdf`, playlist
   and level registration) that installs and uninstalls cleanly. Evaluate

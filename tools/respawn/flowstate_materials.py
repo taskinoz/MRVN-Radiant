@@ -16,13 +16,18 @@ The manifest maps each material of the map to its DDS files (BC1-BC7, with mips)
 
 Only albedo is required. Other keys:
 
+  "emissive"   a texture added to the lighting of an opaque material, times "emissive_intensity"
+               (1, or three numbers). On the map it is a second layer that remap makes
+               ("-overlays", which build_map.py passes); see glow_layers
+
   "kind"       "opaque" (default);
                "masked": cut out where albedo alpha is below "alpha_test" (0.5);
                "translucent": glass, blended by albedo alpha times "opacity" (1), with
                reflections ($compileflag trans in the shader);
                "unlit": albedo times "intensity" (1, or three numbers), for lamps and signs
   "two_sided"  true to draw back faces as well
-  "model"      true for a material of models (flowstate_props.py) instead of the map; opaque only
+  "model"      true for a material of models (flowstate_props.py) instead of the map; any kind but
+               unlit. Masked and translucent ones use only albedo, normal, gloss and spec
 
   python tools/respawn/flowstate_materials.py --manifest materials.json --output map.rpak
 """
@@ -44,6 +49,14 @@ PREPASS_TWO_SIDED = string_to_guid('material/code_private/depth_prepass_twosided
 MODEL_SHADERS = 0x95d81cd67987a4d4
 MODEL_DEPTH = [string_to_guid(f'material/code_private/depth_{n}_rgdp.rpak') for n in PASSES]
 MODEL_DEPTH_TWO_SIDED = string_to_guid('material/code_private/depth_prepass_twosided_rgdp.rpak')
+# Other sets of common.rpak for models: (main pass, colour pass, textures).
+FOUR = ('albedo', 'normal', 'gloss', 'spec')
+MODEL_SETS = {'opaque': (MODEL_SHADERS, MODEL_SHADERS, (*FOUR, 'ao', 'cavity')),
+              'emissive': (0x7c885d4cdc124ded, 0x7c885d4cdc124ded, (*FOUR, 'emissive', 'ao', 'cavity')),
+              'masked': (0xda04f2829b6d11e4, 0xd549b17b018094e0, FOUR),
+              'translucent': (0x86d74cff9b505e48, 0, FOUR)}
+MODEL_MASKED_DEPTH = {'shadow': (0x770306c45119d76e, 0x26, 2), 'prepass': (0x770306c45119d76e, 0x06, 15),
+                      'vsm': (0x9c6eb498a8dc66af, 0x22, 3), 'shadow_tight': (0x770306c45119d76e, 0x46, 2)}
 # common.rpak's depth shader sets that test the albedo alpha, and the raster state of each pass.
 MASKED_DEPTH = {'shadow': (0x7b69f3d87cf71a2b, 0x26, 2), 'prepass': (0x7b69f3d87cf71a2b, 0x06, 15),
                 'vsm': (0xacd208381ad0d7aa, 0x22, 3), 'shadow_tight': (0x7b69f3d87cf71a2b, 0x46, 2)}
@@ -64,8 +77,8 @@ INPUT_LAYOUT = b''.join(struct.pack('<BB', len(n), i) + n for n, i in ((b'POSITI
 # DXGI format: (Respawn format, bytes per block)
 DXGI = {71: (0, 8), 72: (1, 8), 77: (4, 16), 78: (5, 16), 80: (6, 8), 81: (7, 8), 83: (8, 16), 84: (9, 16), 98: (12, 16), 99: (13, 16)}
 FOURCC = {b'DXT1': 71, b'DXT5': 77, b'ATI1': 80, b'BC4U': 80, b'ATI2': 83, b'BC5U': 83}
-SRGB = {'albedo', 'spec'}
-TEXTURE_TYPES = {'albedo': 4, 'normal': 12, 'gloss': 17, 'spec': 13, 'ao': 25, 'cavity': 26}
+SRGB = {'albedo', 'spec', 'emissive'}
+TEXTURE_TYPES = {'albedo': 4, 'emissive': 4, 'normal': 12, 'gloss': 17, 'spec': 13, 'ao': 25, 'cavity': 26}
 STREAM_MIN, STREAM_PAGE, STREAM_MIPS = 16384, 4096, 7  # mips of at least this size are streamed
 HEAD, CPU, STREAM = 0, 1, 2  # slabs: records, what the CPU keeps, what is uploaded to the GPU
 SLABS = ((0, 16), (1, 64), (3, 16))
@@ -189,13 +202,13 @@ def add_texture(pak, guid, data, srgb, slot='albedo'):
     return width, height
 
 
-def uber_constants(opacity=1, alpha_test=0, tint=(1, 1, 1)):
+def uber_constants(opacity=1, alpha_test=0, tint=(1, 1, 1), emissive=(0, 0, 0)):
     """CBufUberStatic: neutral values, as in the game's plain world materials."""
     data = bytearray(592)
     for i in range(5):
         struct.pack_into('<6f', data, 24 * i, 1, 0, 0, 1, 0, 0)  # texture transforms
     for at, *values in ((120, 1, 1, 1, 1, 1 / 6), (144, opacity), (164, 1), (180, 10000), (188, alpha_test), (192, 1.778), (204, 1), (212, .9, 10), (320, 1),
-                        (340, .5, 1, 1), (356, *tint, 1), (388, .037972, .037972, .037972, 1), (448, 1), (456, 1),
+                        (340, .5, 1, 1), (356, *tint, 1), (372, *emissive), (388, .037972, .037972, .037972, 1), (448, 1), (456, 1),
                         (528, 1, 1, 1, 1, 1, 1, 10)):
         struct.pack_into(f'<{len(values)}f', data, at, *values)
     struct.pack_into('<7I', data, 564, *[0xffffffff] * 5, 1, 0x3e)
@@ -247,7 +260,7 @@ def add_material(pak, guid, name, surface, textures, size, shaders, snapshot, co
     if depth_only:
         header += struct.pack('<4HIIII2I', 0, *size, 0, 0x0000001d, 0, 0xac1a5d6f, 0x10200000 | flags, 0, 0x0000ff00)
     else:
-        header += struct.pack('<4HIIII2I', 0, *size, 0, 0x001d0300, 0, 0x1f5a92bd, (0x56000000 if model else 0x72000000) | flags, 0x00100000, 0x00100100 if model else 0x00000100)
+        header += struct.pack('<4HIIII2I', 0, *size, 0, 0x001d0300, 0, 0x1f5a92bd, (0x56000020 if model else 0x72000000) | flags, 0x00100000, 0x00100100 if model else 0x00000100)
     header += bytes(156 - len(header)) + struct.pack('<HBBIf', 0, 1 if model else 7, 0, 0, 1.0)
     h = pak.page(HEAD, header + bytes(200 - len(header)))
     pointers = [(h, 24), (h, 32), (h, 96), (h, 104), (cpu, 0)]
@@ -255,18 +268,25 @@ def add_material(pak, guid, name, surface, textures, size, shaders, snapshot, co
     pak.asset(b'matl', 23, guid, h, cpu, pointers, uses)
 
 
-def check_manifest(manifest):
+def glow_layers(manifest):
+    """{material: layer} of the map's materials whose glow remap must draw over them."""
+    return {name: f'{name}_glow' for name, entry in manifest.items() if isinstance(entry, dict) and 'emissive' in entry and not entry.get('model')}
+
+
+def check_manifest(manifest, model_kinds=('opaque', 'masked', 'translucent')):
     for name, entry in manifest.items():
         if not isinstance(entry, dict) or name != name.lower() or not name.isascii() or '\\' in name or not name:
             raise FormatError(f'bad material entry {name!r}')
-        unknown = set(entry) - set(SLOTS) - {'surface', 'model', 'kind', 'two_sided', 'alpha_test', 'opacity', 'intensity'}
+        unknown = set(entry) - set(SLOTS) - {'surface', 'model', 'kind', 'two_sided', 'alpha_test', 'opacity', 'intensity', 'emissive', 'emissive_intensity'}
         if unknown or 'albedo' not in entry:
             raise FormatError(f'{name}: albedo is missing or {sorted(unknown)} is unknown')
         kind = entry.get('kind', 'opaque')
         if kind not in KINDS:
             raise FormatError(f'{name}: kind must be one of {", ".join(KINDS)}')
-        if entry.get('model') and kind != 'opaque':
-            raise FormatError(f'{name}: model materials can only be opaque')
+        if entry.get('model') and kind not in model_kinds:
+            raise FormatError(f'{name}: model materials can only be {", ".join(model_kinds)}')
+        if 'emissive' in entry and kind != 'opaque' or 'emissive_intensity' in entry and 'emissive' not in entry:
+            raise FormatError(f'{name}: only opaque materials can have an emissive texture, and emissive_intensity needs one')
         for key, owner in (('alpha_test', 'masked'), ('opacity', 'translucent'), ('intensity', 'unlit')):
             if key in entry and kind != owner:
                 raise FormatError(f'{name}: {key} is only for {owner} materials')
@@ -298,68 +318,82 @@ def build_pak(manifest, root, namespace, models=None, star='', *, stream_assets=
             add_snapshot(pak, snapshot, shaders, depth_state, raster, blend)
         return shaders, snapshot
 
-    def masked_depth(name, surface, texture, size, constants, flags):
+    def masked_depth(name, surface, texture, size, constants, flags, model=False):
         """The depth materials of a masked material: the same cut-out in the prepass and in shadows."""
         guids = []
         for label in PASSES:
-            shaders, raster, stage = MASKED_DEPTH[label]
+            shaders, raster, stage = (MODEL_MASKED_DEPTH if model else MASKED_DEPTH)[label]
             raster &= ~NO_CULL if flags & TWO_SIDED else ~0
-            snapshot = own(f'material_snapshot/depth_{label}_{raster:x}')
+            snapshot = own(f'material_snapshot/{"model_" if model else ""}depth_{label}_{raster:x}')
             if snapshot not in pak.index:
                 add_snapshot(pak, snapshot, shaders, 0x17, raster, OPAQUE_BLEND if label == 'vsm' else (0,) * 8, stage)
             path = f'depth/{name}_{label}'
-            guid = string_to_guid(f'material/{path}_wldc.rpak')
+            guid = string_to_guid(f'material/{path}_{"rgdp" if model else "wldc"}.rpak')
             add_material(pak, guid, path, surface, [texture], size, shaders, snapshot, 0, flags | (TWO_SIDED if label == 'vsm' else 0),
-                         (0,) * 4, constants, True)
+                         (0,) * 4, constants, True, model)
             guids.append(guid)
         return guids
     for name, entry in sorted(manifest.items()):
-        guids, size = [], None
-        for slot, default in SLOTS.items():
+        guids, size = {}, None
+        for slot, default in {**SLOTS, 'emissive': None}.items():
             if slot not in entry:
-                guids.append(default)
+                guids[slot] = default
                 continue
             path = (root / entry[slot]).resolve()
             key = (path, slot)
             if key not in textures:
                 guid = own(f'texture/{len(textures)}')
                 textures[key] = guid, add_texture(pak, guid, path.read_bytes(), slot in SRGB, slot)
-            guids.append(textures[key][0])
+            guids[slot] = textures[key][0]
             size = size or textures[key][1]
+        emissive, layer = guids['emissive'], list(guids.values())[:len(SLOTS)]
         surface = entry.get('surface', 'default')
         kind = entry.get('kind', 'opaque')
         tint = entry.get('intensity', 1)
         tint = tint if isinstance(tint, list) else [tint] * 3
-        constants = uber_constants(entry.get('opacity', 1), entry.get('alpha_test', 0.5) if kind == 'masked' else 0, tint)
+        glow = entry.get('emissive_intensity', 1)
+        glow = glow if isinstance(glow, list) else [glow] * 3
+        constants = uber_constants(entry.get('opacity', 1), entry.get('alpha_test', 0.5) if kind == 'masked' else 0, tint, glow if emissive else (0, 0, 0))
         flags = (TWO_SIDED if entry.get('two_sided') else 0) | {'masked': MASKED, 'translucent': TRANSLUCENT}.get(kind, 0)
         raster = 2 if flags & TWO_SIDED else 6
         if entry.get('model'):
+            label = 'emissive' if emissive else kind
+            main, colpass, slots = MODEL_SETS[label]
             depth = [*MODEL_DEPTH[:1], MODEL_DEPTH_TWO_SIDED if flags else MODEL_DEPTH[1], *MODEL_DEPTH[2:]]
+            if kind == 'masked':
+                depth = masked_depth(name, surface, guids['albedo'], size, constants, flags, True)
+            passes, blend = ((colpass, '_colpass', 0x05), (main, '', 0x17)), OPAQUE_BLEND
+            if kind == 'translucent':
+                depth, passes, blend = (0,) * 4, ((main, '', 0x07),), TRANSLUCENT_BLEND
             colour = 0
-            for suffix, depth_state in (('_colpass', 0x05), ('', 0x17)):
-                snapshot = own(f'material_snapshot/model_{depth_state:x}_{raster:x}')
+            for shaders, suffix, depth_state in passes:
+                snapshot = own(f'material_snapshot/model_{label}_{depth_state:x}_{raster:x}')
                 if snapshot not in pak.index:
-                    add_snapshot(pak, snapshot, MODEL_SHADERS, depth_state, raster)
+                    add_snapshot(pak, snapshot, shaders, depth_state, raster, blend)
                 guid = string_to_guid(f'material/{name}{suffix}_rgdp.rpak')
-                add_material(pak, guid, name + suffix, surface, guids, size, MODEL_SHADERS, snapshot, colour, flags, depth, constants, model=True)
+                add_material(pak, guid, name + suffix, surface, [guids[s] for s in slots], size, shaders, snapshot, colour,
+                             flags & ~MASKED if suffix else flags, depth, constants, model=True)
                 colour = guid
             continue
+        if emissive:
+            add_material(pak, string_to_guid(f'material/{name}_glow_wldc.rpak'), f'{name}_glow', surface, [emissive, *layer[1:]], size,
+                         *pipeline('glow', 'world_glow_ps', 0x07, raster, TRANSLUCENT_BLEND), 0, TRANSLUCENT | flags, (0,) * 4, uber_constants(tint=glow))
         guid = string_to_guid(f'material/{name}_wldc.rpak')
         if kind == 'translucent':
-            add_material(pak, guid, name, surface, guids, size, *pipeline('glass', 'world_glass_ps', 0x07, raster, TRANSLUCENT_BLEND),
+            add_material(pak, guid, name, surface, layer, size, *pipeline('glass', 'world_glass_ps', 0x07, raster, TRANSLUCENT_BLEND),
                          0, flags, (0,) * 4, constants)
             continue
         depth = list(DEPTH)
         if kind == 'masked':
-            depth = masked_depth(name, surface, guids[0], size, constants, flags)
+            depth = masked_depth(name, surface, guids['albedo'], size, constants, flags)
         elif flags & TWO_SIDED:
             depth[1] = PREPASS_TWO_SIDED
         labels = ('unlit', 'unlit') if kind == 'unlit' else ('world', 'world_colpass')
         pixels = ('world_unlit_ps',) * 2 if kind == 'unlit' else PIXEL_SHADERS
         colour = string_to_guid(f'material/{name}_colpass_wldc.rpak')
-        add_material(pak, colour, f'{name}_colpass', surface, guids, size, *pipeline(labels[1], pixels[1], 0x05, raster), 0,
+        add_material(pak, colour, f'{name}_colpass', surface, layer, size, *pipeline(labels[1], pixels[1], 0x05, raster), 0,
                      flags & ~MASKED, depth, constants)
-        add_material(pak, guid, name, surface, guids, size, *pipeline(labels[0], pixels[0], 0x17, raster), colour, flags, depth, constants)
+        add_material(pak, guid, name, surface, layer, size, *pipeline(labels[0], pixels[0], 0x17, raster), colour, flags, depth, constants)
     if models:
         import flowstate_props
         if not star:

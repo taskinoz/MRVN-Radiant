@@ -122,6 +122,7 @@ static void HelpBsp()
 		{"-nosRGBtex", "Treat textures as linear colorspace"},
 		{"-nosubdivide", "Turn off support for `q3map_tessSize` (breaks water vertex deforms)"},
 		{"-notjunc", "Do not fix T-junctions (causes cracks between triangles, do not use)"},
+		{"-overlays <filename>", "Apex: draw a second, blended material over others; lines of 'material overlay' (the glow of lit materials in Season 30)"},
 		{"-nowater", "Turn off support for water, slime or lava (Stef, this is for you)"},
 		{"-np <A>", "Force all surfaces to be nonplanar with a given shade angle"},
 		{"-onlyents", "Only update entities in the BSP"},

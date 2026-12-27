@@ -248,7 +248,7 @@ namespace ApexLegends {
     void        SetupGameLump();
     // A static prop's render meshes, from its editor copy when it is an .rmdl.
     std::vector<const AssMeshWalker*> LoadEditorModel(const char *model);
-    void        EmitStaticProp(entity_t &e);
+    void        EmitStaticProp(entity_t &e, int kind);
     void        EmitEntity(const entity_t &e);
     bool        EntityGoesToBSPLump(const entity_t &e);
     bool        EntityNeedsInlineCollision(const entity_t &e);
@@ -529,8 +529,8 @@ namespace ApexLegends {
 
     struct GameLumpPropHeader_t {
         uint32_t  numStaticProps;     // Total count of static props
-        uint32_t  numOpaqueProps;     // Number of opaque props (sorted first)
-        uint32_t  firstTransProp;     // Index of first transparent prop
+        uint32_t  numOpaqueProps;     // Props [0, this) have opaque materials
+        uint32_t  firstTransProp;     // Props [this, numStaticProps) have translucent ones; <= numOpaqueProps
     };
     static_assert(sizeof(GameLumpPropHeader_t) == 12, "GameLumpPropHeader_t must be exactly 12 bytes");
 

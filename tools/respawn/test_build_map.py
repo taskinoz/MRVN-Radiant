@@ -155,6 +155,20 @@ class BuildMapTest(unittest.TestCase):
         self.assertTrue(all(len(f) < 1000 and f.endswith(b'\0') for f in editor.frames))
         self.assertEqual(build.warnings, ['WARNING: a warning'])
 
+    def test_glow_layers_reach_remap(self):
+        (self.root / 'materials.json').write_text(json.dumps({'world/x/sign': {'albedo': 'a.dds', 'emissive': 'e.dds'}, 'world/x/wall': {'albedo': 'a.dds'}}))
+        self.settings(materials='../materials.json')
+        for target, wanted in (('flowstate', True), ('r5reloaded', False)):  # Season 3 has a shader for it
+            build = self.build(target)
+            self.fake_remap(build)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.suppress(b.BuildError):
+                build.compile()
+            self.assertEqual('-overlays' in build.command, wanted)
+            if wanted:
+                at = build.command.index('-overlays')
+                self.assertGreater(at, build.command.index('-bsp'))
+                self.assertEqual(Path(build.command[at + 1]).read_text(), 'world/x/sign world/x/sign_glow\n')
+
     def test_editor_without_remap(self):
         editor = Editor()
         monitor = b.Monitor(editor.address)

@@ -329,6 +329,8 @@ namespace LightmapBuild {
     std::vector<std::vector<bool>> atlasUsed;  // Per-page usage bitmap
     std::vector<std::vector<int>> vertexSurface;  // Per mesh: vertex index -> surfaces index (-1: none)
     std::vector<std::vector<Vector2>> vertexUnwrap;  // Per mesh: vertex chart coordinates (curved charts)
+    std::vector<int> lightmapOwner;  // Per mesh: the mesh whose charts it uses (an overlay's is the one below)
+    inline int Owner(int mesh) { return mesh >= 0 && mesh < static_cast<int>(lightmapOwner.size()) ? lightmapOwner[mesh] : mesh; }
     int currentPage = 0;
     int pageRowHeight = 0;      // Current row height for simple packing
     int pageCursorX = 0;        // Current X position in row
@@ -760,6 +762,7 @@ void ApexLegends::SetupSurfaceLightmaps(bool first, bool last) {
         LightmapBuild::atlasUsed.clear();
         LightmapBuild::vertexSurface.clear();
         LightmapBuild::vertexUnwrap.clear();
+        LightmapBuild::lightmapOwner.clear();
         ApexLegends::Bsp::lightmapPages.clear();
         LightmapBuild::currentPage = 0;
         LightmapBuild::pageCursorX = 0;
@@ -772,6 +775,8 @@ void ApexLegends::SetupSurfaceLightmaps(bool first, bool last) {
 
     for (std::size_t meshIndex = firstMesh; meshIndex < firstMesh + Shared::meshes.size(); meshIndex++) {
         const Shared::Mesh_t &mesh = Shared::meshes[meshIndex - firstMesh];
+        LightmapBuild::lightmapOwner.push_back(static_cast<int>(mesh.overlayOf < 0 ? meshIndex : firstMesh + mesh.overlayOf));
+        if (mesh.overlayOf >= 0) continue;
         // Only process lit surfaces (LIT_BUMP vertex type)
         if (!CHECK_FLAG(mesh.shaderInfo->surfaceFlags, S_VERTEX_LIT_BUMP) || mesh.triangles.size() < 3) {
             continue;
@@ -2897,6 +2902,7 @@ void ApexLegends::EmitLightmaps()
     Returns UV in [0,1] range normalized to the lightmap page
 */
 bool ApexLegends::GetLightmapUV(int meshIndex, int vertexIndex, const Vector3 &worldPos, Vector2 &outUV) {
+    meshIndex = LightmapBuild::Owner(meshIndex);
     // Find the lightmap chart this vertex belongs to
     int surfaceIndex = -1;
     if (meshIndex >= 0 && meshIndex < static_cast<int>(LightmapBuild::vertexSurface.size())) {
@@ -2958,6 +2964,7 @@ bool ApexLegends::GetLightmapUV(int meshIndex, int vertexIndex, const Vector3 &w
     fields [5..6]); 0xFFFF when the mesh has no lightmap.
 */
 void ApexLegends::GetLightmapOrigin(int meshIndex, uint16_t &x, uint16_t &y) {
+    meshIndex = LightmapBuild::Owner(meshIndex);
     int minX = INT_MAX, minY = INT_MAX;
     for (const SurfaceLightmap_t &surf : LightmapBuild::surfaces) {
         if (surf.meshIndex != meshIndex) continue;
@@ -2976,6 +2983,7 @@ void ApexLegends::GetLightmapOrigin(int meshIndex, uint16_t &x, uint16_t &y) {
     The stub lightmap page always exists with bright neutral lighting
 */
 int16_t ApexLegends::GetLightmapPageIndex(int meshIndex) {
+    meshIndex = LightmapBuild::Owner(meshIndex);
     for (const SurfaceLightmap_t &surf : LightmapBuild::surfaces) {
         if (surf.meshIndex == meshIndex) {
             return static_cast<int16_t>(surf.rect.pageIndex);

@@ -19,6 +19,7 @@ import json
 import math
 import re
 import struct
+import sys
 import zipfile
 from pathlib import Path
 
@@ -327,23 +328,36 @@ def entity_partitions(bsp, lumps):
     return found
 
 
-def material_pak(manifest_path, level, lumps, *, stream_assets=()):
-    """(map pak, starpak) from a flowstate_materials manifest that covers every material the map draws."""
+def material_pak(manifest_path, level, lumps, own_models=(), *, stream_assets=()):
+    """(map pak, starpak) from a flowstate_materials manifest that covers every material the map draws.
+
+    own_models: folders with Season 3 models under mdl/, converted as those the manifest names."""
     import flowstate_materials
     from r5_dependencies import mesh_materials
     manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
     models = manifest.pop('models', {})
     names = mesh_materials(*(lumps.get(i, b'') for i in (0x50, 0x52, 0x02, SURFACE_NAMES)))
-    missing = sorted(n for n in names if n not in manifest)
+    layers = flowstate_materials.glow_layers(manifest)
+    missing = sorted(n for n in names if n not in manifest and n not in layers.values())
     if missing:  # the client crashes on a material it cannot find
         raise FormatError(f'{manifest_path.name} has no entry for {", ".join(missing)}')
+    dark = sorted(n for n in names if n in layers and layers[n] not in names)
+    if dark:
+        print(f'warning: {", ".join(dark)} will not glow: compile the map with remap -overlays (build_map.py does), one line '
+              f'"material material_glow" for each', file=sys.stderr)
     import flowstate_props
     files = flowstate_props.read_files(models, manifest_path.parent)
-    return flowstate_materials.build_pak(manifest, manifest_path.parent, level, files,
-                                        f'paks/Win64/{level}.starpak', stream_assets=stream_assets)
+    for folder in own_models:
+        found = {path.relative_to(folder).as_posix(): path for path in sorted((folder / 'mdl').rglob('*.rmdl'))}
+        if not found:
+            raise FormatError(f'{folder} has no mdl/*.rmdl')
+        files.update(flowstate_props.read_files(found, folder))
+    return flowstate_materials.build_pak(manifest, manifest_path.parent, level, files, f'paks/Win64/{level}.starpak',
+                                        stream_assets=stream_assets)
 
 
-def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak=None, title=None, playlist='survival_dev', materials=None, loadscreen=None):
+def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak=None, title=None, playlist='survival_dev', materials=None, loadscreen=None,
+              own_models=()):
     if not re.fullmatch(r'[A-Za-z0-9]+\.[A-Za-z0-9]+', mod_id) or not re.fullmatch(r'[a-z0-9]+', name):
         raise FormatError('the mod id must be Author.Mod and the name lowercase letters and digits')
     slug = mod_id.lower().replace('.', '_')
@@ -354,7 +368,9 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
     partitions = entity_partitions(bsp, lumps)
     stream = b''
     if materials:
-        map_rpak, stream = material_pak(materials, level, lumps)
+        map_rpak, stream = material_pak(materials, level, lumps, own_models)
+    elif own_models:
+        raise FormatError('own models need a materials manifest that holds their materials')
     output.mkdir(parents=True, exist_ok=False)
     mod = output / mod_id.replace('.', '-')
 

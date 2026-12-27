@@ -31,6 +31,7 @@
 #include "../remap.h"
 #include "../bspfile_abstract.h"
 #include "../hiprt_trace.h"
+#include "../respawn/static_prop_order.h"
 #include <ctime>
 #include <chrono>
 #include <cstdio>
@@ -267,14 +268,13 @@ void CompileR5BSPFile() {
 
     Sys_PhaseBegin( 0 );
     {
-        int propCount = 0;
-        for (entity_t &entity : entities) {
-            if (striEqual(entity.classname(), "prop_static")) {
-                ApexLegends::EmitStaticProp(entity);
-                propCount++;
-            }
-        }
-        Sys_Printf("  %d static props\n", propCount);
+        // By class, as in retail: the client draws glass only from the translucent run.
+        const auto runs = Respawn::StaticPropRuns(ApexLegends::LoadEditorModel);
+        for (int kind = 0; kind < 3; ++kind)
+            for (entity_t *prop : runs[kind])
+                ApexLegends::EmitStaticProp(*prop, kind);
+        Sys_Printf("  %zu static props, %zu with translucent parts, %zu translucent\n",
+                   runs[0].size() + runs[1].size() + runs[2].size(), runs[1].size(), runs[2].size());
     }
 
     Sys_PhaseBegin( 1 );

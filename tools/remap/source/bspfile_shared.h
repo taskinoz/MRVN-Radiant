@@ -29,6 +29,8 @@
 #include "remap.h"
 #include "respawn/lightmap.h"
 #include <set>
+#include <map>
+#include <string>
 
 
 /*
@@ -57,6 +59,7 @@ namespace Shared {
         bool                   noCollision = false;
         int                    cellKey = -1;  // visibility cell; meshes merge only within one
         int                    cubemap = -1;  // chosen by brush side (sideCubemap); -1: by the mesh's position
+        int                    overlayOf = -1;  // a second layer over this mesh, sharing its lightmap ("-overlays")
         std::vector<Vertex_t>  vertices;
         std::vector<uint16_t>  triangles;
     };
@@ -67,6 +70,11 @@ namespace Shared {
     // 92-99% of world meshes lie in a single cell), so cells can cull them.
     inline std::function<std::vector<std::pair<std::vector<std::array<double, 3>>, int>>(
         const std::vector<std::array<double, 3>> &, const std::array<double, 3> &)> splitFaceByCells;
+
+    // Optional (Apex): materials drawn again over another one, from the "-overlays" file: material
+    // to overlay, both without "textures/". Season 30 has no world shader for glowing parts.
+    inline std::map<std::string, std::string> overlays;
+    void ReadOverlays(const char *filename);
 
     // Optional (Titanfall 1 and 2): the cubemap of a flat face, from the whole side's centre and
     // outward normal. Meshes merge only with others of the same cubemap.

@@ -72,7 +72,7 @@ from the gamepack's `default_build_menu.xml`.
 | `paks` | R5Reloaded: more retail paks to load, such as the level whose materials you use. The scripts' own are always there |
 | `loadscreen` | Apex: a 16:9 loading screen image |
 | `materials` | Apex: a manifest of your own materials, the same for `r5reloaded` ([notes](RESPAWN_APEX_MATERIALS.md)) and `flowstate` (`flowstate_materials.py`) |
-| `own_models` | R5Reloaded: folders with your own compiled models (`mdl/*.rmdl`, `.vg`, `.phy`) to pack |
+| `own_models` | Apex, both targets: folders with your own compiled models (`mdl/*.rmdl`, `.vg`, `.phy`) to pack |
 | `stream` | R5Reloaded: `true` puts large mips of your textures in a starpak |
 | `targets` | Settings for one target, such as `{"tfo": {"strict": true}}` |
 

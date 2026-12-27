@@ -202,10 +202,10 @@ for it, so the scales are **fitted**.
 | --- | --- |
 | SH | Only light bounced off surfaces. No sky, no sun, no direct local light: under open sky the gradient points down, and beside a linked static light it is about 0.02 of that light |
 | Gradient / average, open ground | About -1 (Titanfall 1 and 2: exactly -2) |
-| Light links | The strongest four, static and realtime alike (World's Edge 804,946 and 637,149). Weight 255 on 94-97%. 2.3% of spot links are outside the cone |
+| Light links | The strongest four, static and realtime alike, in ascending order (World's Edge 804,946 and 637,149). Weight 255 on 94-97%. 2.3% of spot links are outside the cone |
 | Sun | 0 or 8192 on 94-99% |
 | RTL pages | List every static light, but no texel has a slot for one (0 of about 3.65 million slot entries on three maps) |
-| Plane A | Holds the direct light of static lights, at 1.0-1.1 times the predicted strength, and none of a realtime light |
+| Plane A | Holds the direct light of static lights, at 1.0-1.1 times the predicted strength, and none of a realtime light that has a slot |
 
 remap now bakes these with `Respawn::Bake::bakeProbes`, the Titanfall baker, with a linear
 factor of 2 instead of 4. Before, its SH also held sky, sun and static lights, which the engine
@@ -552,6 +552,44 @@ level's sky picture, so set worldspawn `_cubemapsky "r g b"` to its linear colou
 `0.5 0.52 0.58`; without it the reflections of its main area were 2.7 times too dark.
 
 Not matched: retail leaves 22-28% of the props without flag 0x10 out of the shadow tree, by where the sun reaches; remap keeps all.
+
+**Light links of props (28 December 2026).** Fitted on 1,461 props of the Firing Range: each light's strength (intensity x
+falloff x cone) summed over the box corners that see it, strongest four. The set equals retail's on 55% of all matched props (36%
+from one corner). Other weights and colour spaces do not do better. Near ties stay different, and one lamp more or less is visible
+on bare metal: on one plate of the grate ramp retail took the weakest of three (0.30, 0.23, 0.20).
+
+## Realtime light slots (28 December 2026)
+
+A lightmap texel names at most four realtime lights. Measured on six retail maps (Kings Canyon S0, S1 and S2, the Firing
+Range, World's Edge, Aqueduct); these are Titanfall 2's rules, which remap did not apply to Apex:
+
+| | Retail | remap before | Now |
+| --- | --- | --- | --- |
+| Neighbouring texels hold a shared light in the same slot | 99.0-99.4% | 93.9% | 99.7% |
+| Entries with visibility 0 | 13-17% | 0 | 23% |
+| Of those, beside a lit entry | 94-98% | | 100% |
+| A half shadow is stored as | 128 | 145 | 128 |
+
+- The game filters visibility between texels but not the light number. So a light keeps one slot over a whole surface, and
+  its slot reaches one texel further. Otherwise two lights' shadows mix at the seam (dark blocks on the Firing Range's sand).
+- The light that adds most to a surface chooses first. One that finds no free slot is **baked into plane A at full strength**.
+  remap dropped it. In retail the excess in plane A follows such a light (slope 0.73-1.31), and is absent where it has a slot.
+- Visibility is linear and holds shadow only, not the spot cone (Titanfall stores the sRGB of shadow x cone).
+
+This was the bluish light in the lower Firing Range: at its strongest place the baked light went from 0.31 to 0.89 of retail's
+with the same colour (red, green, blue 1.15 0.95 0.90; retail 1.17 0.93 0.91).
+
+**Ground at the foot of rocks.** A lightmap texel whose centre lies inside a prop takes its neighbours' light, in retail and in
+remap. remap asked for more than half of the rays to end inside the prop. Overlapping rocks hide part of that, so one dark texel
+counted as open and its darkness filled the patch: black specks along the cliffs. The limit is now a quarter (**fitted** on the
+Firing Range), and a patch wholly inside a prop takes the light of the nearest open ground that faces the same way, at most
+three texels away. Buried texels that stayed dark beside lit ground: 91 before, 43 now (retail keeps a third of these dark).
+
+Six large lamps of the retail map (reach 6,000-25,000 units) stood outside the box that the test copy was cut from. Without
+them bare metal had no highlights. When you copy part of a map, choose lights by reach, not by place.
+
+Evidence: `F:/mrvn-light-ab/apex19/` (`adj2.py`, `cone.py`, `slot2.py`-`slot4.py`, `linkev2.py`, `plate.py`, `bury.py`, `bake16.txt`; maps `p13` before,
+`p16` after), `.local/respawn/apex19-review/fr-sheet17a.jpg`, `fr-sheet17b.jpg`, `cmp17-d.jpg`, `cmp17-h.jpg`.
 
 ## Survival and every playlist (27 December 2026)
 

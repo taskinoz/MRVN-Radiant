@@ -567,6 +567,8 @@ struct Options {
     // ground retail's linear part is exactly -2.0 times the average in every Titanfall map
     // checked, which 4 gives; in Apex it is about -1 (irradiance: 2).
     double probeLinear = 4;
+    // Set to collect every visible local light of each probe: hardware index and strength inside the cone.
+    std::vector<std::vector<std::pair<std::int16_t, double>>>* probeLights = nullptr;
     // Least share of a spot light's strength that ranks it outside its cone. The engine applies
     // the cone per pixel, so a probe beside a narrow pool can still serve a character in it.
     double probeSpotFloor = 0;
@@ -1857,10 +1859,14 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
             const V3 toLight = light.origin - p;
             const double d = length(toLight);
             if (d >= light.zeroDistance || d < 1) continue;
-            const double score = falloff(light, d) * std::max(options.probeSpotFloor, spotFactor(light, toLight * (-1.0 / d))) *
-                                 std::max({light.intensity.x, light.intensity.y, light.intensity.z});
-            if (!(score > picks[3].score)) continue;
+            const double cone = spotFactor(light, toLight * (-1.0 / d));
+            const double strength = falloff(light, d) * std::max({light.intensity.x, light.intensity.y, light.intensity.z});
+            const double score = strength * std::max(options.probeSpotFloor, cone);
+            const bool collect = options.probeLights && strength * cone > 0;
+            if (!(score > picks[3].score) && !collect) continue;
             if (!sees(i, light.origin, &holders[l])) continue;
+            if (collect) (*options.probeLights)[i].emplace_back(static_cast<std::int16_t>(light.hardwareIndex), strength * cone);
+            if (!(score > picks[3].score)) continue;
             picks[3] = {score, static_cast<int>(l)};
             std::sort(picks, picks + 4, [](const Pick& a, const Pick& b) { return a.score > b.score; });
         }

@@ -1982,8 +1982,12 @@ shadows and trigger touch also work.
     differs between two runs by up to 1.6 times. Recompile Apex, Flowstate and TF2 maps.
     Evidence: `F:/mrvn-light-ab/apex19/` (`lo4.py`-`lo7.py`, `cor.py`, `iso.py`, `skyfit.py`, `after10.py`, `p10`-`p12`, `shots-fixed/`);
     `.local/respawn/apex19-review/fr-sheet13a.jpg`, `fr-sheet13b.jpg` (retail, before, after). The error of the five main views fell by a fifth to two fifths.
-  - Still darker than retail: shaded floors of the lower range, 0.53-0.87 of retail's brightness on screen. The baked light there
-    has a part that no shipped light explains, and the test map is a crop.
+  - Dark metal, 28 December 2026: the maintainer saw no highlights on the grate ramp and dark ground grates, arch and platform. The
+    test copy lacked six large lamps; with them the views are at 0.97-1.10 of retail's brightness (view b, with a lamp's glare, at 1.22). Three compiler faults
+    came up and are fixed ([notes](RESPAWN_APEX_S3.md#realtime-light-slots-28-december-2026)): a realtime light without a free slot was dropped
+    instead of baked, and lights changed slot inside a surface, which mixed their shadows; ground at the foot of rocks had black specks. Props now link the lights their whole box sees.
+    Checked in R5Reloaded (`mp_mrvn_frfill`). Recompile Apex and Flowstate maps.
+  - Still different: baked light in the deep shade of the lower range, 0.3-0.8 of retail's (the test map is a crop).
   - Known fault: a faint half shadow on the outer texels of sharply bent patches.
   - Progress 29 November 2026
     (`.local/respawn/apex-bake-20261128/`, `build_bake.py`, `lmdump.py`):

@@ -278,6 +278,8 @@ Still to watch:
   `AddCallback_OnPlayerRespawned`.
 - Before a Flowstate test, move the installed mod aside and back up `mods/mods.vdf`. Restore
   both after the test. The same goes for R1Delta's `addonlist.txt`.
+- **Film grain** is `noise_filter_scale` in Titanfall 2 and Apex, saved in the player's `profile.cfg` (default 0.006). The ARES
+  harnesses set it to 0 for pictures and restore it. R5Reloaded pictures at 0, 0.006 and 5 showed no visible difference. Titanfall 1 and Titanfall Online have no such setting.
 - Squirrel: `string + bool` is a runtime error, locals need types, and camera values must
   be floats (`0.0`, not `0`).
 - A build script that deletes its output folder deletes the last run's evidence. Keep

@@ -59,6 +59,7 @@ namespace Titanfall {
     uint32_t     EmitVertexNormal(Vector3 &normal);
     void         EmitVertexUnlit(Shared::Vertex_t &vertex);
     void         EmitVertexLitFlat(Shared::Vertex_t &vertex);
+    std::vector<std::array<uint32_t, 2>>  MeshTangents(const Shared::Mesh_t &mesh);
     void         EmitVertexLitBump(Shared::Vertex_t &vertex, std::array<uint32_t, 2> tangent);
     void         EmitVertexUnlitTS(Shared::Vertex_t &vertex, std::array<uint32_t, 2> tangent);
     void         EmitVertexBlinnPhong(Shared::Vertex_t &vertex);

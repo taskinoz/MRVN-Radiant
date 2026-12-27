@@ -86,6 +86,8 @@ Two findings prevent importing the whole writer as a verified replacement:
   also has varied values, including many `0xffffffff`, rather than a universal
   `0x00ffffff`. This is evidence against assuming that interpretation applies to
   these samples; it does not establish which other engine build it may target.
+  (Answered 27 December 2026: the last word is the tangent and byte 16 the vertex colour, see
+  [RESPAWN_APEX_S3.md](RESPAWN_APEX_S3.md#vertex-colour-and-tangents-27-december-2026).)
 - Its current `EmitVisTree` explicitly forces bounds of +/-50000, puts every object
   in one root and assigns total references to an **8-bit** `objRefCount` field.
   Counts above 255 need an explicit strategy. We retain the existing tree path

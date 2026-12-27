@@ -1338,10 +1338,11 @@ def tf2_envmap_volume_checks(bsp):
         raise RuntimeError(f"envmap-volume fixture cubemaps by region {seen}, expected {expected}")
     return seen
 
-def tangent_checks(bsp, titanfall1=False):
+def tangent_checks(bsp, titanfall1=False, apex=False):
     """Bump-lit tangents follow retail. TF2: unit, along +dP/du, bit 31 = mirrored,
     second word zero. TF1: plain tangent and bitangent normal indices, the
-    bitangent being cross(normal, tangent) flipped to follow +dP/dv."""
+    bitangent being cross(normal, tangent) flipped to follow +dP/dv. Apex: TF2's
+    first word alone, and brushes are opaque white (alpha blends material layers)."""
     with bsp.open("rb") as stream:
         def lump(index):
             stream.seek(16 + index * 16)
@@ -1350,10 +1351,15 @@ def tangent_checks(bsp, titanfall1=False):
             return stream.read(length)
         positions = list(struct.iter_unpack("<3f", lump(0x03)))
         normals = list(struct.iter_unpack("<3f", lump(0x1E)))
-        bump = list(struct.iter_unpack("<2I2f4B4f2I", lump(0x49)))
+        bump = list(struct.iter_unpack("<2I2f4B2fI" if apex else "<2I2f4B4f2I", lump(0x49)))
         indices = [i[0] for i in struct.iter_unpack("<H", lump(0x4F))]
         sorts = list(struct.iter_unpack("<4hi", lump(0x52)))
         meshes = list(struct.iter_unpack("<IHHHBBIHHHHI", lump(0x50)))
+        if apex:
+            meshes = [(m[0], m[1], 0, 0, m[4] & 0xFF, 0, 0, 0, 0, 0, m[10], 0)
+                      for m in struct.iter_unpack("<IH8HHI", lump(0x50))]
+            if any(v[4:8] != (255, 255, 255, 255) for v in bump):
+                raise RuntimeError("Apex brush vertex is not opaque white")
     dot = lambda a, b: sum(x * y for x, y in zip(a, b))
     sub = lambda a, b: tuple(x - y for x, y in zip(a, b))
     cross = lambda a, b: (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
@@ -1373,7 +1379,7 @@ def tangent_checks(bsp, titanfall1=False):
                 continue
             du = tuple((x * d2[1] - y * d1[1]) / det for x, y in zip(e1, e2))
             dv = tuple((y * d1[0] - x * d2[0]) / det for x, y in zip(e1, e2))
-            word, second = bump[a][-2], bump[a][-1]
+            word, second = (bump[a][-1], 0) if apex else bump[a][-2:]
             n, tangent = normals[bump[a][1]], normals[word & (0xffffffff if titanfall1 else 0x7fffffff)]
             if (second and not titanfall1) or abs(dot(tangent, tangent) - 1) > 1e-3 or abs(dot(tangent, n)) > 1e-3:
                 raise RuntimeError("tangent is not a unit vector perpendicular to the normal")
@@ -2746,6 +2752,7 @@ def apex_overlay_glass_fixture(folder, command, reports, game):
     overlays.write_text('compat/bump compat/bump_glow\n')
     with path.with_suffix('.log').open('wb') as stream:
         subprocess.run(command[:-2] + ['-overlays', str(overlays)] + command[-2:-1] + [str(path)], stdout=stream, stderr=subprocess.STDOUT, check=True)
+    tangent_checks(path.with_suffix('.bsp'), apex=True)
     data, lumps = path.with_suffix('.bsp').read_bytes(), inspect(path.with_suffix('.bsp'))['lumps']
     lump = lambda i: data[lumps[i]['offset']:lumps[i]['offset'] + lumps[i]['length']]  # noqa: E731
     props = lump(0x23)[20:]

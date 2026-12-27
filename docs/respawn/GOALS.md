@@ -230,7 +230,7 @@ because a retail-complete map needs AI and titan navigation.
   - Closed 24 December 2026: all engines solve bounces until they converge and send rays across
     the whole map; the placeholder reflects 0.1 (TF1/TF2, measured) or 0.2 (Apex); props and
     patches block baked light. In-game checks: TF2-13, APEX-12, APEX-19 and TF1 E1M1 in TFO
-    (`.local/respawn/light-ab/srgbtf1/`). Apex's remaining items are in APEX-19.
+    (`.local/respawn/light-ab/srgbtf1/`). Apex's history is in APEX-19.
 - [x] **ALL-13 Heap address in the Apex sky-ambient light** `[wrong]`: in some
   Apex builds the `emit_skyambient` world light's `normal.x/.y` (lump 0x36,
   +0x18) holds a 64-bit heap address that changes run to run, where it should
@@ -1967,7 +1967,14 @@ shadows and trigger touch also work.
     - The single-environment control map casts +Y in both halves.
   - **Not covered:** more than two environments in game. Apex S3 has no
     in-map menu stage, so "menu isolation" means volume isolation here.
-- [ ] **APEX-19 Lightmap quality** `[missing]`: see ALL-11.
+- [x] **APEX-19 Lightmap quality** `[missing]`: see ALL-11.
+  - Closed 27 December 2026. The maintainer compared the pictures: Stacks looks almost identical to retail, the Firing Range
+    looked darker and less hazy. The haze and sky were missing from the test copy only. The dark floor was a compiler fault: remap wrote
+    a constant for the vertex colour and the normal for the tangent of every bump-lit Apex vertex
+    ([notes](RESPAWN_APEX_S3.md#vertex-colour-and-tangents-27-december-2026)). Fixed; with retail's fog, sky and
+    colours the eight views look like retail (`F:/mrvn-light-ab/apex19/`: `p7`, `p8`, `shots/mp_mrvn_frsky`; sheets
+    `.local/respawn/apex19-review/fr-sheet8a.jpg`, `fr-sheet8b.jpg`). Recompile Apex and Flowstate maps.
+  - Known fault: a faint half shadow on the outer texels of sharply bent patches.
   - Progress 29 November 2026
     (`.local/respawn/apex-bake-20261128/`, `build_bake.py`, `lmdump.py`):
     - **Static props block baked light.** `prop_static` triangles from the
@@ -2297,7 +2304,6 @@ otherwise.
 | --- | --- | --- |
 | TF1-24 | Several people to play a session on a custom TF1/TFO map together | TF1-24 |
 | TF2-28, APEX-26 | The same on a custom Northstar map and a custom Apex map, each player with their own account | Multiplayer half of TF2-28, APEX-26 |
-| APEX-19 | A look at the shots in `F:/mrvn-light-ab/apex19/` (`stacks-final.png`, `fr-sheet6.png`): is the lightmap good enough? Known fault: a faint half shadow on the outer texels of sharply bent patches | APEX-19 |
 | FS-05 | Install a Flowstate map package by hand from its ZIP, play it and remove it; decide whether to try signed catalog publishing | FS-05 |
 | FS-07 | Not you: a Flowstate runtime whose server survives a level change (stock maps crash it too) | FS-07 |
 | TFO physics | Your OK to change four bytes in your own `Bin/vphysics.dll` (`tfo_physics_patch.py --game "D:/Games/Titanfall Online" apply`; `revert` undoes it). Until then about half of TFO launches there have bad prop physics | Nothing; tests use a separate copy |

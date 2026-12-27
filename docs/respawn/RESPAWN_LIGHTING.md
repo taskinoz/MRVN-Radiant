@@ -214,7 +214,8 @@ Implemented in `tools/remap/source/respawn/lightbake.h` (tested by
   the vertex-normal index of a unit tangent along +dP/du, with the normal
   removed. Bit 31 is set when cross(normal, tangent) points against +dP/dv. The
   second word is 0. Coliseum agrees on 100% of checked triangles and Glitch on
-  99.3%.
+  99.3%. Apex Season 3 keeps the first word only, with the same meaning
+  ([notes](RESPAWN_APEX_S3.md#vertex-colour-and-tangents-27-december-2026)).
 - **Light probes:** the layout is given in `lightbake.h`. Retail values are
   directional ambient with W around 0.004–0.035 (p95 0.13), sun visibility as a
   0–1 fraction, weights that are 255 on 99.4% of references, and small hardware

@@ -18,7 +18,7 @@ def s3_bvh():
 
 class FlowstateProps(unittest.TestCase):
     def test_vertex_group(self):
-        mesh = lambda n: (bytes([n]) * 20 * n, n, 20, fp.VERTEX_FLAGS, struct.pack('<3H', 0, 1, 2))  # noqa: E731
+        mesh = lambda n: (bytes([n]) * 20 * n, n, 20, fp.VERTEX_FLAGS, struct.pack('<3H', 0, 1, 2), 1)  # noqa: E731
         data = fp.vertex_group([(0, [mesh(3), None]), (50, [mesh(4), mesh(5)])])
         self.assertEqual(struct.unpack_from('<4BI', data), (0, 2, 0, 3, 4))
         seen = []
@@ -43,6 +43,21 @@ class FlowstateProps(unittest.TestCase):
         self.assertEqual((word & 0x1fffff, word >> 21 & 0x1fffff, word >> 42), (0, int(1024.5 * 1024), int(2148.25 * 1024)))
         with self.assertRaises(FormatError):
             fp.pack_position(struct.pack('<3f', 1025, 0, 0), 0)
+
+    def test_pack_vertices(self):
+        vertex = struct.pack('<3f12s', 1.5, -2, 3, b'normal and u')
+        vg = bytearray(0x150 + 72)
+        for at, value in ((0x20, (0x150, 1)), (0x40, (0x150 + 72, 48))):
+            struct.pack_into('<2Q', vg, at, *value)
+        struct.pack_into('<Ii', vg, 0, fp.VG_MAGIC, 1)
+        struct.pack_into('<Q3I', vg, 0x150, fp.VERTEX_FLAGS - 1, 0, 24, 2)
+        out = fp.pack_vertices(bytes(vg) + 2 * vertex + b'tail')
+        self.assertEqual(struct.unpack_from('<Q3I', out, 0x150), (fp.VERTEX_FLAGS, 0, 20, 2))
+        self.assertEqual(struct.unpack_from('<Q', out, 0x48)[0], 40)
+        self.assertEqual(out[0x198:], 2 * (fp.pack_position(vertex, 0) + vertex[12:]) + bytes(8) + b'tail')  # nothing else moves
+        self.assertEqual(fp.pack_vertices(out), out)
+        with self.assertRaises(FormatError):
+            fp.pack_vertices(bytes(vg) + vertex)
 
     def test_collision(self):
         data = fp.collision(SimpleNamespace(rmdl=b'xxxx' + s3_bvh(), bvh=4, name='mdl/x.rmdl'))

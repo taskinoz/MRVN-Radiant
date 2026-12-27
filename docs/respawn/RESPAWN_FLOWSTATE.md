@@ -371,7 +371,7 @@ client's `mdl_` 20. The server loads the Season 3 model, so each prop is packed 
   `0xda04f2829b6d11e4` with colour pass `0xd549b17b018094e0`, flag 0x10 and depth materials of its own
   (`0x770306c45119d76e`, `vsm` `0x9c6eb498a8dc66af`); translucent `0x86d74cff9b505e48`, flag 0x02, no
   depth or colour pass. The last two take four textures. `build_map.py` packs `own_models` for both
-  sides, so steps 1 and 2 need one compile. Animated models are not converted.
+  sides, so steps 1 and 2 need one compile. Models with bones: [below](#animated-models-27-december-2026).
 - **Glass props need the right place in the prop lump.** The client draws translucent materials only
   for props from the header's third word on, see
   [static prop runs](RESPAWN_APEX_S3.md#static-prop-runs-27-december-2026).
@@ -386,11 +386,50 @@ client's `mdl_` 20. The server loads the Season 3 model, so each prop is packed 
 - **Collision:** the Season 3 tree with larger headers; surface types moved into a table of their
   own (`surfacePropDataIndex`). Nodes, leaves and vertices are unchanged.
 - **Check:** 489 of the 493 models that the staging map's server and client paks share convert to
-  the client's records (the other four are not static props). Left out: material impact
+  the client's records (the other four have bones). Left out: material impact
   type (byte 43) and the finer grouping of LODs. In game, 1 December 2026 (`models.png`):
   a crate and a pipe of our own are drawn, lit and shadowed, and server traces stop on them.
   Client movement into the crate and pipe is checked in the two sessions above.
   Rotated and scaled props, jumping and sliding are checked below.
+
+### Animated models, 27 December 2026
+
+`flowstate_rigs.py` converts the rig and sequences that `r5studiomdl` writes with `--external-assets`, and
+`flowstate_props.py` the skinned model. `build_map.py` does it for every model in `own_models` that has them, in Flowstate
+and in R5Reloaded:
+
+```
+r5studiomdl --target s3 --external-assets --material-guid M=GUID --material-type M=sknp -o own/mdl/x/post.rmdl post.qc
+```
+
+GUID is `string_to_guid('material/M_sknp.rpak')`, and the materials manifest has `"M": {"model": "animated", "albedo": ...}`.
+Keep the `.vg`, `.rrig`, `.assetset` and `.seqN.rseq` files beside the model. In the map it is a `prop_dynamic` with
+`DefaultAnim` set to the sequence's file name without folder and ending. Scripts call `Anim_PlayOnly( "bend" )` or
+`PlayAnim`; `PlayAnim` needs an attachment called `REF` (`$attachment "REF" "root" 0 0 0`), without it the script error
+stops the server's script VM. A prop with `DefaultAnim` goes back to it when another sequence ends.
+
+| Asset | Season 30 form |
+| --- | --- |
+| `mdl_` 20 | the GUID list of its rigs at record offset 32, their number at 40 |
+| `arig` 7 | 40-byte record: data, name, `u16` 0, `u16` number of sequences, `u32` 0, pointer to their GUIDs; the data is a studio header with bones, hitboxes and pose parameters |
+| `aseq` 14 | 64-byte record; a sequence of 0x74 bytes with 16-bit offsets, then 48 bytes for each animation, with the GUID of its frames at 24 |
+| `asqd` 1 | the frames: 6 bits for each bone that say what it has, padded to 2 bytes, then each bone's data as in Season 3, whose list has 4 bits |
+
+- **Studio flag 0x80000** means that the model has a rig: all 1,774 retail models with a rig have it. Without it the client
+  draws the model and never plays its sequences.
+- **Vertices** have flags 0x02005a42 and 28 bytes: packed position, two 16-bit weights, three bone states and the number of
+  further weights, normal, UV. The vertex group's mesh record counts the bones that the mesh uses.
+- **Material:** type 4 (`sknp`), shader set `0x002b984fea157c71` of `common.rpak` (the pixel shader of the static set),
+  depth materials `code_private/depth_*_sknp`.
+- **Not converted, and refused with an error:** IK, autolayers, root motion, transition nodes, activity modifiers and jiggle
+  bones. Materials are opaque and one-sided, without an emissive map.
+- **Blends by pose parameter are unproven.** The two-pose blend of the compiler's own example is converted, but stays
+  in its first pose here and on the Season 3 server, so the client conversion can't be judged.
+
+**Checked** (`F:/mrvn-light-ab/fs04b/`): RSX reads model, rig and sequences, and decodes the same frames from our Season 30
+pak as from the Season 3 one, byte for byte, for all five animations. In the Season 30 client the post bends and its shadow
+follows (`anim.png`); server traces pass. In the R5Reloaded client it bends too (`s3anim.png`). 37 static models come out
+byte-identical to the converter before this change.
 
 **LODs** switch in the client (3 December 2026, `flowstate-map/lodpos.png`, `lodfix.png`): a prop
 compiled with `$lod 20 { replacemodel ... }` shows its cube LOD0 at 150-250 units and its pyramid

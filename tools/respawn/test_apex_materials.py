@@ -38,6 +38,9 @@ class ApexMaterials(unittest.TestCase):
         self.assertEqual((sign['textureSlotCount'], sign['$textures']['4']), (5, 'emissive'))
         self.assertEqual(records(cavity='c.dds')['world/x/a'][1]['shaderSet'], hex(am.OPAQUE['wldc'][()]))
         self.assertEqual(records(model=True)['world/x/a'][0], 'material/world/x/a_rgdp.rpak')
+        path, spec, _ = records(model='animated')['world/x/a']
+        self.assertEqual((path, spec['shaderType'], spec['shaderSet']), ('material/world/x/a_sknp.rpak', 'sknp', hex(am.OPAQUE['sknp']['ao', 'cavity'])))
+        self.assertEqual(spec['$depthShadowMaterial'], '0x2b93c99c67cc8b51')
 
     def test_masked_material_brings_its_own_depth(self):
         got = records(kind='masked', two_sided=True, alpha_test=.25)
@@ -63,6 +66,7 @@ class ApexMaterials(unittest.TestCase):
         self.assertEqual((width, height, sizes), (8, 8, [32, 8, 8, 8]))
         self.assertEqual(struct.unpack_from('<I', data, 128)[0], 72)
         self.assertEqual(read_dds(data, False)[3], read_dds(dds(), True)[3])
+        self.assertEqual(am.dds(am.WHITE, False)[1:], (8, 8, [32]))
 
     def test_own_paks_are_staged_after_the_shader_pak(self):
         with tempfile.TemporaryDirectory() as folder:

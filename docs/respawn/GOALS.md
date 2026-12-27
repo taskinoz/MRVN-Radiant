@@ -2214,7 +2214,7 @@ Goals:
   - Closed 27 December 2026: a town with a water canal looks the same from 63 places with
     automatic cells and with one cell, and players pass through its water
     ([results](RESPAWN_FLOWSTATE.md#visibility-cells-and-water-27-december-2026)).
-- [ ] **FS-04 RPak v8 writer** `[partial]` (client BSP, materials and loading screen are written):
+- [x] **FS-04 RPak v8 writer** (client BSP, materials, models and loading screen are written):
   package map materials, models and client map data into the per-map RPaks (`map`,
   `client_perm`, `client_temp`, `loadscreen`).
   - 1 December 2026: `flowstate_materials.py` writes opaque world materials with no retail
@@ -2230,7 +2230,10 @@ Goals:
     client (`F:/mrvn-light-ab/fs04/sheet.png`, `glass.png`), and `build_map.py --target flowstate` packs
     `own_models` for client and server. remap had never drawn glass on Apex props: it counted all
     props as opaque. Fixed for Season 3 too (`fs04/s3sheet.png`, R5Reloaded).
-    Open: animated models.
+  - Closed 27 December 2026: animated models of our own play in the Season 30 client and in R5Reloaded
+    (`F:/mrvn-light-ab/fs04b/anim.png`, `s3anim.png`), packed by `build_map.py`. IK, root motion, autolayers and jiggle
+    bones are refused; blends by pose parameter are unproven
+    ([notes](RESPAWN_FLOWSTATE.md#animated-models-27-december-2026)).
 - [ ] **FS-05 Mod packaging** `[partial]` (automated clean installation and
   removal pass; human installation remains open): a Flowstate mod (`mods.vdf`, playlist
   and level registration) that installs and uninstalls cleanly. Evaluate

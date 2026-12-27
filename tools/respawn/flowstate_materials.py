@@ -49,6 +49,9 @@ PREPASS_TWO_SIDED = string_to_guid('material/code_private/depth_prepass_twosided
 MODEL_SHADERS = 0x95d81cd67987a4d4
 MODEL_DEPTH = [string_to_guid(f'material/code_private/depth_{n}_rgdp.rpak') for n in PASSES]
 MODEL_DEPTH_TWO_SIDED = string_to_guid('material/code_private/depth_prepass_twosided_rgdp.rpak')
+# The same pixel shader for models with bones.
+SKINNED_SHADERS = 0x002b984fea157c71
+SKINNED_DEPTH = [string_to_guid(f'material/code_private/depth_{n}_sknp.rpak') for n in PASSES]
 # Other sets of common.rpak for models: (main pass, colour pass, textures).
 FOUR = ('albedo', 'normal', 'gloss', 'spec')
 MODEL_SETS = {'opaque': (MODEL_SHADERS, MODEL_SHADERS, (*FOUR, 'ao', 'cavity')),
@@ -247,6 +250,7 @@ def add_snapshot(pak, guid, shaders, depth_state, raster=6, blend=OPAQUE_BLEND, 
 
 
 def add_material(pak, guid, name, surface, textures, size, shaders, snapshot, colour_pass=0, flags=0, depth=DEPTH, constants=None, depth_only=False, model=False):
+    """model: False for the map, True for props, 'animated' for models with bones."""
     strings = name.encode('ascii') + b'\0' + surface.encode('ascii') + b'\0'
     at = len(strings) + -len(strings) % 8
     count = len(textures)
@@ -261,7 +265,7 @@ def add_material(pak, guid, name, surface, textures, size, shaders, snapshot, co
         header += struct.pack('<4HIIII2I', 0, *size, 0, 0x0000001d, 0, 0xac1a5d6f, 0x10200000 | flags, 0, 0x0000ff00)
     else:
         header += struct.pack('<4HIIII2I', 0, *size, 0, 0x001d0300, 0, 0x1f5a92bd, (0x56000020 if model else 0x72000000) | flags, 0x00100000, 0x00100100 if model else 0x00000100)
-    header += bytes(156 - len(header)) + struct.pack('<HBBIf', 0, 1 if model else 7, 0, 0, 1.0)
+    header += bytes(156 - len(header)) + struct.pack('<HBBIf', 0, 4 if model == 'animated' else 1 if model else 7, 0, 0, 1.0)
     h = pak.page(HEAD, header + bytes(200 - len(header)))
     pointers = [(h, 24), (h, 32), (h, 96), (h, 104), (cpu, 0)]
     uses = [(page, at + 8 * i) for i in range(count)] + [(h, 8)] + [(h, 48 + 8 * i) for i in range(4) if depth[i]] + ([(h, 80)] if colour_pass else []) + [(h, 88)]
@@ -285,6 +289,9 @@ def check_manifest(manifest, model_kinds=('opaque', 'masked', 'translucent')):
             raise FormatError(f'{name}: kind must be one of {", ".join(KINDS)}')
         if entry.get('model') and kind not in model_kinds:
             raise FormatError(f'{name}: model materials can only be {", ".join(model_kinds)}')
+        if entry.get('model') not in (None, False, True, 'animated') or entry.get('model') == 'animated' and (
+                kind != 'opaque' or 'emissive' in entry or entry.get('two_sided')):
+            raise FormatError(f'{name}: "model" is true, or "animated" for models with bones; those are only opaque and one-sided')
         if 'emissive' in entry and kind != 'opaque' or 'emissive_intensity' in entry and 'emissive' not in entry:
             raise FormatError(f'{name}: only opaque materials can have an emissive texture, and emissive_intensity needs one')
         for key, owner in (('alpha_test', 'masked'), ('opacity', 'translucent'), ('intensity', 'unlit')):
@@ -295,7 +302,7 @@ def check_manifest(manifest, model_kinds=('opaque', 'masked', 'translucent')):
 def build_pak(manifest, root, namespace, models=None, star='', *, stream_assets=()):
     """(pak, starpak) of manifest: {material: {slot: DDS path}}; namespace makes our shader GUIDs unique.
 
-    models: {name: (RMDL, VG)}. star is the game path of the starpak; without it nothing is streamed."""
+    models: {name: (RMDL, VG) or (RMDL, VG, rig)}. star is the game path of the starpak; without it nothing is streamed."""
     check_manifest(manifest)
     own = lambda what: string_to_guid(f'{namespace}/{what}.rpak')  # noqa: E731
     pak, textures = Pak(), {}
@@ -365,14 +372,18 @@ def build_pak(manifest, root, namespace, models=None, star='', *, stream_assets=
             passes, blend = ((colpass, '_colpass', 0x05), (main, '', 0x17)), OPAQUE_BLEND
             if kind == 'translucent':
                 depth, passes, blend = (0,) * 4, ((main, '', 0x07),), TRANSLUCENT_BLEND
+            family = 'rgdp'
+            if entry['model'] == 'animated':
+                label, family, depth = 'animated', 'sknp', SKINNED_DEPTH
+                passes = [(SKINNED_SHADERS, *rest) for _, *rest in passes]
             colour = 0
             for shaders, suffix, depth_state in passes:
                 snapshot = own(f'material_snapshot/model_{label}_{depth_state:x}_{raster:x}')
                 if snapshot not in pak.index:
                     add_snapshot(pak, snapshot, shaders, depth_state, raster, blend)
-                guid = string_to_guid(f'material/{name}{suffix}_rgdp.rpak')
+                guid = string_to_guid(f'material/{name}{suffix}_{family}.rpak')
                 add_material(pak, guid, name + suffix, surface, [guids[s] for s in slots], size, shaders, snapshot, colour,
-                             flags & ~MASKED if suffix else flags, depth, constants, model=True)
+                             flags & ~MASKED if suffix else flags, depth, constants, model=entry['model'])
                 colour = guid
             continue
         if emissive:

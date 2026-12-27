@@ -179,6 +179,17 @@ class FlowstateMaterials(unittest.TestCase):
         with self.assertRaises(FormatError):
             self.build({'m/x': entry(kind='unlit')})
 
+    def test_materials_for_models_with_bones(self):
+        pak = Reader(self.build({'m/post': {'model': 'animated', 'albedo': 'a.dds'}}))
+        rows = {r[0]: r for r in pak.rows}
+        for suffix in ('', '_colpass'):
+            head = pak.at(rows[fs.string_to_guid(f'material/m/post{suffix}_sknp.rpak')][2], 0, 200)
+            self.assertEqual((struct.unpack_from('<Q', head, 88)[0], head[158]), (fm.SKINNED_SHADERS, 4))
+            self.assertEqual(struct.unpack_from('<4Q', head, 48), tuple(fm.SKINNED_DEPTH))
+        for keys in ({'kind': 'masked'}, {'two_sided': True}, {'emissive': 'a.dds'}, {'model': 'jiggly'}):
+            with self.assertRaises(FormatError):
+                self.build({'m/x': {'model': 'animated', 'albedo': 'a.dds', **keys}})
+
     def test_loading_screen(self):
         image = Image.new('RGB', (1920, 1080), (200, 30, 30))
         image.paste((20, 20, 220), (31, 0, 1920, 1080))

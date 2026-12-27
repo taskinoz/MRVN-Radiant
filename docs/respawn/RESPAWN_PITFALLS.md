@@ -246,6 +246,9 @@ Still to watch:
   loads. The patch to `Bin/sentry.dll` stays applied (`tfo_sentry_patch.py --game ...
   apply`; `revert` restores the stock DLL). `tfo_harness.py` warns when it is missing, for
   example after a TFORevive update.
+- **Props fall through the floor in about half of TFO launches**, on retail maps too: `vphysics.dll`
+  fails at some memory addresses. `tfo_address_patch.py --game ... apply` clears one flag in `TFO.exe`
+  and stops it; `revert` undoes it ([cause](RESPAWN_TF1_LUMPS.md#cause-bit-35-of-the-heap-address-27-december-2026)).
 - **R1Delta's VPKs need the patched tf2vpk.** Since 4 December 2026, R1Delta repacks the
   Titanfall `vpk/` folder. Stock tf2vpk then stops with "non-eof chunk terminator must
   equal the block index".

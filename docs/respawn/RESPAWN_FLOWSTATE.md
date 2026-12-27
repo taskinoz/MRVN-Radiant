@@ -47,7 +47,7 @@ isolated copy (`.local/respawn/flowstate-map`: `fixture.py`, `checks.py`).
 | The Apex 14-check fixture plus 4 static prop checks (`gate.py`) | 18 of 18, at the tolerance of `apex_native_regression.py` |
 | Static props, static and realtime local lights, `func_brush`, cubemap reflections, probe lighting | visible in screenshots (`probe2.png`, `cubes.png`, `final.png`) |
 
-Water, multiplayer sessions and broader collision/visibility coverage remain open.
+Water, cells and a full map were checked on 27 December (below). Multiplayer sessions remain open.
 
 ### Client movement and large-map replay, 1 December 2026
 
@@ -65,8 +65,20 @@ The retained Survival Games port also loaded with the corrected server package.
 Its 902,188,152-byte source BSP produces a 161,335,070-byte server VPK. The player spawned
 at <5160,-24,0.03125>, and all six requested client views were captured with no
 harness errors. The elevated views show terrain, buildings and distant trees.
-This covers one large authored map and its sampled views. Full-map traversal,
-water behavior and visibility from every cell remain open.
+This covers one large authored map and its sampled views.
+
+### Visibility cells and water, 27 December 2026
+
+A town of 22,000 units with a water canal, compiled once with remap's automatic cells and once
+with `_viewportals "0"` (one cell), and looked at in the Season 30 client from the same 63
+places: streets, roofs, rooms and under water (`F:/mrvn-light-ab/fs03/town30.py`, `cmp.py`).
+
+- **No geometry is missing with cells.** At most 0.23% of the pixels of a view differ by more
+  than 30 of 255, and those are a floating icon, a hint text and a thin edge (`cmp.png`).
+- **Water draws from above and below**, and a player's trace passes through it to the canal floor
+  (0.75995, expected 0.76). The canal wall and the street stop traces where they were drawn.
+- **A water brush needs `$contentflag nonsolid` as well as `$contentflag water`**, and
+  `$compileflag trans`. Without `nonsolid` players stand on it.
 
 The native runs exposed a localization issue. Map tokens begin with `mp_`,
 outside the mod's token namespace. The packager now declares an exact
@@ -89,7 +101,7 @@ package, source and capture hashes. Its SHA-256 is
 | File | Holds |
 | --- | --- |
 | `vpk/englishserver_<map>` | server BSP: rBSP **47**, 24 lumps |
-| `paks/Win64/<map>.rpak` | models, materials, textures, 12 `cube` cubemaps and one `rmap` asset (not decoded; RSX cannot export it) |
+| `paks/Win64/<map>.rpak` | models, materials, textures, 12 `cube` cubemaps and one `rmap` asset (terrain, empty here) |
 | `paks/Win64/<map>_client_perm.rpak` | `wrap` files: the client BSP header, 43 lumps and client level scripts |
 | `paks/Win64/<map>_client_temp.rpak` | `wrap` files: 21 more lumps, the five `.ent` files and a `.spl` |
 | `paks/Win64_server/<map>.rpak` | server models (v54 without vertices). zstd body, which RSX refuses |
@@ -113,13 +125,13 @@ Same lump numbers, all lump versions 0.
 | --- | --- | --- |
 | `0x65` light probes | 48 bytes | **44**: the last 4 padding bytes are gone (31,904 probes, highest reference 31,903). Retail probes link no static light: its direct light is in the harmonics (average 1/4 of its strength, gradient 1/2), so `season30_probes()` moves it there and keeps realtime links. Characters are lit by a static light in the client, also with Season 3's links left in (`F:/mrvn-light-ab/apex13/fs-sheet.png`) |
 | `0x53` lightmap header | flags 1 | flags 11 (0x0b) |
-| `0x61` | empty | 2 bytes per lightmap texel |
+| `0x61` | empty | 2 bytes per lightmap texel: a BC7 copy, with header flag 8 |
 | `0x63`, `0x77` tree nodes | 8-bit count, 22-bit index, 2 flag bits | 8-bit count, **24-bit** index: the flags must be 0 or the client crashes |
 | `0x62`, `0x69` | 8 and 6.5 bytes per texel (`0x69` file 6.0) | same |
-| `0x19`, `0x1a`, `0x1b` | empty | 72-byte header with 128 x 128 x 64, 2 bytes and 25 bytes per cell (probably a light grid) |
+| `0x19`, `0x1a`, `0x1b` | empty | the [irradiance volume](#irradiance-volume-and-terrain-27-december-2026) |
 | `0x28` pakfile | cubemap VTF | empty; `cube` assets instead |
 | `0x2a` cubemaps | u32 0 | 12 entries with a u32 that is no half of a `cube` GUID; `0x2b` is 48 zero bytes |
-| `0x39` | empty | 143 bytes named in the header, with no file |
+| `0x39` | empty | length in the header (0 to 3,901 bytes on 17 maps), never a file: the client does not get it |
 
 Mesh flags 0x800, 0x2000 and 0x2000000 also appear; their meaning is unknown.
 
@@ -147,6 +159,34 @@ Lump `0x2b` holds the CMA of Season 3's VTF (the writer copies it).
 
 DevBox has no `rmap`, `0x19`-`0x1b`, `0x61` or `0x39` and lightmap flags 1, so a map does
 not need them. Its `0x2b` holds one float per cubemap.
+
+### Irradiance volume and terrain, 27 December 2026
+
+**`0x19`-`0x1b`** are one volume of baked light for models (the shaders' `useIrradianceVolume`), read on
+Lobby, `mp_quicklighting_test` and Thunderdome. `mod_irradiance_volume_quality` is the setting; the shaders
+and the two sizes suggest it picks between `0x1a` and `0x1b`.
+
+| Part | Content |
+| --- | --- |
+| `0x19` (72 bytes) | version 1; 128, 128, 64 cells; box mins and maxs (6 floats); offsets and sizes of the parts: 0, 0, 1048576, 1048576, 1, 0, 8388608, 1048576 |
+| `0x1a`, first 1 MB | BC6H, one 128 x 128 image per z step: the average light of each cell |
+| `0x1a`, second 1 MB | BC7 in the same order: colour * 2 - 1 is the direction to the open sky, alpha the sun's visibility |
+| `0x1b`, 3 x 8 MB | red, green, blue: four half floats per cell, x fastest, then y, z. Gradient x, y, z and average, as a light probe's |
+| `0x1b`, last 1 MB | the same BC7 blocks as in `0x1a` |
+
+The average of `0x1b` and the BC6H image agree (correlation 0.985-0.990 per channel, same mean to 4%). Against
+the light probes in the same cells: average 0.88 on Lobby at 1.04 times, sky direction 0.44-0.80 per axis, and
+no other axis order correlates. So it holds what a probe at the cell would hold.
+
+A map without it draws right: models take their light probe. A strongly coloured volume added to a test map loads
+and leaves static props as they were (`F:/mrvn-light-ab/fs01/cmp.png`). What makes a model use the volume is not
+known. `mat_force_irradiance_volume` (a cheat) is read into the per camera constants (`r5apex_dx12.exe +0x4E8BCB`,
+`+0x551B93`), but setting it when starting the client had no effect.
+
+**`rmap`** (version 7, 104 bytes, `map/<map>.rmap`) is the terrain with virtual textures (`r_terrain*` settings). It
+is all zeros on 8 of the 11 maps read; World's Edge, Broken Moon and Storm Point use it. Custom maps need none.
+
+Scripts: `F:/mrvn-light-ab/fs01` (`x.py` writes every client lump, `bc.py`, `pb.py`).
 
 ## Materials
 

@@ -1497,8 +1497,9 @@ light. Causes, all fixed:
 | Baked light, all | 1 | 0.29 | 0.66 |
 
 What is left of the difference has two known parts. The rebuilt scene is a crop, so walls at its edge
-miss light from outside (19% of retail's light). And a strip of the lower range has a bluish light that
-no light in the shipped records explains, with 12% of the light. Deep indoor areas stay at 0.4-0.8.
+miss light from outside (19% of retail's light). And a strip of the lower range has a bluish light. That was
+realtime lights without a free slot, which remap dropped until 28 December 2026
+([rule](RESPAWN_APEX_S3.md#realtime-light-slots-28-december-2026)). Deep indoor areas stay at 0.4-0.8.
 
 The bake of this scene takes 11 minutes (6.5 before).
 

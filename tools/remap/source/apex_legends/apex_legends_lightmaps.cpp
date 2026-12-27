@@ -2323,9 +2323,12 @@ static bool OccludersInside(const Vector3 &point) {
     return g_occluders && g_occluders->inside(ToV3(point));
 }
 
-// Share of a few rays into the hemisphere of `n` that meet a closed prop from inside. Over a half,
+// Share of a few rays into the hemisphere of `n` that meet a closed prop from inside. Over a quarter,
 // the point is buried in the prop (ground under a rock): nobody sees it, and its darkness would
 // bleed into the texels beside it. Retail's Firing Range fills such texels from their neighbours.
+// Rocks overlap, so the front of a second one hides part of the inside of the first: at a share of
+// 0.4-0.5 retail's baked light is 0.036, its open neighbours' 0.041 and an open texel's here 0.004.
+constexpr float kBuriedShare = 0.25f;
 static float PropsBuried(const Vector3 &point, const Vector3 &n) {
     if (!g_occluders || g_propPrismBegin == g_propPrismEnd) return 0.0f;
     constexpr int kRays = 16;
@@ -2402,7 +2405,7 @@ static void AddPropRadiance(Respawn::Bake::RadianceGrid &grid, const std::vector
         Point &point = points[i];
         const Vector3 n(point.normal.x, point.normal.y, point.normal.z);
         const Vector3 start = Vector3(point.position.x, point.position.y, point.position.z) + n * 1.0f;
-        if (OccludersInside(start) || PropsBuried(start, n) > 0.5f) return;
+        if (OccludersInside(start) || PropsBuried(start, n) > kBuriedShare) return;
         point.open = true;
         const std::size_t environment = ApexLegends::LightEnvironmentAt(start);
         Vector3 light(0, 0, 0);
@@ -2532,7 +2535,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                     if (!freed) { buried++; continue; }  // dilation fills it from neighbours
                 }
                 const float inProps = PropsBuried(start, n);
-                if (inProps > 0.5f) { inProp[s][i] = 1; buried++; continue; }
+                if (inProps > kBuriedShare) { inProp[s][i] = 1; buried++; continue; }
                 nearProp[i] = inProps > 0.0f;
                 starts[s][i] = start;
                 usable[s][i] = 1;
@@ -2609,7 +2612,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                         int lit = 0, seen = 0;
                         for (int k = 0; k < 4; k++) {
                             const Vector3 p = TexelRayStart(surf, x + (k & 1 ? 0.25f : -0.25f), y + (k & 2 ? 0.25f : -0.25f), n, kRayOffset);
-                            if (nearProp[i] && PropsBuried(p, n) > 0.5f) continue;
+                            if (nearProp[i] && PropsBuried(p, n) > kBuriedShare) continue;
                             seen++;
                             if (!OccludersBlocked(p, p + toSun * kFar)) lit++;
                         }
@@ -2725,8 +2728,61 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
             }
         });
     }
-    // Texels inside props take the nearest baked texel of their own chart; a chart wholly inside
-    // stays dark. The page's dilation would fill it with whatever chart lies next to it.
+    // A chart whose texel centres all lie inside props can still show a sliver at the foot of a
+    // rock. Its texels take the light of the nearest open texel of another chart that faces the
+    // same way, at most three texels away.
+    {
+        struct Need { std::size_t surface; int texel; Vector3 at, normal; float best; std::array<uint8_t, 8> light; bool found; };
+        std::vector<Need> needs;
+        std::map<std::array<int, 3>, std::vector<std::size_t>> cells;
+        const auto cellOf = [](float v) { return static_cast<int>(std::floor(v / 256.0f)); };
+        for (std::size_t s = 0; s < LightmapBuild::surfaces.size(); s++) {
+            const SurfaceLightmap_t &surf = LightmapBuild::surfaces[s];
+            if (std::find(inProp[s].begin(), inProp[s].end(), 1) == inProp[s].end()
+             || std::find(baked[s].begin(), baked[s].end(), 1) != baked[s].end()) continue;
+            const Vector3 corner = ComputeTexelWorldPos(surf, 0, 0);
+            const float reach = std::min(512.0f, 3.0f * std::max(float(vector3_length(ComputeTexelWorldPos(surf, 1, 0) - corner)),
+                                                                 float(vector3_length(ComputeTexelWorldPos(surf, 0, 1) - corner))));
+            for (int i = 0; i < surf.rect.width * surf.rect.height; i++) {
+                if (!inProp[s][i]) continue;
+                const int x = i % surf.rect.width, y = i / surf.rect.width;
+                const Vector3 at = ComputeTexelWorldPos(surf, float(x), float(y));
+                for (int cx = cellOf(at[0] - reach); cx <= cellOf(at[0] + reach); cx++)
+                    for (int cy = cellOf(at[1] - reach); cy <= cellOf(at[1] + reach); cy++)
+                        for (int cz = cellOf(at[2] - reach); cz <= cellOf(at[2] + reach); cz++) cells[{cx, cy, cz}].push_back(needs.size());
+                needs.push_back({s, i, at, TexelNormal(surf, x, y), reach, {}, false});
+            }
+        }
+        for (std::size_t s = 0; s < LightmapBuild::surfaces.size() && !needs.empty(); s++) {
+            const SurfaceLightmap_t &surf = LightmapBuild::surfaces[s];
+            for (int i = 0; i < surf.rect.width * surf.rect.height; i++) {
+                if (!usable[s][i] || !baked[s][i]) continue;
+                const int x = i % surf.rect.width, y = i / surf.rect.width;
+                const Vector3 at = ComputeTexelWorldPos(surf, float(x), float(y));
+                const auto cell = cells.find({cellOf(at[0]), cellOf(at[1]), cellOf(at[2])});
+                if (cell == cells.end()) continue;
+                const Vector3 normal = TexelNormal(surf, x, y);
+                for (const std::size_t n : cell->second) {
+                    Need &need = needs[n];
+                    const float distance = vector3_length(need.at - at);
+                    if (distance >= need.best || vector3_dot(need.normal, normal) < 0.7f) continue;
+                    need.best = distance;
+                    std::memcpy(need.light.data(), results[s][i].data(), 8);
+                    need.found = true;
+                }
+            }
+        }
+        std::size_t filled = 0;
+        for (const Need &need : needs) {
+            if (!need.found) continue;
+            std::memcpy(results[need.surface][need.texel].data(), need.light.data(), 8);
+            baked[need.surface][need.texel] = 1;
+            filled++;
+        }
+        if (filled) Sys_Printf("  %zu texels of charts inside props lit from the ground beside them\n", filled);
+    }
+    // The other texels inside props take the nearest baked texel of their own chart; a chart far
+    // inside stays dark. The page's dilation would fill it with whatever chart lies next to it.
     for (std::size_t s = 0; s < LightmapBuild::surfaces.size(); s++) {
         const int width = LightmapBuild::surfaces[s].rect.width, height = LightmapBuild::surfaces[s].rect.height;
         if (std::find(inProp[s].begin(), inProp[s].end(), 1) == inProp[s].end()) continue;
@@ -4215,7 +4271,9 @@ void ApexLegends::EmitLightProbes() {
     static const Respawn::Bake::Occluders noOccluders;
     const Respawn::Bake::Occluders &occluders = g_occluders ? *g_occluders : noOccluders;
     // `at` says whose light environment lights each point.
-    auto bakeAt = [&](const std::vector<Vector3> &positions, const std::vector<Vector3> &at) {
+    // `seen` receives every local light each point sees, with its strength.
+    using SeenLights = std::vector<std::vector<std::pair<int16_t, double>>>;
+    auto bakeAt = [&](const std::vector<Vector3> &positions, const std::vector<Vector3> &at, SeenLights *seen = nullptr) {
       std::vector<LightProbe_t> baked(positions.size());
       for (std::size_t slot = 0; slot < skies.size(); slot++) {
         std::vector<Respawn::Bake::V3> points;
@@ -4229,11 +4287,15 @@ void ApexLegends::EmitLightProbes() {
         std::vector<Respawn::Bake::Light> lights = locals;
         const WorldLight_t *ambient = ApexLegends::EnvironmentWorldLight(slot, emit_skyambient);
         if (const WorldLight_t *sun = ApexLegends::EnvironmentWorldLight(slot, emit_skylight)) lights.push_back(SunBakeLight(*sun));
+        SeenLights seenHere(seen ? points.size() : 0);
+        probeOptions.probeLights = seen ? &seenHere : nullptr;
         const auto probes = Respawn::Bake::bakeProbes(points, lights, ambient ? ToV3(ambient->intensity) : Respawn::Bake::V3{},
                                                       occluders, probeOptions, g_radiance.get());
         static_assert(sizeof(LightProbe_t) == sizeof(Respawn::Bake::Probe), "Titanfall 2 and Apex share the probe record");
         for (std::size_t i = 0; i < probes.size(); i++) std::memcpy(&baked[which[i]], &probes[i], sizeof(LightProbe_t));
+        for (std::size_t i = 0; i < seenHere.size(); i++) (*seen)[which[i]] = std::move(seenHere[i]);
       }
+      probeOptions.probeLights = nullptr;
       return baked;
     };
     std::vector<LightProbe_t> baked = bakeAt(probePositions, probePositions);
@@ -4297,7 +4359,8 @@ void ApexLegends::EmitLightProbes() {
     // reference names. The rule is fitted (1,500 props of the Firing Range, 1,200 of Aqueduct) to
     // samples at the corners of the prop's box, 8 units out: the sun if any corner sees it (agrees
     // on 89% and 89%; from the middle of the box 79%), the mean open sky of the eight (rms 0.17
-    // and 0.16; from the middle 0.40), and the lights of the most open one. Retail's reflected light is
+    // and 0.16; from the middle 0.40), and the four lights strongest over the eight, summed where a
+    // corner sees them and lies in the cone (the same set as retail on 55% of 1,461 props, one corner 36%). Retail's reflected light is
     // nearly even from all sides on props (five builds: the directional part is a tenth of the space
     // probes'), so the average term is that of the corners weighted by their brightness squared and
     // the directional one a third of their mean (3,800 props of the Firing Range).
@@ -4366,7 +4429,9 @@ void ApexLegends::EmitLightProbes() {
         corners.resize(kept);
         cornerProps.resize(kept);
         cornerOwner.resize(kept);
-        const std::vector<LightProbe_t> cornerProbes = bakeAt(corners, cornerProps);
+        SeenLights cornerLights(corners.size());
+        const std::vector<LightProbe_t> cornerProbes = bakeAt(corners, cornerProps, &cornerLights);
+        std::vector<std::map<int16_t, double>> ownLights(numStaticProps);
         std::vector<int64_t> own(numStaticProps, -1);
         std::vector<int16_t> ownSun(numStaticProps, 0);
         std::vector<std::array<double, 4>> ownSky(numStaticProps, {0, 0, 0, 0});  // direction, open share
@@ -4392,6 +4457,7 @@ void ApexLegends::EmitLightProbes() {
             for (int k = 0; k < 12; k++) bounce.terms[k] += sh[k / 4][k % 4] * (k % 4 == 3 ? average * average : 1.0);
             bounce.count++;
             bounce.weight += average * average;
+            for (const auto &[light, strength] : cornerLights[i]) ownLights[prop][light] += strength;
             if (own[prop] < 0 || openness(i) > openness(std::size_t(own[prop]))) own[prop] = int64_t(i);
         }
         std::size_t ownProbes = 0;
@@ -4418,6 +4484,15 @@ void ApexLegends::EmitLightProbes() {
             if (own[i] >= 0) {
                 LightProbe_t probe = cornerProbes[std::size_t(own[i])];
                 probe.sunVisibility = ownSun[i];
+                std::vector<std::pair<double, int16_t>> strongest;
+                for (const auto &[light, strength] : ownLights[i]) strongest.emplace_back(-strength, light);
+                std::sort(strongest.begin(), strongest.end());
+                if (strongest.size() > 4) strongest.resize(4);
+                std::sort(strongest.begin(), strongest.end(), [](const auto &a, const auto &b) { return a.second < b.second; });
+                for (std::size_t k = 0; k < 4; k++) {
+                    probe.staticLightIndexes[k] = k < strongest.size() ? static_cast<uint16_t>(strongest[k].second) : 0xFFFF;
+                    probe.staticLightFlags[k] = k < strongest.size() ? 255 : 0;
+                }
                 for (int k = 0; k < 12; k++)
                     probe.ambientSH[k / 4][k % 4] = static_cast<int16_t>(std::clamp<long>(std::lround(
                         ownBounce[i].terms[k] / (k % 4 == 3 ? ownBounce[i].weight : 3 * ownBounce[i].count)), -32768, 32767));
@@ -4496,31 +4571,51 @@ void ApexLegends::EmitLightProbes() {
     within range of the texel 99.96% of the time under this reading. Retail
     lists static lights in its pages too, but no texel uses those entries
     (0 of 3.7 million in three maps): static lights are baked into plane A.
+
+    The shader filters the visibility textures but reads the slots from one texel, so a
+    light keeps its slot over a whole surface and its slot reaches one texel further, with
+    visibility 0. On six retail maps neighbouring texels hold a shared light in the same slot
+    99.0-99.4% of the time, and 13-17% of the entries have visibility 0, 94-98% of them beside
+    a lit one. A light that finds no free slot on a surface is baked into plane A at full
+    strength: beside the small lights of the Firing Range retail's plane A follows such a
+    light, and does not where the light has a slot. Titanfall 2 has the same rules.
 */
 namespace {
+// Eight values between the extremes, or six between the extremes other than 0 and 255, which
+// that mode holds exactly: whichever is closer. Between 0 and 255 the first turns 128 into 145.
 void EncodeBC4Block(const uint8_t values[16], uint8_t out[8]) {
-    uint8_t lo = 255, hi = 0;
+    int lo = 255, hi = 0, innerLo = 255, innerHi = 0;
     for (int t = 0; t < 16; t++) {
-        lo = std::min(lo, values[t]);
-        hi = std::max(hi, values[t]);
+        lo = std::min<int>(lo, values[t]);
+        hi = std::max<int>(hi, values[t]);
+        if (values[t] == 0 || values[t] == 255) continue;
+        innerLo = std::min<int>(innerLo, values[t]);
+        innerHi = std::max<int>(innerHi, values[t]);
     }
-    out[0] = hi;
-    out[1] = lo;
-    uint64_t bits = 0;
-    if (hi != lo) {
-        // e0 > e1: eight-value mode. Code 0 = e0, 1 = e1, 2..7 interpolate.
-        int palette[8] = {hi, lo};
-        for (int i = 1; i <= 6; i++) palette[i + 1] = ((7 - i) * hi + i * lo) / 7;
+    int bestTotal = INT_MAX;
+    for (int mode = 0; mode < 2; mode++) {
+        const int e0 = mode ? innerLo : hi, e1 = mode ? innerHi : lo;
+        if (mode && innerLo > innerHi) break;
+        int palette[8] = {e0, e1, e0, e0, e0, e0, 0, 255};
+        const int steps = e0 > e1 ? 7 : 5;
+        for (int i = 1; i < steps; i++) palette[i + 1] = ((steps - i) * e0 + i * e1) / steps;
+        uint64_t bits = 0;
+        int total = 0;
         for (int t = 0; t < 16; t++) {
             int best = 0, bestError = 256;
             for (int code = 0; code < 8; code++) {
                 const int error = std::abs(palette[code] - values[t]);
                 if (error < bestError) { bestError = error; best = code; }
             }
+            total += bestError * bestError;
             bits |= static_cast<uint64_t>(best) << (3 * t);
         }
+        if (total >= bestTotal) continue;
+        bestTotal = total;
+        out[0] = static_cast<uint8_t>(e0);
+        out[1] = static_cast<uint8_t>(e1);
+        for (int k = 0; k < 6; k++) out[2 + k] = static_cast<uint8_t>(bits >> (8 * k));
     }
-    for (int k = 0; k < 6; k++) out[2 + k] = static_cast<uint8_t>(bits >> (8 * k));
 }
 
 // Appends a page-sized block texture: BC4 when `second` is null (all zero
@@ -4570,9 +4665,12 @@ void ApexLegends::EmitRealTimeLightmaps() {
     }
 
     std::vector<std::vector<std::size_t>> rtlPages;  // world light indices, at most 63 each
-    std::size_t litTexels = 0, assignedSlots = 0, droppedLights = 0;
+    std::size_t litTexels = 0, assignedSlots = 0, bakedLights = 0;
+    std::vector<std::size_t> planeA(pageCount, 0);  // byte offsets in lump 0x62
+    for (std::size_t p = 1; p < pageCount; p++) planeA[p] = planeA[p - 1] + (std::size_t)pages[p - 1].width * pages[p - 1].height * 8;
 
-    struct TexelPick { std::size_t light; float score; uint8_t visible; };
+    struct TexelPick { std::size_t texel; uint8_t visible; };
+    struct TexelSlots { std::array<int, 4> light{-1, -1, -1, -1}; std::array<uint8_t, 4> visible{}; };
     for (const SurfaceLightmap_t &surf : LightmapBuild::surfaces) {
         if (localLights.empty() || surf.rect.pageIndex < 0 || surf.rect.pageIndex >= (int)pageCount) continue;
         PageData &page = pages[surf.rect.pageIndex];
@@ -4598,17 +4696,16 @@ void ApexLegends::EmitRealTimeLightmaps() {
         }
         if (candidates.empty()) continue;
 
-        // Per texel: the four strongest lights that see it.
-        std::vector<std::array<TexelPick, 4>> texelPicks((size_t)surf.rect.width * surf.rect.height);
-        std::vector<int> texelCounts(texelPicks.size(), 0);
-        std::map<std::size_t, float> chartScore;
+        // Every light that reaches a texel, light by light.
+        struct Group { std::size_t light; float sum; std::vector<TexelPick> texels; };
+        std::vector<Group> groups;
+        for (std::size_t index : candidates) groups.push_back({index, 0.0f, {}});
         for (int y = 0; y < surf.rect.height; y++) {
             for (int x = 0; x < surf.rect.width; x++) {
                 const size_t t = (size_t)y * surf.rect.width + x;
                 const Vector3 normal = TexelNormal(surf, x, y);
-                std::vector<TexelPick> found;
-                for (std::size_t index : candidates) {
-                    const WorldLight_t &light = ApexLegends::Bsp::worldLights[index];
+                for (Group &group : groups) {
+                    const WorldLight_t &light = ApexLegends::Bsp::worldLights[group.light];
                     // Reach over the texel and its eight neighbours (+-1 texel).
                     // Slots are light indices the engine cannot blend, so scoring
                     // only inside the texel cut spot pools into texel steps at the
@@ -4642,30 +4739,74 @@ void ApexLegends::EmitRealTimeLightmaps() {
                     }
                     if (open == 0 || score <= 0.0f) continue;
                     const float strength = std::max({light.intensity[0], light.intensity[1], light.intensity[2]});
-                    found.push_back({index, score * strength * open / 4.0f, static_cast<uint8_t>(std::lround(open * 255.0f / 4.0f))});
+                    group.sum += score * strength * open / 4.0f;
+                    group.texels.push_back({t, static_cast<uint8_t>(std::lround(open * 255.0f / 4.0f))});
                 }
-                std::sort(found.begin(), found.end(), [](const TexelPick &a, const TexelPick &b) { return a.score > b.score; });
-                const int count = std::min<int>(4, (int)found.size());
-                for (int k = 0; k < count; k++) {
-                    texelPicks[t][k] = found[k];
-                    chartScore[found[k].light] += found[k].score;
-                }
-                texelCounts[t] = count;
             }
         }
-        if (chartScore.empty()) continue;
+        // The light that adds most to the surface chooses first.
+        groups.erase(std::remove_if(groups.begin(), groups.end(), [](const Group &g) { return g.texels.empty(); }), groups.end());
+        std::stable_sort(groups.begin(), groups.end(), [](const Group &a, const Group &b) { return a.sum > b.sum; });
+        if (groups.empty()) continue;
+        std::vector<TexelSlots> texelSlots((size_t)surf.rect.width * surf.rect.height);
+        std::vector<std::size_t> chartLights, covered(texelSlots.size(), 0), border;
+        std::vector<Respawn::Bake::V3> rest;  // light that found no slot
+        for (std::size_t g = 0; g < groups.size(); g++) {
+            const Group &group = groups[g];
+            border.clear();
+            for (const TexelPick &pick : group.texels) covered[pick.texel] = g + 1;
+            for (const TexelPick &pick : group.texels) {
+                const int x = int(pick.texel % surf.rect.width), y = int(pick.texel / surf.rect.width);
+                for (int ny = std::max(0, y - 1); ny <= std::min(surf.rect.height - 1, y + 1); ny++)
+                    for (int nx = std::max(0, x - 1); nx <= std::min(surf.rect.width - 1, x + 1); nx++) {
+                        const std::size_t t = (std::size_t)ny * surf.rect.width + nx;
+                        if (covered[t] == g + 1) continue;
+                        covered[t] = g + 1;
+                        border.push_back(t);
+                    }
+            }
+            int slot = -1;
+            for (int k = 0; k < 4 && slot < 0 && chartLights.size() < 63; k++) {  // an RTL page holds 63 lights
+                const auto free = [&](std::size_t t) { return texelSlots[t].light[k] < 0; };
+                if (std::all_of(group.texels.begin(), group.texels.end(), [&](const TexelPick &pick) { return free(pick.texel); })
+                 && std::all_of(border.begin(), border.end(), free)) slot = k;
+            }
+            if (slot >= 0) {
+                chartLights.push_back(group.light);
+                for (const TexelPick &pick : group.texels) {
+                    texelSlots[pick.texel].light[slot] = int(group.light);
+                    texelSlots[pick.texel].visible[slot] = pick.visible;
+                }
+                for (std::size_t t : border) texelSlots[t].light[slot] = int(group.light);
+                continue;
+            }
+            rest.resize(texelSlots.size(), {0, 0, 0});
+            const WorldLight_t &light = ApexLegends::Bsp::worldLights[group.light];
+            for (const TexelPick &pick : group.texels) {
+                const int x = int(pick.texel % surf.rect.width), y = int(pick.texel / surf.rect.width);
+                const Vector3 toLight = light.origin - ComputeTexelWorldPos(surf, float(x), float(y));
+                const float dist = std::max(1.0f, float(vector3_length(toLight)));
+                const Vector3 dir = toLight * (1.0f / dist);
+                const float facing = std::max(0.0f, float(vector3_dot(TexelNormal(surf, x, y), dir)));
+                const float reach = ApexLegends::LocalLightFalloff(light, dist) * ApexLegends::LocalLightSpot(light, dir * -1.0f);
+                rest[pick.texel] = rest[pick.texel] + ToV3(light.intensity) * (reach * facing * pick.visible / 255.0);
+            }
+            bakedLights++;
+        }
+        std::vector<uint8_t> &sky = ApexLegends::Bsp::lightmapDataSky;
+        for (std::size_t t = 0; t < rest.size(); t++) {
+            const std::size_t texel = planeA[surf.rect.pageIndex]
+                + 4 * ((surf.rect.y + t / surf.rect.width) * page.width + surf.rect.x + t % surf.rect.width);
+            if (!(rest[t].x + rest[t].y + rest[t].z > 0) || texel + 4 > sky.size()) continue;
+            const auto lit = Respawn::Bake::encodeRGBM(rest[t] + Respawn::Bake::decodeRGBM({sky[texel], sky[texel + 1], sky[texel + 2], sky[texel + 3]}));
+            std::copy(lit.begin(), lit.end(), sky.begin() + texel);
+        }
 
         // A texel's slots index one RTL page, so a chart's lights share a page.
-        std::vector<std::pair<std::size_t, float>> chartLights(chartScore.begin(), chartScore.end());
-        std::sort(chartLights.begin(), chartLights.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
-        if (chartLights.size() > 63) {
-            droppedLights += chartLights.size() - 63;
-            chartLights.resize(63);
-        }
         int pageIndex = -1;
         for (std::size_t p = 0; p < rtlPages.size() && pageIndex < 0; p++) {
             std::size_t missing = 0;
-            for (const auto &[index, score] : chartLights)
+            for (std::size_t index : chartLights)
                 if (std::find(rtlPages[p].begin(), rtlPages[p].end(), index) == rtlPages[p].end()) missing++;
             if (rtlPages[p].size() + missing <= 63) pageIndex = static_cast<int>(p);
         }
@@ -4678,7 +4819,7 @@ void ApexLegends::EmitRealTimeLightmaps() {
             pageIndex = static_cast<int>(rtlPages.size() - 1);
         }
         std::vector<std::size_t> &rtlPage = rtlPages[pageIndex];
-        for (const auto &[index, score] : chartLights)
+        for (std::size_t index : chartLights)
             if (std::find(rtlPage.begin(), rtlPage.end(), index) == rtlPage.end()) rtlPage.push_back(index);
 
         for (int y = 0; y < surf.rect.height; y++) {
@@ -4686,18 +4827,18 @@ void ApexLegends::EmitRealTimeLightmaps() {
                 const size_t t = (size_t)y * surf.rect.width + x;
                 const size_t texel = (size_t)(surf.rect.y + y) * page.width + (surf.rect.x + x);
                 uint32_t packed = 0x00FFFFFFu | (static_cast<uint32_t>(pageIndex) << 24);
-                int slot = 0;
-                for (int k = 0; k < texelCounts[t]; k++) {
-                    const auto it = std::find(rtlPage.begin(), rtlPage.end(), texelPicks[t][k].light);
-                    if (it == rtlPage.end()) continue;  // dropped from an over-full chart
+                bool lit = false;
+                for (int slot = 0; slot < 4; slot++) {
+                    if (texelSlots[t].light[slot] < 0) continue;
+                    const auto it = std::find(rtlPage.begin(), rtlPage.end(), std::size_t(texelSlots[t].light[slot]));
                     const uint32_t position = static_cast<uint32_t>(it - rtlPage.begin());
                     packed = (packed & ~(63u << (6 * slot))) | (position << (6 * slot));
-                    page.visibility[slot][texel] = texelPicks[t][k].visible;
-                    slot++;
+                    page.visibility[slot][texel] = texelSlots[t].visible[slot];
+                    lit = true;
                     assignedSlots++;
                 }
                 page.slots[texel] = packed;
-                if (slot) litTexels++;
+                if (lit) litTexels++;
             }
         }
     }
@@ -4723,9 +4864,6 @@ void ApexLegends::EmitRealTimeLightmaps() {
         }
     }
 
-    Sys_Printf("  %zu realtime lights, %zu RTL pages, %zu texels with realtime lights, %zu slots\n",
-               localLights.size(), rtlPages.size(), litTexels, assignedSlots);
-    if (droppedLights) {
-        Sys_Warning("%zu chart lights dropped: a chart can reference at most 63 lights\n", droppedLights);
-    }
+    Sys_Printf("  %zu realtime lights, %zu RTL pages, %zu texels with realtime lights, %zu slots, %zu lights baked on a surface without a free one\n",
+               localLights.size(), rtlPages.size(), litTexels, assignedSlots, bakedLights);
 }

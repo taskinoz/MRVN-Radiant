@@ -2235,9 +2235,9 @@ def apex_probe_placement_fixture(folder, command, reports, game):
     if inside:
         raise RuntimeError(f'Apex probes inside a static prop {inside}')
     # As in retail a prop has a probe of its own, which no reference names. The second box stands
-    # beside the spotlight: a probe taken inside it would be linked to no light.
+    # outside the spotlight's cone, so it has no light; the last two take theirs from a point inside it.
     if (len(prop_probes) != 4 or set(prop_probes) & {r[3] for r in references} or prop_probes[2] != prop_probes[3]
-            or len(set(prop_probes)) != 3 or [probes[i][20] == 0xFFFF for i in prop_probes] != [True, False, False, False]):
+            or len(set(prop_probes)) != 3 or [probes[i][20] == 0xFFFF for i in prop_probes] != [True, True, False, False]):
         raise RuntimeError(f'Apex prop probe {prop_probes}: {[probes[i] for i in prop_probes]}')
     if casters != {0, 1, 2}:
         raise RuntimeError(f'Apex props in the shadow tree: {casters}')
@@ -2308,6 +2308,38 @@ def apex_probe_light_fixture(folder, command, reports, game):
         if probe[20] != 1 or probe[16] != 255 or probe[3] > 8192:
             raise RuntimeError(f'Apex probe beside a static light: {probe}')
     reports.append({'game': game, 'fixture': 'apex-probe-light', 'probes': [len(near), len(far)], 'issues': []})
+
+
+def apex_slot_overflow_fixture(folder, command, reports, game):
+    """A lightmap texel has slots for four realtime lights. As in retail's Firing Range, a
+    fifth one is baked into plane A; with four lights nothing is. A light keeps one slot over
+    the whole floor, since the game filters the visibility of a slot between texels."""
+    blue = {}
+    for count in (4, 5):
+        path = folder / f'apex-slot-overflow-{count}.map'
+        path.write_text(
+            '{\n"classname" "worldspawn"\n"_bouncescale" "0"\n' + box((32, 32, -16), (480, 480, 0), 'bump') + '\n}\n'
+            + ''.join(entity(classname='light', origin=f'{224 + 16 * k} 256 96', _light='0 0 255 100' if k == 4 else '255 0 0 900',
+                             _distance='400', realtime='1') for k in range(count))
+            + entity(classname='info_player_start', origin='256 64 8'), encoding='utf-8')
+        with path.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        data, lumps = path.with_suffix('.bsp').read_bytes(), inspect(path.with_suffix('.bsp'))['lumps']
+        _, width, height = struct.unpack_from('<IHH', data, lumps[0x53]['offset'])
+        sky = data[lumps[0x62]['offset']:][:width * height * 4]
+        lit = [(sky[i], sky[i + 2]) for i in range(0, len(sky), 4)
+               if (sky[i] or sky[i + 2]) and sky[i:i + 4] != bytes([128] * 4)]  # the fill of unused texels
+        if any(red for red, _ in lit):
+            raise RuntimeError('A realtime light with a slot is baked too')
+        blue[count] = len(lit)
+        rtl = data[lumps[0x69]['offset']:]
+        held = {(value >> 6 * slot & 63, slot) for value, in struct.iter_unpack('<I', rtl[:width * height * 4])
+                for slot in range(4) if value >> 6 * slot & 63 != 63}
+        if len(held) != 4 or len({light for light, _ in held}) != 4:
+            raise RuntimeError(f'Realtime lights change slot on one floor: {sorted(held)}')
+    if blue[4] or blue[5] < 200:
+        raise RuntimeError(f'Lights without a realtime slot: {blue} baked texels')
+    reports.append({'game': game, 'fixture': 'apex-slot-overflow', 'texels': blue[5], 'issues': []})
 
 
 def apex_bake_fixture(folder, command, reports, game):
@@ -2943,6 +2975,7 @@ textures/compat/trigger
             apex_probe_light_fixture(folder, command, reports, game)
             apex_shadow_environments_fixture(folder, command, reports, game)
             apex_bake_fixture(folder, command, reports, game)
+            apex_slot_overflow_fixture(folder, command, reports, game)
             spot_cone_fixture(folder, command, reports, game)
             apex_model_count_fixture(folder, command, reports, game)
             apex_surface_type_fixture(folder, command, reports, game)

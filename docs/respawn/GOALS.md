@@ -1626,13 +1626,15 @@ also work.
     then broke in 5 of 6 runs, on retail as on ours ("Network var ... was not registered",
     or a crash in the VM). Without it: 0 of 12.
   - Not covered: more than one player, and terrain other than flat ground on our own maps.
-- [ ] **TF2-28 Sustained multiplayer and repeated cold loads** `[missing]`.
+- [x] **TF2-28 Sustained multiplayer and repeated cold loads** `[done]`.
   - 26 December 2026, repeated loads done: 28 loads of seven maps in one launch, no errors and steady
     load times. The game's private memory grew by about 160 MB a round after the first two
     (`F:/mrvn-light-ab/sustain/main1/`). `tf2_cold_load.py --repeat N` repeats this for one mod.
     Whether retail grows as much is not known: six retail-only sessions froze Northstar on their 2nd to
     17th load ([notes](RESPAWN_NORTHSTAR_TEST.md#checking-the-zip-from-a-clean-start)).
-  - Multiplayer needs several players (see "Blocked on you").
+  - Multiplayer: closed 28 December 2026 on the maintainer's report, not on a recorded test. The maintainer played
+    the surf maps in multiplayer, and some of the Apex backports were tested in the Ion client. Player
+    counts and session lengths were not noted.
 - [x] **TF2-29 Retail gameplay entities** `[research]`: ziplines, titan spawns
   (`info_spawnpoint_titan`), dropship paths, minimap, loading screen and 3D
   sky, all checked in game.
@@ -2317,7 +2319,7 @@ otherwise.
 | Item | What's needed | Blocks |
 | --- | --- | --- |
 | TF1-24 | Several people to play a session on a custom TF1/TFO map together | TF1-24 |
-| TF2-28, APEX-26 | The same on a custom Northstar map and a custom Apex map, each player with their own account | Multiplayer half of TF2-28, APEX-26 |
+| APEX-26 | The same on a custom map in Apex itself (R5Reloaded or Flowstate), each player with their own account | APEX-26 |
 | FS-05 | Install a Flowstate map package by hand from its ZIP, play it and remove it; decide whether to try signed catalog publishing | FS-05 |
 | FS-07 | Not you: a Flowstate runtime whose server survives a level change (stock maps crash it too) | FS-07 |
 | TFO physics | Your OK to change four bytes in your own `Bin/vphysics.dll` (`tfo_physics_patch.py --game "D:/Games/Titanfall Online" apply`; `revert` undoes it). Until then about half of TFO launches there have bad prop physics | Nothing; tests use a separate copy |

@@ -606,6 +606,19 @@ Tested with `drop43z` in a separate copy of TFO:
 | **index starts at 0, at an address where the stock code always fails** | fixed | 1 | 0 |
 | **index starts at 0, `TFO.exe` unchanged** | Windows' | 10 | 0 |
 
+The same comparison in the maintainer's own TFO install (28 December 2026), with only
+`Bin/vphysics.dll` changed. All launches finished without a crash:
+
+| `vphysics.dll` | Map | Launches | Single crates inside the floor | Any crate through the floor |
+| --- | --- | ---: | ---: | ---: |
+| stock | `drop43z` | 10 | 4 | 6 (includes those 4) |
+| **index starts at 0** | `drop43z` | 12 | 0 | 0 of 192 crates |
+| stock | retail Angel City | 3 | 0 | 0; two crates rested 18 units higher in one launch |
+| **index starts at 0** | retail Angel City | 3 | 0 | 0; all three agree |
+
+So a stock launch whose single crates rest well can still lose stacked ones. That install stays
+patched (sha256 `3b518c02...`), and the fault is reported to TFORevive.
+
 - **One bit decides:** 0x10700000000 is good and 0x10800000000 is bad. In 20 earlier launches
   with Windows' own heap where the crate's collision data was located, the 11 with the bit set
   were all bad. Of the 9 with it clear, 7 were good and 2 left the single crates on their side; other
@@ -633,7 +646,8 @@ Tested with `drop43z` in a separate copy of TFO:
 - **Good launches still differ a little** in where stacked and thrown crates end, because of the
   threads. With the calls run in order they are identical.
 
-Evidence, local only: `F:/mrvn-light-ab/tfo02` (`run2.py`, `run7.py`, `angel.py`, `hi.py`).
+Evidence, local only: `F:/mrvn-light-ab/tfo02` (`run2.py`, `run7.py`, `angel.py`, `hi.py`) and
+`F:/mrvn-light-ab/tfo03` (`ab.py`, 28 December).
 
 ## Portals
 

@@ -33,14 +33,16 @@ import subprocess
 
 from build_flowstate_map import string_to_guid
 from flowstate_materials import SLOTS, SRGB, check_manifest, read_dds, uber_constants
+from flowstate_props import pack_vertices
 from inspect_bsp import FormatError
 from rpak_apex import ApexRPak
 
 SLOT_INDEX = {'albedo': 0, 'normal': 1, 'gloss': 2, 'spec': 3, 'emissive': 4, 'ao': 5, 'cavity': 6}
-# Shader sets by the slots past the first four that they read. 'wldc' draws the map, 'rgdp' models.
+# Shader sets by the slots past the first four that they read. 'wldc' draws the map, 'rgdp' models, 'sknp' models with bones.
 OPAQUE = {'wldc': {(): 0x4b0f3b4cbd009096, ('emissive',): 0x3df3a4b5c11c9b2d, ('ao',): 0x94ab808cfb7edf5c, ('ao', 'cavity'): 0x5265ab7b421d61b1},
           'rgdp': {(): 0x36627716165fc7da, ('emissive',): 0x2a2db3a47af9b3d5, ('ao',): 0x75ab3c79b6cb8ee8, ('ao', 'cavity'): 0x5af500f3c9c15e2c,
-                   ('ao', 'emissive'): 0x468a9cf884496adc}}
+                   ('ao', 'emissive'): 0x468a9cf884496adc},
+          'sknp': {('ao', 'cavity'): 0x1d9fff314e152725}}
 MASKED, GLASS, UNLIT = 0xfc2837c74bbf8e0f, 0x95d38fbf7c157c89, 0x4bb66e658c241d1b
 CUT_DEPTH, CUT_VSM = 0x20fb93c83343ae5c, 0xdd56d96d16400c93
 DEPTH_FIELDS = ('$depthShadowMaterial', '$depthPrepassMaterial', '$depthVSMMaterial', '$depthShadowTightMaterial')
@@ -48,6 +50,7 @@ PASSES = ('shadow', 'prepass', 'vsm', 'shadow_tight')
 ALL, NONE = ['0xf0000000'] * 8, ['0x0'] * 8
 BLEND = ['0xf0138286', '0xf0138286', '0xf0008286', '0xf0000000', '0xf0138286', '0x0', '0x80500002', '0x0']
 CUT_OUT, TWO_SIDED, NO_CULL = 0x10, 0x80, 0x04
+WHITE = struct.pack('<4s7I44x2I4s40x', b'DDS ', 124, 0x1007, 8, 8, 32, 0, 1, 32, 4, b'BC4U') + 4 * bytes((255, 255, 0, 0, 0, 0, 0, 0))
 DXGI = {0: 71, 1: 72, 4: 77, 5: 78, 6: 80, 7: 81, 8: 83, 9: 84, 12: 98, 13: 99}
 
 
@@ -88,7 +91,7 @@ def materials(manifest):
     check_manifest(manifest, model_kinds=('opaque',))
     for name, entry in sorted(manifest.items()):
         kind, model = entry.get('kind', 'opaque'), bool(entry.get('model'))
-        kind_of = 'rgdp' if model else 'wldc'
+        kind_of = 'sknp' if entry.get('model') == 'animated' else 'rgdp' if model else 'wldc'
         surface = entry.get('surface', 'default')
         two = TWO_SIDED if entry.get('two_sided') else 0
         raster = 2 if two else 6
@@ -108,7 +111,7 @@ def materials(manifest):
                 add(name + suffix, UNLIT, {0: 'albedo'}, 1, 0x10000000 | two, 0x100020, state, raster, depth=depth,
                     colpass='0x0' if suffix else path(name + '_colpass'))
             continue
-        extra = tuple(s for s in ('ao', 'cavity', 'emissive') if s in entry)
+        extra = tuple(s for s in ('ao', 'cavity', 'emissive') if s in entry or kind_of == 'sknp' and s != 'emissive')
         if kind == 'masked':
             extra = ()
             depth = []
@@ -152,11 +155,13 @@ def build(manifest, root, name, output, repak, starpak=False, models=()):
             seen[key] = asset, (width, height)
         return seen[key]
 
+    white = output / 'white.dds'  # the game has no neutral occlusion or cavity texture
+    white.write_bytes(WHITE)
     records = materials(manifest)
     for path, entry, spec, buffer in records:
         slots = {}
         for index, slot in spec['$textures'].items():
-            slots[index] = texture(slot, root / entry[slot])[0] if slot in entry else hex(SLOTS[slot])
+            slots[index] = texture(slot, root / entry[slot] if slot in entry else white)[0] if slot in entry or slot in ('ao', 'cavity') else hex(SLOTS[slot])
         spec['$textures'] = slots
         spec['width'], spec['height'] = texture('albedo', root / entry['albedo'])[1]
         target = assets / path
@@ -164,6 +169,7 @@ def build(manifest, root, name, output, repak, starpak=False, models=()):
         target.with_suffix('.json').write_text(json.dumps(spec, indent=1), encoding='utf-8')
         target.with_suffix('.uber').write_bytes(buffer)
         files.append({'_type': 'matl', '_path': path})
+    ours = {string_to_guid(path) for path, entry, _, _ in records if entry.get('model')}
     for folder in models:
         found = sorted((folder / 'mdl').rglob('*.rmdl'))
         if not found:
@@ -174,7 +180,20 @@ def build(manifest, root, name, output, repak, starpak=False, models=()):
             for part in ('.rmdl', '.vg', '.phy'):
                 if model.with_suffix(part).is_file():
                     shutil.copyfile(model.with_suffix(part), (assets / relative).with_suffix(part))
-            files.append({'_type': 'mdl_', '_path': relative.as_posix()})
+            data = model.read_bytes()
+            slots, table = struct.unpack_from('<2i', data, 0xd0)
+            if ours & {struct.unpack_from('<Q', data, table + 12 * n + 4)[0] for n in range(slots)}:
+                (assets / relative).with_suffix('.vg').write_bytes(pack_vertices(model.with_suffix('.vg').read_bytes()))
+            rigs = {}
+            if model.with_suffix('.assetset').is_file() and model.with_suffix('.rrig').is_file():
+                import flowstate_rigs
+                rig, data, sequences = flowstate_rigs.rig_files(model, relative.as_posix())
+                for path, body in ((rig, data), *sequences):
+                    (assets / path).parent.mkdir(parents=True, exist_ok=True)
+                    (assets / path).write_bytes(body)
+                files.append({'_type': 'arig', '_path': rig, '$sequences': [path for path, _ in sequences]})
+                rigs = {'$animrigs': [rig]}
+            files.append({'_type': 'mdl_', '_path': relative.as_posix(), **rigs})
     config = dict(version=8, name=name, assetsDir=str(assets.resolve()), outputDir=str(output.resolve()), keepDevOnly=True, compressLevel=0,
                   hasDynamicLibrary=False, files=files)
     if starpak or models:

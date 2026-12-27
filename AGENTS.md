@@ -189,7 +189,7 @@ which refuses a mod that ships files outside its own id.
   `mp_rr_desertlands_64k_x_64k`, whose shader sets it names. Or use any material already in a loaded pak. The game reads texture streaming data from the
   loose `stbsp/<map>.stbsp`; remap writes the file and `stage_r5_map.py` puts it there.
 - **Flowstate:** `flowstate_materials.py` writes the pak from DDS files: opaque, masked,
-  translucent and unlit materials, and static props. No retail data in it. Every material of the map must be in a loaded pak, or the client crashes.
+  translucent and unlit materials, static props and animated models. No retail data in it. Every material of the map must be in a loaded pak, or the client crashes.
 - **Missing material:** a checkerboard (Apex S3, TF2). Translucent surfaces need
   `$compileflag trans`; alpha-tested ones `alphashadow` and their own depth materials.
 
@@ -205,7 +205,7 @@ which refuses a mod that ships files outside its own id.
 | RMDL collision, raw models | RSX with `tools/respawn/rsx/rsx-cli.patch` (`--exportformat mdl_=3`) |
 | Retail materials and models in the editor's browsers | `asset_library.py --game GAME --level LEVEL --output PROJECT/assets` ([notes](docs/respawn/RESPAWN_ASSET_LIBRARY.md)); do not ship what it writes |
 | Prop editor copies | RSX Cast export, then `cast_to_obj.py` (`models/mdl/x.obj` beside `mdl/x.rmdl`) |
-| Model compilers | Season 3 RMDL: r5-model-compiler (`r5studiomdl`). MDL v53: r2-model-compiler (`r2studiomdl`); `tf1_models.py` uses it to port TF1 props. Season 30: `flowstate_props.py` converts S3 static props |
+| Model compilers | Season 3 RMDL: r5-model-compiler (`r5studiomdl`). MDL v53: r2-model-compiler (`r2studiomdl`); `tf1_models.py` uses it to port TF1 props. Season 30: `flowstate_props.py` converts S3 models, `flowstate_rigs.py` their rigs and sequences |
 | TF1/TFO shaders | `build_tf1_shader.py` (your HLSL to `.vcs`, through `fxc`); materials use `screenspace_general` |
 | Source 1 / Source 2 content | `source_engine.py`; Source2Viewer-CLI |
 | Navmesh | `build_navmesh.py` with the `r2navbake`/`r5navbake` libraries from `tools/respawn/navmesh` ([notes](docs/respawn/RESPAWN_NAVMESH.md)); TF1: `build_tf1_ain.py` (offline AIN; the packager runs it), its traces in C++ through `tools/respawn/tf1coll`; TF2: `build_tf2_ain.py` (script nodes from the Titan navmesh; `build_navmesh.py --mod` runs it) |

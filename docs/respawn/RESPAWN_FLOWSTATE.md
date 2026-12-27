@@ -128,6 +128,30 @@ entity it stays between 0.5 and 3. A test town with dark materials, seen through
 
 Evidence, local only: `F:/mrvn-light-ab/fs03` (`town33.py`, `peek.py`, `cmp32.py`).
 
+### Movers, triggers, cut-out shadows and character light, 27 December 2026
+
+Checked with one fixture in the Season 30 client (`F:/mrvn-light-ab/fs08/parity.py`, `s30.png`,
+`zoom.png`, `zoom2.png`; rooms: `parity2.py`, `rooms.png`):
+
+- **Brush entities:** a still `func_brush`, one moved by a script mover and one linked to a
+  `script_mover_lightweight` are drawn where the server has them, with moving shadows. On the
+  server, traces follow the moved brush, also when it is turned by 45 degrees.
+- **Triggers:** six kinds (`trigger_multiple`, `_hurt`, `_slip`, `_no_zipline`, `_no_grapple`,
+  `_out_of_bounds`) load and draw nothing. What they do is the Season 3 server's work; the fixture
+  did not walk a player into them with this client.
+- **Cut-out shadows:** a masked fence's shadow has the fence's holes, and traces pass through it.
+- **Characters:** sunlit with a shadow in the open, dim behind a wall, orange in a room with an
+  orange lamp, black in a closed room without a light. For some seconds after a teleport the
+  character keeps a trace of the last room's light.
+- **A closed room needs an entity in it.** remap removes a sealed room that holds none, as in every
+  Quake-family compiler, and a camera put there shows old frames. This looked like a client fault at
+  first.
+- Seen on the way: a closed, unlit room is not quite black along the ceiling's edge (at most 0.05).
+  Not looked into.
+
+`CreateScriptMover` takes a name first in Flowstate's scripts (`name, origin, angles`) and the origin
+first in R5Reloaded's. The wrong order stops the server's script VM, and then no client can join.
+
 ## Where a map lives
 
 | File | Holds |

@@ -1009,7 +1009,7 @@ check; only the TFO-specific gaps are listed here.
     - After that, `diag_hp_mcor_bish_statusupdates_underAttackAlpha doesn't exist!`: line 1441 of
       `scripts/audio/mp_hardpoints.txt` comments out a closing brace.
     - Both are for TFORevive to fix. Evidence: `F:/mrvn-light-ab/tfo01/`.
-- [ ] **TFO-02 Physics launch variance** `[research]`: a bad TFO launch sinks
+- [x] **TFO-02 Physics launch variance** `[research]`: a bad TFO launch sinks
   every crate. Find the cause, then run six launches per variant.
   - 25 December 2026: it is TFO's runtime, not our maps
     ([results](RESPAWN_TF1_LUMPS.md#physics-launches-25-december-2026)).
@@ -1022,6 +1022,12 @@ check; only the TFO-specific gaps are listed here.
       ships does not. Not tested, as it means swapping a DLL in the game.
     - Until then: judge physics in R1Delta, or in TFO only in launches where a control crate on a
       flat floor rests at +0.5.
+  - Closed 27 December 2026: `vphysics.dll` fails when bit 35 of its heap addresses is set, which
+    `TFO.exe` allows and retail `Titanfall.exe` does not. With that one flag cleared in `TFO.exe`,
+    0 of 10 launches of our fixture were bad, and on retail Angel City
+    0 of 6 (2 of 3 before).
+    `tfo_address_patch.py` applies and reverts it
+    ([results](RESPAWN_TF1_LUMPS.md#cause-bit-35-of-the-heap-address-27-december-2026)).
 - [x] **TFO-03 Water and crate drops** `[unproven]`: these currently work only
   in some launches.
   - Closed 25 December 2026: the failing launches are TFO-02, and are not about water. In good
@@ -2155,7 +2161,7 @@ Observed on 27 November 2026, from the Firing Range extraction
 
 Goals:
 
-- [ ] **FS-01 Client map format** `[research]`: find where the S30 client loads
+- [x] **FS-01 Client map format** `[research]`: find where the S30 client loads
   render geometry, lightmaps, RTL, probes and cubemaps for a map. Check whether
   that is a BSP inside an RPak, which version, and which lumps.
   - Progress 1 December 2026 ([RESPAWN_FLOWSTATE.md](RESPAWN_FLOWSTATE.md)): it is an
@@ -2163,6 +2169,10 @@ Goals:
     cells and lights use v47's records; light probes are 44 bytes and lightmap flags
     differ. Cubemaps are `cube` assets. Not decoded: the `rmap` asset, lumps
     0x19-0x1b, 0x61's use, 0x39; the `DevBox` custom map has none of them.
+  - Closed 27 December 2026 ([notes](RESPAWN_FLOWSTATE.md#irradiance-volume-and-terrain-27-december-2026)):
+    0x19-0x1b are an irradiance volume for models, 0x61 a BC7 copy of the lightmaps, `rmap` terrain (used by 3 of
+    11 maps), and 0x39 is only a length, the file is not shipped. Custom maps draw without all of them. Not known:
+    what makes a model use the volume; remap does not write one. Evidence: `F:/mrvn-light-ab/fs01`.
 - [x] **FS-02 Server BSP**: check that the S3 writer's v47 output
   is accepted as the server half, and decide which lumps belong in the server
   VPK.
@@ -2175,7 +2185,7 @@ Goals:
     five world/prop rays per launch. Runtime, package and failed-run hashes are in
     `.local/respawn/flowstate-map/prop-relocation-fix-20261201/evidence.json`.
     See [the relocation evidence](RESPAWN_FLOWSTATE.md#server-bsp-relocation-fix-1-december-2026).
-- [ ] **FS-03 Client writer** `[partial]`: emit the client-side map data in the
+- [x] **FS-03 Client writer** `[partial]`: emit the client-side map data in the
   S30 format once FS-01 is decoded, with the season-30 lighting layouts (BC7
   lightmap copy `0x61` and lightmap header flag `0x08` were seen in later-season
   maps).
@@ -2185,8 +2195,10 @@ Goals:
     entities and cubemaps.
   - 1 December 2026: the Survival Games port loads with the corrected trimmed
     server BSP. The player spawns, and six client views render with no harness
-    errors (`.local/respawn/flowstate-map/sg-fixed-native-20261201/`). Full-map
-    traversal, water and visibility from every cell remain open.
+    errors (`.local/respawn/flowstate-map/sg-fixed-native-20261201/`).
+  - Closed 27 December 2026: a town with a water canal looks the same from 63 places with
+    automatic cells and with one cell, and players pass through its water
+    ([results](RESPAWN_FLOWSTATE.md#visibility-cells-and-water-27-december-2026)).
 - [ ] **FS-04 RPak v8 writer** `[partial]` (client BSP, materials and loading screen are written):
   package map materials, models and client map data into the per-map RPaks (`map`,
   `client_perm`, `client_temp`, `loadscreen`).
@@ -2269,6 +2281,7 @@ otherwise.
 | --- | --- | --- |
 | Genesis S31 | Season 31 development client and server with custom level loading | Native rendering, gameplay and reload checks for the experimental 54.1 client |
 | TF1-24 | Several people to play a session on a custom TF1/TFO map together | TF1-24 |
+| TFO physics | Your OK to clear the address flag in your own `TFO.exe` (`tfo_address_patch.py --game "D:/Games/Titanfall Online" apply`; `revert` undoes it). Until then about half of TFO launches there have bad prop physics | Nothing; tests use a separate copy |
 | TF2-28, APEX-26 | The same on a custom Northstar map and a custom Apex map, each player with their own account | Multiplayer half of TF2-28, APEX-26 |
 
 Agents: add new rows here when work waits on the user, and remove them when

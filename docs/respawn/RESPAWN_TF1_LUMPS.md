@@ -520,7 +520,7 @@ rejects negative zeros in any VPhysics solid. Controls that ruled out other
 causes: world contents set to retail's 33570819 (no change), the TF1 content
 mods enabled (no change), and the floor moved down 4 or 32 units (clean rests).
 
-**Update, 25 December 2026:** retail maps have these bad launches in TFO too, and R1Delta has none;
+**Update, 27 December 2026:** the cause is TFO's memory addresses, not the map;
 see [Physics launches](#physics-launches-25-december-2026). The notes below are older.
 
 **Still open: bad sessions, not the origin.** The earlier "near the origin"
@@ -581,6 +581,40 @@ Crates (`models/containers/crate.mdl`) dropped 64 units above a floor, in separa
   another in the two good ones, and every thread had the default floating-point mode (`probe43.py`).
 - **DLLs:** TFO's `Bin/vphysics.dll` (sha256 `2faad372...`, September 2017) imports
   `libtcmalloc_minimal.dll`. The copy in R1Delta's `bin_tfo` (sha256 `229eb841...`, April 2017) does not.
+
+#### Cause: bit 35 of the heap address (27 December 2026)
+
+`vphysics.dll` gets the first contact of a falling prop wrong when bit 35 of its heap addresses is
+set. `TFO.exe` allows 64-bit address randomisation (`HIGH_ENTROPY_VA` in its PE header), so Windows
+sets that bit in about half of all launches. Retail `Titanfall.exe`, which R1Delta runs, lacks the
+flag and keeps its heap below 2^35.
+
+Tested with `drop43z` in a separate copy of TFO:
+
+| `vphysics.dll` | Heap | Launches | Bad |
+| --- | --- | ---: | ---: |
+| calls run in order, own allocator at 13 addresses with bit 35 clear | fixed | 24 | 0 |
+| the same at 6 addresses with bit 35 set | fixed | 8 | 8 |
+| original threading, own allocator at 2^40 | fixed | 7 | 0 |
+| original threading, the same address plus 2^35 | fixed | 3 | 3 |
+| **the unchanged DLL, `HIGH_ENTROPY_VA` cleared in `TFO.exe`** | Windows' | 10 | 0 |
+
+- **One bit decides:** 0x10700000000 is good and 0x10800000000 is bad. In 20 earlier launches
+  with Windows' own heap where the crate's collision data was located, the 11 with the bit set
+  were all bad. Of the 9 with it clear, 7 were good and 2 left the single crates on their side; other
+  blocks of those launches may have had the bit set.
+- **Retail Angel City** with the flag cleared: 0 of 6 launches bad (2 of 3 before), and
+  every launch ends as in R1Delta except for one crate of twelve that differs in some.
+- **The fix:** `tfo_address_patch.py --game ... apply` clears the flag and nothing else; `revert`
+  undoes it. TFORevive could do the same for every player.
+- **Not found:** the instruction that reads the bit. Both kinds of launch have the same server state up
+  to the first contact; in a bad one the crate then gets one impact instead of several.
+- **Ruled out:** the DLL version, uninitialised heap and stack memory, reads past the end of
+  a block, parallel processing, `vphysics_threadmode 0`, the timing of the steps, and reuse of freed memory.
+- **Good launches still differ a little** in where stacked and thrown crates end, because of the
+  threads. With the calls run in order they are identical.
+
+Evidence, local only: `F:/mrvn-light-ab/tfo02` (`run2.py`, `run7.py`, `angel.py`, `hi.py`).
 
 ## Portals
 

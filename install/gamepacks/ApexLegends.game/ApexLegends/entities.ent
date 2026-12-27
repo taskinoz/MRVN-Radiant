@@ -32,4 +32,34 @@ TODO
 <group name="func_occluder" color="1 0 1">
 </group>
 
+<!--
+=============================================================================
+ Exposure: Season 30 (R5Flowstate) only, from its retail maps
+=============================================================================
+-->
+
+<point name="env_exposure" color="1 0.8 0.2" box="-8 -8 -8 8 8 8">
+How bright the Season 30 client draws the map, or one exposure_volume. Season 3 has no such class.
+-------- KEYS --------
+<targetname key="targetname" name="targetname" value="">Name for an exposure_volume to target. Leave it out for the map's default.</targetname>
+<real key="auto_min" name="auto_min" value="1">Lowest exposure.</real>
+<real key="auto_max" name="auto_max" value="3">Highest exposure, reached in dark places.</real>
+<real key="auto_compensation" name="auto_compensation" value="0">Stops added to the automatic exposure: 1 doubles it, -1 halves it.</real>
+<real key="auto_speed" name="auto_speed" value=".25">How fast the exposure follows the picture.</real>
+<real key="auto_force_value" name="auto_force_value" value="0">A fixed exposure; 0 is automatic.</real>
+<real key="min_fade_time" name="min_fade_time" value="1.0">Seconds to fade from the previous setting.</real>
+-------- SPAWNFLAGS --------
+<flag key="DEFAULT" name="Default" bit="0">Use this one outside every volume, whatever its place in the map.</flag>
+-------- NOTES --------
+Without a flagged one, the first env_exposure in the map is the default.
+</point>
+
+<group name="exposure_volume" color="1 0.8 0.2">
+A box in which the Season 30 client uses the env_exposure it targets, while the player's eye is inside.
+Give all its faces a nodraw texture such as tools/toolstrigger.
+-------- KEYS --------
+<target key="target" name="target" value="">targetname of the env_exposure.</target>
+<integer key="priority" name="priority" value="10">The higher number wins where two overlap.</integer>
+</group>
+
 </classes>

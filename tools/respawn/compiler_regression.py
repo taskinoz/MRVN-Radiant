@@ -2675,7 +2675,9 @@ def apex_contents_fixture(folder, command, reports, game):
     path.write_text('{\n"classname" "worldspawn"\n' + '\n'.join(
         box((i * 64, 0, 0), (i * 64 + 32, 32, 32), name.lower()) for i, name in enumerate(expected)) + '\n}\n' +
         '{\n"classname" "trigger_no_grapple"\n' + '\n'.join(
-            box((i * 64, 256, 0), (i * 64 + 32, 288, 32), 'apex_nodraw') for i in range(5)) + '\n}\n')
+            box((i * 64, 256, 0), (i * 64 + 32, 288, 32), 'apex_nodraw') for i in range(5)) + '\n}\n' +
+        '{\n"classname" "exposure_volume"\n"target" "room"\n' + box((0, 512, 0), (64, 640, 32), 'apex_nodraw') + '\n}\n'
+        '{\n"classname" "env_exposure"\n"targetname" "room"\n"origin" "32 576 16"\n}\n')
     with path.with_suffix('.log').open('wb') as stream:
         subprocess.run(command[:-1] + [str(path)], stdout=stream, stderr=subprocess.STDOUT, check=True)
     bsp = path.with_suffix('.bsp')
@@ -2700,6 +2702,13 @@ def apex_contents_fixture(folder, command, reports, game):
                 hulls.append((kind, leaves[(first_leaf + child) * 4:][:4]))
     if bounds != (-144, -16, -16, 144, 16, 16) or hulls != [(8, bytes((8, 6, 0, 1)))] * 5:
         raise RuntimeError(f'Apex trigger model {bounds} {hulls}')
+    # Season 30: the client finds the camera in this hull, and reads both classes from the BSP's own lump.
+    node = struct.unpack_from('<i', models, 128 + 32)[0]
+    meta = struct.unpack_from('<4I', nodes, node * 64 + 48)
+    entities = data[lumps[0]['offset']:][:lumps[0]['length']]
+    if meta[2] & 15 != 8 or struct.unpack_from('<I', masks, (meta[0] & 255) * 4)[0] != 0x10E31240 or \
+            b'"env_exposure"' not in entities or b'"exposure_volume"' not in entities:
+        raise RuntimeError(f'Apex exposure volume {meta}')
     reports.append({'game': game, 'fixture': 'apex-contents', 'issues': []})
 
 

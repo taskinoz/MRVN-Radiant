@@ -1026,7 +1026,9 @@ check; only the TFO-specific gaps are listed here.
     `TFO.exe` allows and retail `Titanfall.exe` does not. With that one flag cleared in `TFO.exe`,
     0 of 10 launches of our fixture were bad, and on retail Angel City
     0 of 6 (2 of 3 before).
-    `tfo_address_patch.py` applies and reverts it
+    The cause is an unchecked read before the start of IVP's phase stack; R1Delta's source has the
+    fix. With its four bytes in `vphysics.dll` and nothing else changed, 0 of 10 launches are bad.
+    `tfo_physics_patch.py` applies and reverts it
     ([results](RESPAWN_TF1_LUMPS.md#cause-bit-35-of-the-heap-address-27-december-2026)).
 - [x] **TFO-03 Water and crate drops** `[unproven]`: these currently work only
   in some launches.
@@ -1213,6 +1215,10 @@ also work.
     one. Retail does not need it: mp_drydock's water is at most 24.6 units deep, and no trace
     finds water on mp_black_water_canal. So authored water is collision contents, which work
     (above). Evidence: `.local/respawn/tf2-water/drop/run`, `retail/run`, `retail/runcanal`.
+
+- [ ] **TF2-36 Props through floors** `[research]`: TF2's `vphysics.dll` has the unchecked phase-stack
+  reads that make props fall in TFO (TFO-02), and `Titanfall2.exe` allows the addresses that trigger
+  them. Drop crates in several Northstar launches and compare with bit 35 of the pointer.
 
 ### Lighting, shadows and reflections
 
@@ -2254,6 +2260,11 @@ Goals:
     dropped; props take the probe nearest their centre), with a regression check.
 - [ ] **FS-08 Lighting, collision and gameplay parity** `[missing]`: repeat the
   Apex section 4 items that apply to the S30 client.
+  - Brightness, 27 December 2026: checked. The Season 30 client multiplies the picture by an exposure
+    between 0.5 and 3, and dark rooms reach the 3. Maps can set it with `env_exposure` and
+    `exposure_volume`, which remap now writes as retail does
+    ([notes](RESPAWN_FLOWSTATE.md#exposure-27-december-2026)).
+  - Open: character lighting, alpha-tested shadows, brush entities and movers, and triggers on this client.
 
 ---
 
@@ -2269,8 +2280,8 @@ otherwise.
 | Item | What's needed | Blocks |
 | --- | --- | --- |
 | TF1-24 | Several people to play a session on a custom TF1/TFO map together | TF1-24 |
-| TFO physics | Your OK to clear the address flag in your own `TFO.exe` (`tfo_address_patch.py --game "D:/Games/Titanfall Online" apply`; `revert` undoes it). Until then about half of TFO launches there have bad prop physics | Nothing; tests use a separate copy |
 | TF2-28, APEX-26 | The same on a custom Northstar map and a custom Apex map, each player with their own account | Multiplayer half of TF2-28, APEX-26 |
+| TFO physics | Your OK to change four bytes in your own `Bin/vphysics.dll` (`tfo_physics_patch.py --game "D:/Games/Titanfall Online" apply`; `revert` undoes it). Until then about half of TFO launches there have bad prop physics | Nothing; tests use a separate copy |
 
 Agents: add new rows here when work waits on the user, and remove them when
 answered.

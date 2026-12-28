@@ -528,6 +528,19 @@ int main() {
             require(!set.reached(under, up) && set.reached(wide, up), "Only the wide floor reaches past the roof");
             require(set.reached(under, {1, 0, 0.5}), "A low sun gets under the roof");
             require(TriangleSet({}).reached(under, up), "Nothing hides a lone triangle");
+            // Sun and sky rays end at the first sky surface: what lies beyond hides nothing, what lies before does.
+            const auto sky = [](double z) {
+                std::vector<Brush> shell{trianglePrism({V3{-900, -900, z}, V3{900, -900, z}, V3{0, 900, z}})};
+                return std::make_shared<const Occluders>(std::move(shell));
+            };
+            require(TriangleSet({roof, under}, sky(64)).reached(under, up), "A roof beyond the sky hides nothing");
+            require(!TriangleSet({roof, under}, sky(256)).reached(under, up), "A roof below the sky still hides");
+            Occluders room({box({-64, -64, 128}, {64, 64, 136})});
+            require(!room.reachesSky({0, 0, 1}, {0, 0, 4096}), "Blocked without a sky");
+            room.setSky(sky(64));
+            require(room.reachesSky({0, 0, 1}, {0, 0, 4096}) && room.blocked({0, 0, 1}, {0, 0, 4096}), "Only sun and sky rays end at the sky");
+            room.setSky(sky(256));
+            require(!room.reachesSky({0, 0, 1}, {0, 0, 4096}), "A block below the sky still hides it");
         }
 
         // Probes hold only light from surfaces (the engine adds the sky): mean x probeBounce, and

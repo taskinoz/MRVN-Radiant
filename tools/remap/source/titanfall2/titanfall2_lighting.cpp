@@ -388,7 +388,7 @@ static bool SunReachesBox(const MinMax &box, const Vector3 &sun, const Respawn::
         const V3 from{p.x(), p.y(), p.z()};
         if (occluders.inside(from)) continue;
         const V3 to{p.x() + toSky.x() * far, p.y() + toSky.y() * far, p.z() + toSky.z() * far};
-        if (!occluders.blocked(from, to)) return true;
+        if (occluders.reachesSky(from, to)) return true;
     }
     return false;
 }
@@ -449,6 +449,30 @@ static bool EmitCsmTree(const Vector3 &sun, const std::function<bool(const Vecto
 static bool IsSkyMesh(std::size_t index) {
     return (Titanfall::Bsp::meshes.at(index).flags & S_SKY) ||
            (Titanfall::Bsp::meshCompileFlags.at(index) & C_SKY);
+}
+
+
+// The triangles of a world mesh as thin prisms.
+static void AddMeshPrisms(std::size_t index, std::vector<Respawn::Bake::Brush> &out) {
+    const Titanfall::Mesh_t &mesh = Titanfall::Bsp::meshes.at(index);
+    const int32_t base = Titanfall::Bsp::materialSorts.at(mesh.materialOffset).vertexOffset;
+    for (uint32_t t = 0; t < mesh.triCount; ++t) {
+        std::array<V3, 3> points;
+        for (int k = 0; k < 3; ++k) {
+            const std::size_t v = base + Titanfall::Bsp::meshIndices.at(mesh.triOffset + t * 3 + k);
+            uint32_t position;
+            switch (mesh.flags & 0x600) {
+                case S_VERTEX_LIT_BUMP: position = Titanfall::Bsp::vertexLitBumpVertices.at(v).vertexIndex; break;
+                case S_VERTEX_UNLIT:    position = Titanfall::Bsp::vertexUnlitVertices.at(v).vertexIndex; break;
+                case S_VERTEX_UNLIT_TS: position = Titanfall::Bsp::vertexUnlitTSVertices.at(v).vertexIndex; break;
+                default:                position = Titanfall::Bsp::vertexLitFlatVertices.at(v).vertexIndex; break;
+            }
+            const Vector3 &p = Titanfall::Bsp::vertices.at(position);
+            points[k] = {p.x(), p.y(), p.z()};
+        }
+        Respawn::Bake::Brush prism = Respawn::Bake::trianglePrism(points);
+        if (!prism.planes.empty()) out.push_back(std::move(prism));
+    }
 }
 
 
@@ -542,7 +566,7 @@ static void EmitShadowEnvironments(const Respawn::Bake::Occluders *occluders, bo
                 (solid ? owners : alphaOwners).emplace_back(m, t);
             }
         }
-        const Respawn::Bake::TriangleSet set(opaque);
+        const Respawn::Bake::TriangleSet set(opaque, occluders ? occluders->sky() : nullptr);
         const V3 toSun{-sun.x(), -sun.y(), -sun.z()};
         const unsigned threads = static_cast<unsigned>(std::max(1, numthreads));
         auto test = [&](const std::vector<std::array<V3, 3>> &triangles, const std::vector<std::pair<uint32_t, uint32_t>> &from) {
@@ -1043,7 +1067,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     // A recovered scene (_remap_mesh) draws its imported triangles; its brushes are only
     // collision, thicker than what is seen, so they cast no light shadows.
     const bool recovered = world.valueForKey("_remap_mesh")[0] != 0;
-    std::vector<Respawn::Bake::Brush> brushes;
+    std::vector<Respawn::Bake::Brush> brushes, skySurfaces;
     for (const brush_t &brush : world.brushes) {
         if (recovered) break;
         bool visible = false, sky = false, translucent = false;
@@ -1056,9 +1080,9 @@ void Titanfall2::EmitLighting(const entity_t &world) {
             translucent |= (flags & (C_TRANSLUCENT | C_ALPHASHADOW)) != 0;
             visible |= (flags & C_NODRAW) == 0;
         }
-        if (!visible || sky || translucent)
+        if (!sky && (!visible || translucent))
             continue;
-        Respawn::Bake::Brush &out = brushes.emplace_back();
+        Respawn::Bake::Brush &out = (sky ? skySurfaces : brushes).emplace_back();
         // Supplemental collision planes do not define visible brush faces and
         // can have only a float planenum, leaving side.plane at zero. Feeding
         // that zero plane to the segment test makes the brush cast no shadow.
@@ -1082,7 +1106,8 @@ void Titanfall2::EmitLighting(const entity_t &world) {
             if (Titanfall::Bsp::meshCompileFlags.at(m) & (C_ALPHASHADOW | C_TRANSLUCENT)) continue;
             const auto base = Titanfall::Bsp::materialSorts.at(mesh.materialOffset).vertexOffset;
             for (uint32_t t = 0; t < mesh.triCount; ++t) {
-                V3 points[3], facing{};
+                std::array<V3, 3> points;
+                V3 facing{};
                 for (int k = 0; k < 3; ++k) {
                     const auto v = base + Titanfall::Bsp::meshIndices.at(mesh.triOffset + t*3 + k);
                     uint32_t p, normal;
@@ -1098,19 +1123,9 @@ void Titanfall2::EmitLighting(const entity_t &world) {
                     const auto &xyz = Titanfall::Bsp::vertices.at(p);
                     points[k] = {xyz.x(),xyz.y(),xyz.z()};
                 }
-                const V3 cross = Respawn::Bake::cross(points[1]-points[0],points[2]-points[0]);
-                if (Respawn::Bake::length(cross) < 1e-8) continue;
-                const V3 n = Respawn::Bake::normalize(cross);
-                constexpr double thickness = 0.025;
-                Respawn::Bake::Brush prism;
-                prism.mins = Respawn::Bake::vmin(points[0],Respawn::Bake::vmin(points[1],points[2])) - V3{thickness,thickness,thickness};
-                prism.maxs = Respawn::Bake::vmax(points[0],Respawn::Bake::vmax(points[1],points[2])) + V3{thickness,thickness,thickness};
-                const double d = Respawn::Bake::dot(n,points[0]);
-                prism.planes = {{n.x,n.y,n.z,d+thickness},{-n.x,-n.y,-n.z,-d+thickness}};
-                for (int k = 0; k < 3; ++k) {
-                    const V3 edge = Respawn::Bake::normalize(Respawn::Bake::cross(points[(k+1)%3]-points[k],n));
-                    prism.planes.push_back({edge.x,edge.y,edge.z,Respawn::Bake::dot(edge,points[k])});
-                }
+                Respawn::Bake::Brush prism = Respawn::Bake::trianglePrism(points);
+                if (prism.planes.empty()) continue;
+                const V3 n{prism.planes[0][0], prism.planes[0][1], prism.planes[0][2]};
                 prism.facing = Respawn::Bake::dot(n, facing) < 0 ? n * -1.0 : n;
                 brushes.push_back(std::move(prism));
             }
@@ -1126,7 +1141,12 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     withProps.insert(withProps.end(), g_propOccluders.begin(), g_propOccluders.end());
     const std::size_t propPieces = g_propOccluders.size();
     std::vector<Respawn::Bake::Brush>().swap(g_propOccluders);
+    // Sun and sky rays end at the sky, so a room beyond a sky shell does not shadow the one inside it.
+    for (uint32_t m = 0; m < Titanfall::Bsp::models.at(0).meshCount; ++m)
+        if (IsSkyMesh(Titanfall::Bsp::models[0].firstMesh + m)) AddMeshPrisms(Titanfall::Bsp::models[0].firstMesh + m, skySurfaces);
+    const auto skyShell = std::make_shared<const Respawn::Bake::Occluders>(std::move(skySurfaces));
     Respawn::Bake::Occluders lightmapOccluders(std::move(withProps));
+    lightmapOccluders.setSky(skyShell);
     if (!g_propModels.empty()) Sys_Printf("%9zu static props shadow lightmap sun and bounce with their drawn model\n", g_propModels.size());
     if (const auto cutouts = WorldCutouts()) {
         Sys_Printf("%9zu alpha-tested world triangles shadow lightmap sun and bounce\n", cutouts->size());
@@ -1135,7 +1155,8 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     }
     lightmapOccluders.addModels(std::move(g_propModels));
     g_propModels.clear();
-    const Respawn::Bake::Occluders occluders(std::move(brushes));
+    Respawn::Bake::Occluders occluders(std::move(brushes));
+    occluders.setSky(skyShell);
     Sys_Printf("%9zu static prop collision pieces shadow lightmap sun and bounce\n", propPieces);
 
     // Page sizes: used area rounded up to a power of two, as retail pages are.

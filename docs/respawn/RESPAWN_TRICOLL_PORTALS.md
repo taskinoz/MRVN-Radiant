@@ -950,6 +950,20 @@ retail's heaviest is 141%). 60 views each, with the engine's own count of the wo
 Evidence: `F:/mrvn-light-ab/town28/` (`town28.py`, `worst-ao.png`, `worst-a-detail-room.png`, `limit.png`, `run-*/`),
 `F:/mrvn-light-ab/vis28.py`. The `portal-budget-sky` and `leak-*` regression fixtures fail on the compiler before this.
 
+### Invisible walls block sight (28 December 2026)
+
+A solid brush with only `nodraw` sides divides cells and blocks sight, as in Source. If players can see past it, what lies
+behind isn't drawn, and those pixels keep an older frame. In the Trainstation port the Source sky brushes had become such
+walls (`_skyhole`), in front of a drawn sky dome: 19 of 373 view rays crossed one. `$contentflag detail` on the material lets
+sight through and keeps the collision.
+
+To find these, compare views with `_viewportals "0"`, or trace view rays through the cell BSP and look for a solid cell in
+front of the surface they reach (`holes.py` in `F:/MRVN-custommaps-refresh-20261228`).
+
+Building the cells of a dense map was slow: every candidate split plane was tested against every face (931,000 faces in the
+Survival Games port, over ten minutes on one thread). A plane is now dropped once it can't beat the best score. The planes
+chosen, and so the cells, are the same.
+
 ## Provenance and attribution
 
 - Inherited NetRadiant `FaceBSP`, `MakeTreePortals`,

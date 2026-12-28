@@ -206,6 +206,24 @@ struct Brush {
     bool standIn = false;  // a drawn model blocks light in its place (see Occluders::addModels)
 };
 
+// A thin closed prism around a triangle, 0.05 units through; no planes when the triangle has no area.
+inline Brush trianglePrism(const std::array<V3, 3>& p) {
+    Brush prism;
+    const V3 across = cross(p[1] - p[0], p[2] - p[0]);
+    if (length(across) < 1e-8) return prism;
+    const V3 n = normalize(across);
+    constexpr double thickness = 0.025;
+    prism.mins = vmin(p[0], vmin(p[1], p[2])) - V3{thickness, thickness, thickness};
+    prism.maxs = vmax(p[0], vmax(p[1], p[2])) + V3{thickness, thickness, thickness};
+    const double d = dot(n, p[0]);
+    prism.planes = {{n.x, n.y, n.z, d + thickness}, {-n.x, -n.y, -n.z, -d + thickness}};
+    for (int k = 0; k < 3; ++k) {
+        const V3 edge = normalize(cross(p[(k + 1) % 3] - p[k], n));
+        prism.planes.push_back({edge.x, edge.y, edge.z, dot(edge, p[k])});
+    }
+    return prism;
+}
+
 #include "model_occluders.h"
 
 class Occluders {
@@ -216,6 +234,17 @@ class Occluders {
     std::vector<MeshInstance> m_models;
     std::vector<int> m_modelOrder;
     std::vector<Node> m_modelNodes;
+    std::shared_ptr<const Occluders> m_sky;
+
+    // The fraction of a -> a + d at which it leaves a box it passes through, at most 1.
+    static double boxExit(V3 a, V3 d, V3 mins, V3 maxs) {
+        double out = 1;
+        const double o[3] = {a.x, a.y, a.z}, along[3] = {d.x, d.y, d.z};
+        const double lo[3] = {mins.x, mins.y, mins.z}, hi[3] = {maxs.x, maxs.y, maxs.z};
+        for (int i = 0; i < 3; ++i)
+            if (std::abs(along[i]) > 1e-12) out = std::min(out, ((along[i] > 0 ? hi[i] : lo[i]) - o[i]) / along[i]);
+        return std::clamp(out + 1e-6, 0.0, 1.0);
+    }
 
     int buildModels(int first, int count) {
         Node node;
@@ -246,7 +275,8 @@ class Occluders {
     }
 
 public:
-    bool modelBlocks(V3 a, V3 b, const std::vector<int>* ignore = nullptr) const {
+    // `past`, when given, receives a fraction of a -> b at or beyond the blocker.
+    bool modelBlocks(V3 a, V3 b, const std::vector<int>* ignore = nullptr, double* past = nullptr) const {
         if (m_modelNodes.empty()) return false;
         int stack[128];
         int top = 0;
@@ -263,7 +293,10 @@ public:
             for (int i = node.first; i < node.first + node.count; ++i) {
                 const int m = m_modelOrder[i];
                 if (ignore && std::find(ignore->begin(), ignore->end(), ~m) != ignore->end()) continue;
-                if (segmentHitsBox(a, b - a, m_models[m].mins, m_models[m].maxs) && m_models[m].blocked(a, b)) return true;
+                if (segmentHitsBox(a, b - a, m_models[m].mins, m_models[m].maxs) && m_models[m].blocked(a, b)) {
+                    if (past) *past = boxExit(a, b - a, m_models[m].mins, m_models[m].maxs);
+                    return true;
+                }
             }
         }
         return false;
@@ -353,6 +386,10 @@ public:
         m_modelNodes.clear();
         if (!m_models.empty()) buildModels(0, static_cast<int>(m_models.size()));
     }
+
+    // Surfaces where the world ends for sun and sky rays (reachesSky()): brushes and thin prisms.
+    void setSky(std::shared_ptr<const Occluders> sky) { m_sky = std::move(sky); }
+    const std::shared_ptr<const Occluders>& sky() const { return m_sky; }
 
     std::size_t size() const { return m_brushes.size(); }
     bool empty() const { return m_brushes.empty(); }
@@ -503,8 +540,19 @@ public:
         return brushBlocks(a, b, ignore) || modelBlocks(a, b, ignore);
     }
 
+    // Whether a sun or sky ray gets from `a` to `b`, a point past the world. It ends at the first sky surface, as
+    // Source's vrad has it: a room behind another room's sky does not shadow that room.
+    bool reachesSky(V3 a, V3 b, const std::vector<int>* ignore = nullptr) const {
+        double fraction = 1;
+        if (!brushBlocks(a, b, ignore, &fraction) && !modelBlocks(a, b, ignore, &fraction)) return true;
+        // Nearly always the blocker found stands inside the sky, which the short way to it shows at once.
+        if (!m_sky || !m_sky->blocked(a, a + (b - a) * fraction)) return false;
+        V3 normal;
+        return m_sky->firstHit(a, b, fraction, normal) && !blocked(a, a + (b - a) * fraction, ignore);
+    }
+
 private:
-    bool brushBlocks(V3 a, V3 b, const std::vector<int>* ignore) const {
+    bool brushBlocks(V3 a, V3 b, const std::vector<int>* ignore, double* past = nullptr) const {
         if (m_nodes.empty()) return false;
         const Ray ray(a, b);
         if (ray.enter(m_nodes[0].mins, m_nodes[0].maxs) < 0) return false;
@@ -517,8 +565,10 @@ private:
                 for (int i = node.first; i < node.first + node.count; ++i) {
                     const Brush& brush = m_brushes[m_order[i]];
                     if (!brush.standIn && ray.enter(brush.mins, brush.maxs) >= 0 && segmentHitsBrush(a, b, brush) &&
-                        !(ignore && std::find(ignore->begin(), ignore->end(), m_order[i]) != ignore->end()))
+                        !(ignore && std::find(ignore->begin(), ignore->end(), m_order[i]) != ignore->end())) {
+                        if (past) *past = boxExit(a, b - a, brush.mins, brush.maxs);
                         return true;
+                    }
                 }
                 continue;
             }
@@ -1112,8 +1162,8 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
         detail::basis(n, t, b);
         const auto open = [&](double u, double v) {
             const V3 from = start + t * (u * options.luxelSize) + b * (v * options.luxelSize);
-            const V3 to = light.type == LightType::Sun ? from - light.direction * far : light.origin;
-            return !occluders.blocked(from, to, &holders[l]);
+            if (light.type == LightType::Sun) return occluders.reachesSky(from, from - light.direction * far, &holders[l]);
+            return !occluders.blocked(from, light.origin, &holders[l]);
         };
         const int coarse = open(-0.25, -0.25) + open(0.25, -0.25) + open(-0.25, 0.25) + open(0.25, 0.25);
         if (coarse == 0 || coarse == 4) return static_cast<std::uint8_t>(coarse ? 255 : 0);
@@ -1440,7 +1490,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                         const double phi = 2 * 3.14159265358979323846 * std::fmod(k * 0.6180339887498949 + rotate, 1.0);
                         const double r = std::sqrt(1 - cosine * cosine);
                         const V3 dir = t * (r * std::cos(phi)) + b * (r * std::sin(phi)) + n * cosine;
-                        if (!skyOccluders.blocked(start, start + dir * far)) {
+                        if (skyOccluders.reachesSky(start, start + dir * far)) {
                             visible += 1;
                             light += 2 * cosine;
                             openDirection = openDirection + dir * cosine;
@@ -1645,7 +1695,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                 for (int k = 0; k < rays; ++k) {
                     const double u = (k + 0.5) / rays, r = std::sqrt(u), a = 2.39996323 * (k + double(i % 7));
                     const V3 dir = t * (r * std::cos(a)) + b * (r * std::sin(a)) + n * std::sqrt(1 - u);
-                    seen += !sky.blocked(pos + n * options.rayOffset, pos + n * options.rayOffset + dir * far);
+                    seen += sky.reachesSky(pos + n * options.rayOffset, pos + n * options.rayOffset + dir * far);
                 }
                 arriving[i] = arriving[i] + ambientHere * std::max(options.minimumSkyVisibility, double(seen) / rays);
             }
@@ -1842,14 +1892,17 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
     // 0 or 1 on 98-100% of probes (eight TF1 and four TF2 maps). On four TF1 maps none of the
     // lights behind world geometry is linked, 7-9% of those behind a prop's collision model and
     // 86-97% of those in the clear, at any strength. The sky vector below ignores props, as there.
-    auto sees = [&](std::size_t probe, V3 to, const std::vector<int>* holder = nullptr) {
+    auto sees = [&](std::size_t probe, V3 to, const std::vector<int>* holder = nullptr, bool sun = false) {
+        const auto open = [&](const std::vector<int>* skip) {
+            return sun ? direct->reachesSky(points[probe], to, skip) : !direct->blocked(points[probe], to, skip);
+        };
         const std::vector<int>* own = ignore ? &(*ignore)[probe] : nullptr;
         if (own && !own->empty() && holder && !holder->empty()) {
             std::vector<int> both = *own;
             both.insert(both.end(), holder->begin(), holder->end());
-            return !direct->blocked(points[probe], to, &both);
+            return open(&both);
         }
-        return !direct->blocked(points[probe], to, own && !own->empty() ? own : holder);
+        return open(own && !own->empty() ? own : holder);
     };
     std::vector<std::vector<int>> holders(lights.size());  // see bake()
     for (std::size_t l = 0; l < lights.size(); ++l)
@@ -1865,7 +1918,7 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
         double visible = 0;
         V3 bent{};
         for (const V3& d : sky)
-            if (!occluders.blocked(p, p + d * far)) { visible += 1; bent = bent + d; }
+            if (occluders.reachesSky(p, p + d * far)) { visible += 1; bent = bent + d; }
         const double fraction = std::max(options.minimumSkyVisibility, visible / sky.size());
         const V3 direction = visible > 0 ? normalize(bent) : V3{};
         // First-order harmonics of the light arriving from surfaces: its mean over the sphere,
@@ -1938,7 +1991,7 @@ inline std::vector<Probe> bakeProbes(const std::vector<V3>& points, const std::v
         probe.values[12] = fixed(skyVector.x);
         probe.values[13] = fixed(skyVector.y);
         probe.values[14] = fixed(skyVector.z);
-        probe.values[15] = sun && sees(i, p - sun->direction * far) ? fixed(1.0) : options.probeNoSun;
+        probe.values[15] = sun && sees(i, p - sun->direction * far, nullptr, true) ? fixed(1.0) : options.probeNoSun;
     });
     return probes;
 }

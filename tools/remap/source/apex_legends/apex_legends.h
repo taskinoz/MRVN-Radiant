@@ -23,6 +23,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "../titanfall2/titanfall2.h"
 #include "qmath.h"
 #include <cstdint>
@@ -241,6 +243,8 @@ struct CSMAABBNode_t {
 #pragma pack(pop)
 static_assert(sizeof(CSMAABBNode_t) == 32, "CSMAABBNode_t must be exactly 32 bytes");
 
+namespace Respawn::Bake { class Occluders; }
+
 namespace ApexLegends {
     void        EmitPortals();
     void        EmitCells();
@@ -316,6 +320,8 @@ namespace ApexLegends {
     void        BuildLightOccluders(const entity_t &world);
     // A world-space triangle that blocks baked light (static prop geometry).
     void        AddBakeOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c, int outward = 0);
+    // The sky surfaces that end sun and sky rays; null before BuildLightOccluders().
+    std::shared_ptr<const Respawn::Bake::Occluders> LightSky();
     // One prop's triangles in the world, with their materials: they block and reflect light.
     struct BakeTriangle_t { Vector3 a, b, c; const shaderInfo_t *shader; };
     void        AddBakeProp(const std::vector<BakeTriangle_t> &triangles);

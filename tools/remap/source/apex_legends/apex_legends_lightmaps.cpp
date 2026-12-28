@@ -2047,20 +2047,9 @@ static std::vector<Respawn::Bake::Light> LocalBakeLights() {
 
 void ApexLegends::AddBakeOccluderTriangle(const Vector3 &a, const Vector3 &b, const Vector3 &c, int outward) {
     using Respawn::Bake::V3;
-    const V3 p[3] = {ToV3(a), ToV3(b), ToV3(c)};
-    const V3 cross = Respawn::Bake::cross(p[1] - p[0], p[2] - p[0]);
-    if (Respawn::Bake::length(cross) < 1e-8) return;
-    const V3 n = Respawn::Bake::normalize(cross);
-    constexpr double thickness = 0.025;
-    Respawn::Bake::Brush prism;
-    prism.mins = Respawn::Bake::vmin(p[0], Respawn::Bake::vmin(p[1], p[2])) - V3{thickness, thickness, thickness};
-    prism.maxs = Respawn::Bake::vmax(p[0], Respawn::Bake::vmax(p[1], p[2])) + V3{thickness, thickness, thickness};
-    const double d = Respawn::Bake::dot(n, p[0]);
-    prism.planes = {{n.x, n.y, n.z, d + thickness}, {-n.x, -n.y, -n.z, -d + thickness}};
-    for (int k = 0; k < 3; ++k) {
-        const V3 edge = Respawn::Bake::normalize(Respawn::Bake::cross(p[(k + 1) % 3] - p[k], n));
-        prism.planes.push_back({edge.x, edge.y, edge.z, Respawn::Bake::dot(edge, p[k])});
-    }
+    const std::array<V3, 3> p{ToV3(a), ToV3(b), ToV3(c)};
+    Respawn::Bake::Brush prism = Respawn::Bake::trianglePrism(p);
+    if (prism.planes.empty()) return;
     g_propPrisms.push_back(std::move(prism));
     g_propOutward.push_back(static_cast<signed char>(outward));
 }
@@ -2166,7 +2155,11 @@ static bool InsideStaticProp(const Vector3 &point, float reach) {
 }
 
 void ApexLegends::BuildLightOccluders(const entity_t &world) {
-    std::vector<Respawn::Bake::Brush> brushes, sealers;
+    std::vector<Respawn::Bake::Brush> brushes, sealers, skySurfaces;
+    const auto addSky = [&](const Vector3 &a, const Vector3 &b, const Vector3 &c) {
+        Respawn::Bake::Brush prism = Respawn::Bake::trianglePrism({ToV3(a), ToV3(b), ToV3(c)});
+        if (!prism.planes.empty()) skySurfaces.push_back(std::move(prism));
+    };
     const bool preculled = world.boolForKey("_remap_preculled");
     g_hiddenSides.clear();
     for (const brush_t &brush : world.brushes) {
@@ -2190,7 +2183,8 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
         out.mins = ToV3(brush.minmax.mins);
         out.maxs = ToV3(brush.minmax.maxs);
         sealers.push_back(out);
-        if (!sky && !translucent) {
+        if (sky) skySurfaces.push_back(std::move(out));
+        else if (!translucent) {
             brushes.push_back(std::move(out));
             if (preculled) g_hiddenSides.push_back(hiddenSides);
         }
@@ -2199,13 +2193,19 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
     // surface (RasterizeCurvedChart), outside its prisms.
     const std::size_t propTriangles = g_propPrisms.size();
     for (const parseMesh_t *patch = world.patches; patch; patch = patch->next) {
-        if (patch->shaderInfo->compileFlags & (C_SKY | C_NODRAW | C_TRANSLUCENT | C_ALPHASHADOW)) continue;
+        const bool sky = patch->shaderInfo->compileFlags & C_SKY;
+        if (!sky && (patch->shaderInfo->compileFlags & (C_NODRAW | C_TRANSLUCENT | C_ALPHASHADOW))) continue;
         const mesh_t &grid = patch->mesh;
         for (int y = 0; y + 1 < grid.height; y++) {
             for (int x = 0; x + 1 < grid.width; x++) {
                 const int i = x + y * grid.width;
                 const Vector3 &a = grid.verts[i].xyz, &b = grid.verts[i + grid.width].xyz;
                 const Vector3 &c = grid.verts[i + grid.width + 1].xyz, &d = grid.verts[i + 1].xyz;
+                if (sky) {
+                    addSky(a, b, c);
+                    addSky(a, c, d);
+                    continue;
+                }
                 AddBakeOccluderTriangle(a, b, c);
                 AddBakeOccluderTriangle(a, c, d);
             }
@@ -2214,10 +2214,14 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
     // So does a recovered scene (Shared::meshes holds the world here), whose brushes are only collision.
     if (world.valueForKey("_remap_mesh")[0]) {
         for (const Shared::Mesh_t &mesh : Shared::meshes) {
-            if (mesh.shaderInfo->compileFlags & (C_SKY | C_NODRAW | C_TRANSLUCENT | C_ALPHASHADOW)) continue;
-            for (std::size_t t = 0; t + 2 < mesh.triangles.size(); t += 3)
-                AddBakeOccluderTriangle(mesh.vertices[mesh.triangles[t]].xyz, mesh.vertices[mesh.triangles[t + 1]].xyz,
-                                        mesh.vertices[mesh.triangles[t + 2]].xyz);
+            const bool sky = mesh.shaderInfo->compileFlags & C_SKY;
+            if (!sky && (mesh.shaderInfo->compileFlags & (C_NODRAW | C_TRANSLUCENT | C_ALPHASHADOW))) continue;
+            for (std::size_t t = 0; t + 2 < mesh.triangles.size(); t += 3) {
+                const Vector3 &a = mesh.vertices[mesh.triangles[t]].xyz, &b = mesh.vertices[mesh.triangles[t + 1]].xyz;
+                const Vector3 &c = mesh.vertices[mesh.triangles[t + 2]].xyz;
+                if (sky) addSky(a, b, c);
+                else AddBakeOccluderTriangle(a, b, c);
+            }
         }
     }
     Sys_Printf("  %zu occluder brushes, %zu prop and %zu patch triangles for lighting\n", brushes.size(), propTriangles,
@@ -2226,6 +2230,8 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
     g_propPrismEnd = g_propPrismBegin + propTriangles;
     brushes.insert(brushes.end(), g_propPrisms.begin(), g_propPrisms.end());
     g_occluders = std::make_unique<Respawn::Bake::Occluders>(std::move(brushes));
+    // Sun and sky rays end at the sky, so a room beyond a sky shell does not shadow the one inside it.
+    g_occluders->setSky(std::make_shared<const Respawn::Bake::Occluders>(std::move(skySurfaces)));
     g_sealers = std::make_unique<Respawn::Bake::Occluders>(std::move(sealers));
     HIPRTTrace::SetCpuFallback([](const Vector3 &origin, const Vector3 &dir, float maxDist,
                                   float &outHitDist, Vector3 &outHitNormal) {
@@ -2318,6 +2324,13 @@ void ApexLegends::EmitCubemapPakfile() {
 static bool OccludersBlocked(const Vector3 &from, const Vector3 &to) {
     return g_occluders && g_occluders->blocked(ToV3(from), ToV3(to));
 }
+
+// For sun and sky rays, which end at the first sky surface.
+static bool OccludersReachSky(const Vector3 &from, const Vector3 &to) {
+    return !g_occluders || g_occluders->reachesSky(ToV3(from), ToV3(to));
+}
+
+std::shared_ptr<const Respawn::Bake::Occluders> ApexLegends::LightSky() { return g_occluders ? g_occluders->sky() : nullptr; }
 
 static bool OccludersInside(const Vector3 &point) {
     return g_occluders && g_occluders->inside(ToV3(point));
@@ -2418,7 +2431,7 @@ static void AddPropRadiance(Respawn::Bake::RadianceGrid &grid, const std::vector
         if (const WorldLight_t *sun = suns[environment < suns.size() ? environment : 0]) {
             const Vector3 toSun = sun->normal * -1.0f;
             const float facing = vector3_dot(n, toSun);
-            if (facing > 0.0f && !OccludersBlocked(start, start + toSun * kFar)) light = light + sun->intensity * facing;
+            if (facing > 0.0f && OccludersReachSky(start, start + toSun * kFar)) light = light + sun->intensity * facing;
         }
         for (const auto *list : {&statics, &realtimes}) {
             for (const WorldLight_t *source : *list) {
@@ -2439,7 +2452,7 @@ static void AddPropRadiance(Respawn::Bake::RadianceGrid &grid, const std::vector
             for (int k = 0; k < kRays; k++) {
                 const float u = (k + 0.5f) / kRays, r = std::sqrt(u), a = 2.39996323f * (k + float(i % 7));
                 const Vector3 dir = t * (r * std::cos(a)) + b * (r * std::sin(a)) + n * std::sqrt(1.0f - u);
-                seen += !OccludersBlocked(start, start + dir * kFar);
+                seen += OccludersReachSky(start, start + dir * kFar);
             }
             light = light + ambient->intensity * (seen / float(kRays));
         }
@@ -2556,7 +2569,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                     const float z = (k + jitter) / kSkyRays, r = std::sqrt(1.0f - z * z);
                     const float a = 6.28318531f * std::fmod(k * 0.618033989f + rotate, 1.0f);
                     const Vector3 dir = t * (r * std::cos(a)) + b * (r * std::sin(a)) + n * z;
-                    if (!OccludersBlocked(start, start + dir * kFar)) { open++; cosines += z; bent = bent + dir; }
+                    if (OccludersReachSky(start, start + dir * kFar)) { open++; cosines += z; bent = bent + dir; }
                 }
                 fractions[i] = open / float(kSkyRays);
                 arriving[i] = 2.0f * cosines / kSkyRays;
@@ -2620,7 +2633,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
                             const Vector3 p = TexelRayStart(surf, x + (k & 1 ? 0.25f : -0.25f), y + (k & 2 ? 0.25f : -0.25f), n, kRayOffset);
                             if (nearProp[i] && PropsBuried(p, n) > kBuriedShare) continue;
                             seen++;
-                            if (!OccludersBlocked(p, p + toSun * kFar)) lit++;
+                            if (OccludersReachSky(p, p + toSun * kFar)) lit++;
                         }
                         sunVisible = seen ? lit / float(seen) : 0.0f;
                     }

@@ -30,6 +30,7 @@
 
 /* dependencies */
 #include "remap.h"
+#include <algorithm>
 #include <unordered_map>
 
 
@@ -73,6 +74,38 @@ static void SelectSplitPlaneNum( const node_t *node, const facelist_t& list, int
 	/* faces on one plane score alike (but for their priority), so each plane is tested once */
 	std::unordered_map<int, int> planeValues;
 
+	/* the most a plane can score is known before any winding is tested: its faces, no splits and its highest priority.
+	   a plane is dropped once its splits rule it out, which changes no choice: ties still go to the first face in the list */
+	struct PlaneFaces { int facing = 0, priority = -99999; };
+	std::unordered_map<int, PlaneFaces> planeFaces;
+	int floorValue = -99999; /* the score of the plane with the most faces: the best is at least this */
+	const auto mostOf = [&]( int planenum, const PlaneFaces& faces ){
+		return 5 * faces.facing + ( mapplanes[ planenum ].type < ePlaneNonAxial ? 5 : 0 ) + faces.priority;
+	};
+	if ( !bspAlternateSplitWeights ) {
+		const face_t *widest = nullptr;
+		for ( const face_t& face : list ) {
+			PlaneFaces& faces = planeFaces[ face.planenum ];
+			faces.facing++;
+			faces.priority = std::max( faces.priority, face.priority );
+		}
+		int most = -99999;
+		for ( const face_t& face : list ) {
+			if ( const int value = mostOf( face.planenum, planeFaces[ face.planenum ] ); value > most ) {
+				most = value;
+				widest = &face;
+			}
+		}
+		if ( widest != nullptr ) {
+			const plane_t& plane = mapplanes[ widest->planenum ];
+			floorValue = most;
+			for ( const face_t& check : list )
+				if ( check.planenum != widest->planenum && WindingOnPlaneSide( check.w, plane.plane ) == eSideCross ) {
+					floorValue -= 5;
+				}
+		}
+	}
+
 	// div0: this check causes detail/structural mixes
 	//for( face_t& split : list )
 	//	split.checked = false;
@@ -94,7 +127,13 @@ static void SelectSplitPlaneNum( const node_t *node, const facelist_t& list, int
 		int facing = 0;
 		int front = 0;
 		int back = 0;
+		const int most = bspAlternateSplitWeights ? 0 : mostOf( split.planenum, planeFaces[ split.planenum ] );
+		bool beaten = false;
 		for ( const face_t& check : list ) {
+			if ( !bspAlternateSplitWeights && ( most - 5 * splits <= bestValue || most - 5 * splits < floorValue ) ) {
+				beaten = true;
+				break;
+			}
 			if ( check.planenum == split.planenum ) {
 				facing++;
 				continue;
@@ -109,6 +148,11 @@ static void SelectSplitPlaneNum( const node_t *node, const facelist_t& list, int
 			else if ( side == eSideBack ) {
 				back++;
 			}
+		}
+
+		if ( beaten ) {
+			planeValues.emplace( split.planenum, -199999 ); /* no face of the plane can win */
+			continue;
 		}
 
 		int value;

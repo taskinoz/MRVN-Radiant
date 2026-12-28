@@ -21,6 +21,7 @@ class TriangleSet {
     struct Node { Vec mins, maxs; std::uint32_t first, count; };  // count 0: children first, first + 1
     std::vector<std::array<Vec, 3>> m_triangles;
     std::vector<Node> m_nodes;
+    std::shared_ptr<const Occluders> m_sky;
 
     static Vec sub(Vec a, Vec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
     static Vec cross(Vec a, Vec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
@@ -55,14 +56,26 @@ class TriangleSet {
         build(children + 1, first + half, count - half);
     }
 
+    // A ray ends at the first sky surface, as in Occluders::reachesSky().
     bool open(Vec origin, Vec direction) const {
+        float at = 0;
+        if (clear(origin, direction, 1e30f, &at)) return true;
+        const V3 from{origin.x, origin.y, origin.z}, along = V3{direction.x, direction.y, direction.z} * 131072.0;
+        if (!m_sky || !m_sky->blocked(from, from + along * std::min(1.0, (at + 0.1) / 131072.0))) return false;
+        double fraction;
+        V3 normal;
+        return m_sky->firstHit(from, from + along, fraction, normal) && clear(origin, direction, float(fraction * 131072.0));
+    }
+
+    // Whether no triangle lies within `limit` units; if one does, `hit` receives its distance.
+    bool clear(Vec origin, Vec direction, float limit, float* hit = nullptr) const {
         if (m_nodes.empty()) return true;
         std::uint32_t stack[96];
         int top = 0;
         stack[top++] = 0;
         while (top) {
             const Node& node = m_nodes[stack[--top]];
-            float enter = 0, leave = 1e30f;
+            float enter = 0, leave = limit;
             bool missed = false;
             for (int i = 0; i < 3 && !missed; ++i) {
                 const float o = axis(origin, i), d = axis(direction, i), lo = axis(node.mins, i), hi = axis(node.maxs, i);
@@ -92,14 +105,19 @@ class TriangleSet {
                 const Vec q = cross(s, e);
                 const float v = dot(direction, q) / det;
                 if (v < 0 || u + v > 1) continue;
-                if (dot(f, q) / det > 0) return false;
+                const float at = dot(f, q) / det;
+                if (at > 0 && at < limit) {
+                    if (hit) *hit = at;
+                    return false;
+                }
             }
         }
         return true;
     }
 
 public:
-    explicit TriangleSet(const std::vector<std::array<V3, 3>>& triangles) {
+    explicit TriangleSet(const std::vector<std::array<V3, 3>>& triangles, std::shared_ptr<const Occluders> sky = {})
+        : m_sky(std::move(sky)) {
         m_triangles.reserve(triangles.size());
         for (const auto& t : triangles) {
             std::array<Vec, 3> f;

@@ -276,7 +276,7 @@ Implemented in `tools/remap/source/respawn/lightbake.h` (tested by
    rays against opaque, non-sky world brushes and, in TF1 and TF2, the collision models of
    static props not flagged `0x10` (see
    [What static props shadow](#what-static-props-shadow-in-retail-20-december-2026-later)).
-   Sky brushes let sun and sky rays through. A texel whose ray origin is inside a brush is first moved
+   Sun and sky rays end at the first sky surface ([why](#sun-rays-end-at-the-sky-28-december-2026)). A texel whose ray origin is inside a brush is first moved
    within its footprint; if it stays buried it copies a visible texel of its
    chart (see [Bake quality](#bake-quality-18-november-2026)).
 5. SKY B is the bent sky direction × ∛(sky visibility), using 16
@@ -1753,6 +1753,20 @@ small to see: seven views of Colony have an error of 0.016-0.069 with 0 and 0.01
 (`pacmp.py`, `pafit.py`. The `.retail` files in `lighting-survey/dump` hold linearly decoded colours: do not compare with them.)
 
 Evidence: `F:/mrvn-light-ab/` (`alphaw2.py`-`alphaw6.py`, `aw*.txt`, `cutflags.py`, `cuteval.py`, `tf1cmp*/co/`).
+
+## Sun rays end at the sky (28 December 2026)
+
+A map can hold several places, each inside its own sky shell. Academy 2, a Source port, has a moon base about
+12,800 units from its main building along the sun's direction. Rays went on past the building's sky at 7,900 units
+and met the base, so the building lost its sun: texels in three views that had sun in the 2 December build had none.
+
+Sun and sky rays now end at the first sky surface (a sky brush, or a drawn sky mesh), for lightmaps, probes, the shadow
+meshes and the cascaded shadow tree, in every game. Valve's public `vrad` does the same: its ray stops at the first surface,
+and a sky surface counts as lit. Local lights still pass sky surfaces as before.
+
+Retail can't confirm it: on Eden, Stacks and Rise only 0 to 2 of about 1,500-1,800 sun rays meet geometry behind a sky, so
+the rule changes next to nothing there. Tests: `lightbake_tests.cpp`. Evidence: `F:/MRVN-custommaps-refresh-20261228`
+(`sunray.py`, `sunmask.py`, `skystop.py`).
 
 ## Remaining work
 

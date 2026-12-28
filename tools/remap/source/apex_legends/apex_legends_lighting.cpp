@@ -708,7 +708,7 @@ void ApexLegends::EmitShadowMeshes() {
                     (solid ? owners : alphaOwners).emplace_back(candidates[c], t);
                 }
             }
-            worldCasters[slot] = std::make_unique<Respawn::Bake::TriangleSet>(opaque);
+            worldCasters[slot] = std::make_unique<Respawn::Bake::TriangleSet>(opaque, LightSky());
             const Respawn::Bake::V3 toSun = toBake(-sunOf(slot));
             const auto test = [&](const std::vector<std::array<Respawn::Bake::V3, 3>> &triangles,
                                   const std::vector<std::pair<int32_t, uint32_t>> &from) {

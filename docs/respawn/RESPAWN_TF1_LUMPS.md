@@ -617,7 +617,15 @@ The same comparison in the maintainer's own TFO install (28 December 2026), with
 | **index starts at 0** | retail Angel City | 3 | 0 | 0; all three agree |
 
 So a stock launch whose single crates rest well can still lose stacked ones. That install stays
-patched (sha256 `3b518c02...`), and the fault is reported to TFORevive.
+patched (sha256 `3b518c02...`), and the fault is reported to TFORevive
+([issue 60](https://github.com/TFORevive/bugs/issues/60)).
+
+**Fixed from the hook (29 December 2026).** The same bytes written in memory by `DoBinaryPatches`
+([pull request 28](https://github.com/TFORevive/tforevive_cpp/pull/28)), tested on a hook built from the
+release (`build-135`) with the heap at an address that always fails: 3 of 3 launches good with the patch
+(48 of 48 crates), 3 of 3 bad with the same build without it. The hook runs about 10 seconds before the
+engine asks for `vphysics.dll`. Logs: `F:/mrvn-light-ab/tfo02`, `D:/Games/.ares-mrvn-tfo/Logs`.
+Titanfall 1 has the same constructor (`-1` at file offset `0xfeec1`); its exe allows no high addresses.
 
 - **One bit decides:** 0x10700000000 is good and 0x10800000000 is bad. In 20 earlier launches
   with Windows' own heap where the crate's collision data was located, the 11 with the bit set

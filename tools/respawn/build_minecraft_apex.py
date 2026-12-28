@@ -346,7 +346,7 @@ def build(args):
         p=best[1];pos=transform((p[0]+.5,p[1]+1,p[2]+.5));spawns.append(tuple(v+(4 if i==2 else 0) for i,v in enumerate(pos)))
     path=out/(LEVEL+'.map')
     with path.open('w') as stream:
-        stream.write('{\n"classname" "worldspawn"\n"_remap_preculled" "1"\n"_remap_luxelsize" "96"\n"_meshcluster" "4096"\n"_skysamples" "16"\n"_bouncescale" "0"\n"_remap_probe_floor" "0.03"\n')
+        stream.write('{\n"classname" "worldspawn"\n"_remap_preculled" "1"\n"_remap_luxelsize" "96"\n"_meshcluster" "4096"\n"_skysamples" "16"\n"_bouncescale" "1"\n"_remap_probe_floor" "0.03"\n')
         for a,b,m in boxes:stream.write(brush(a,b,m)+'\n')
         stream.write('\n'.join(dome)+'\n')
         stream.write('\n'.join(sky_dome(PREFIX+'_sky',PREFIX+'_sky_void',radius=35500,base=-2000,height=15000))+'\n}\n')

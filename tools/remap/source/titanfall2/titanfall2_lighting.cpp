@@ -1169,6 +1169,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         options.hardwareSlots = true;
         options.unshadowedSlots = true;
         options.sunOcclusionAlpha = true;
+        options.sunBounceFade = 1.0 / 16384;  // not checked in Titanfall 2, whose level is right without it
     }
     options.luxelSize = Shared::luxelSize;
     // Authored outdoor test yards can opt out of sampled sky occlusion while
@@ -1195,6 +1196,12 @@ void Titanfall2::EmitLighting(const entity_t &world) {
         options.bounceScale = DoubleForKey(world, "_bouncescale", 1);
         if (options.bounceScale <= 0)
             options.bounceSamples = 0;
+    }
+    // Worldspawn "_sunbouncefade" sets how soon the sun's bounce fades with distance (0: never).
+    if (HasKey(world, "_sunbouncefade")) {
+        const double fade = DoubleForKey(world, "_sunbouncefade", options.sunBounceFade);
+        if (!std::isfinite(fade) || fade < 0) Error("_sunbouncefade must be finite and nonnegative");
+        options.sunBounceFade = fade;
     }
     // Quality and level overrides. "_ambientscale" adds a flat share of the sky colour to
     // SKY A (default 0, as in retail: the engine adds the sky itself). Ray counts trade compile time for less noise; the filter radii

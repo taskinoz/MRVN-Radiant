@@ -511,6 +511,9 @@ edges.
     visibility, used beyond the cascaded shadows; the sky is `c_skyColor` times
     (1 - L^2 (1 - dot(N, Ng)^2)) times TF2's sky factor; the sum is multiplied by the
     material's `c_lightmapTint`, and `c_ambientColor` is added. remap writes these meanings.
+  - 28 December 2026: retail's sun bounce fades with distance on nearly all TF1 maps; remap now does the same
+    with a fitted rule (`_sunbouncefade`). Angel City's sunlit surfaces in SKY A went from 2.10 to 1.14 times retail; in game
+    nothing visible changes. Why retail does it is unknown ([notes](RESPAWN_LIGHTING.md#titanfall-1-the-suns-bounce-fades-with-distance-28-december-2026)).
 - [x] **TF1-17 Projected shadows** `[unproven]`: controlled image comparison of
   opaque and alpha-tested shadow casters. Only a hand-stripped control has
   shown the shadow difference, never the compiler's opt-out.

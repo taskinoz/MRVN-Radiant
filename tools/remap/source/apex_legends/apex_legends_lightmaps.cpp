@@ -2691,7 +2691,7 @@ static void BakeLightmapPlanes(std::vector<std::vector<bool>> &computed) {
     if (bounce && g_occluders) AddPropRadiance(*g_radiance, suns, ambients, statics, realtimes);
     if (bounce && g_occluders) {
         Respawn::Bake::RadianceGrid &grid = *g_radiance;
-        const int done = grid.solve(kBounces, kBounceRays, [&](Respawn::Bake::V3 p, Respawn::Bake::V3 n, std::int32_t *hits) {
+        const int done = grid.solve(kBounces, kBounceRays, [&](Respawn::Bake::V3 p, Respawn::Bake::V3 n, std::int32_t *hits, Respawn::Bake::V3 &) {
             const uint32_t seed = Respawn::Bake::detail::hash(uint32_t(std::int64_t(p.x * 73 + p.y * 179 + p.z * 283)));
             Respawn::Bake::gatherRays(p, n, *g_occluders, kBounceRays, kBounceDistance, seed, false,
                                       [&](int k, Respawn::Bake::V3 point, Respawn::Bake::V3 normal) { hits[k] = grid.cellAt(point, normal); });

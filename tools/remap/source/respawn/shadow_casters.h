@@ -11,7 +11,7 @@
 
     Retail's shadow meshes hold only those: on nine Titanfall 1 and two Titanfall 2 maps
     82-99% of the opaque world triangles the sun can see are in them, and 0.4-2% of those
-    it cannot see (dev map mp_box 7%). A hidden triangle adds nothing to a shadow map, since
+    it cannot see (dev map mp_box 7%). On three Apex Season 3 maps it is 87-97% and 1-4%. A hidden triangle adds nothing to a shadow map, since
     whatever hides it is nearer the sun. A triangle seen from behind counts too.
 */
 namespace Respawn::Bake {
@@ -110,6 +110,12 @@ public:
         m_nodes.reserve(m_triangles.size() * 2);
         m_nodes.resize(1);
         build(0, 0, static_cast<std::uint32_t>(m_triangles.size()));
+    }
+
+    // Whether a ray from `p` gets out towards `toSun`.
+    bool openFrom(V3 p, V3 toSun) const {
+        const V3 n = normalize(toSun);
+        return open({float(p.x), float(p.y), float(p.z)}, {float(n.x), float(n.y), float(n.z)});
     }
 
     // Whether a ray from any sampled point of `t` gets out towards `toSun`. Samples: the

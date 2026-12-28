@@ -2003,8 +2003,12 @@ shadows and trigger touch also work.
     came up and are fixed ([notes](RESPAWN_APEX_S3.md#realtime-light-slots-28-december-2026)): a realtime light without a free slot was dropped
     instead of baked, and lights changed slot inside a surface, which mixed their shadows; ground at the foot of rocks had black specks. Props now link the lights their whole box sees.
     Checked in R5Reloaded (`mp_mrvn_frfill`). Recompile Apex and Flowstate maps.
-  - Still different: baked light in the deep shade of the lower range, 0.3-0.8 of retail's (the test map is a crop).
-  - Known fault: a faint half shadow on the outer texels of sharply bent patches.
+  - Still different: baked light in the deep shade of the lower range, 0.3-0.8 of retail's. Retail's light there comes from places
+    where the shipped BSP has no lamp ([notes](RESPAWN_LIGHTING.md#sky-vector-and-prop-light-27-december-2026)), so the rebuilt map cannot have it.
+  - Small differences, 28 December 2026: the half shadow on the rim of bent patches is gone (`apex-bake-rim`), and triangles and props the
+    sun cannot reach are out of the shadow data, as in retail ([notes](RESPAWN_APEX_S3.md#lighting-origins-and-cubemaps-of-props-27-december-2026)).
+    Eight views in R5Reloaded are unchanged (`F:/mrvn-light-ab/apex19/shots-fixed/mp_mrvn_frcast`); a Flowstate map draws its shadows
+    (`F:/mrvn-light-ab/fs08/run-fs2/`).
   - Progress 29 November 2026
     (`.local/respawn/apex-bake-20261128/`, `build_bake.py`, `lmdump.py`):
     - **Static props block baked light.** `prop_static` triangles from the
@@ -2050,9 +2054,7 @@ shadows and trigger touch also work.
     over the whole range); the sun agrees on 97.6% of visible texels.
   - Same day: every static prop has a light probe of its own, as in retail. Rocks and canyon walls that
     drew black in R5Reloaded now look like retail's (`F:/mrvn-light-ab/apex19/fr-sheet6.png`).
-  - Still open:
-    - the user has not looked at the new shots;
-    - a faint half-shadow on the outermost texel row of sharply bent patches.
+  - The half shadow on the outermost texel row of sharply bent patches was fixed on 28 December 2026.
 
 ### Materials, models and packaging
 
@@ -2066,7 +2068,10 @@ shadows and trigger touch also work.
     streamed from the starpak; `r5_dependencies.py --strict` finds nothing missing; it loads again after a retail map.
     A room with retail walls and props is sharper with the streaming file than without.
     Evidence: `F:/mrvn-light-ab/apex20/` (`own/a.png`, `own/b.png`, `lit.png`, `lit2.png`).
-  - Not covered: blended materials, and masked or glass materials on models.
+  - Two-layer materials, 28 December 2026: `albedo2` and `mask` in the manifest, `$vertexalpha` in the shader file
+    ([notes](RESPAWN_APEX_MATERIALS.md#two-layers-28-december-2026)). Checked in R5Reloaded (`F:/mrvn-light-ab/apex20/blend/`, sheet
+    `.local/respawn/apex19-review/blend2.jpg`).
+  - Not covered: masked or glass materials on models.
 - [x] **APEX-21 RPak version coverage and GUID collision checks** `[missing]`.
   - Done 26 December 2026: `r5_dependencies.py LEVEL` checks an installed level. World materials,
     static props and entity models must be in a loaded pak; every reference of a custom pak must
@@ -2260,6 +2265,8 @@ Goals:
     (`F:/mrvn-light-ab/fs04b/anim.png`, `s3anim.png`), packed by `build_map.py`. IK, root motion, autolayers and jiggle
     bones are refused; blends by pose parameter are unproven
     ([notes](RESPAWN_FLOWSTATE.md#animated-models-27-december-2026)).
+  - Not made for Flowstate, 28 December 2026: two-layer materials (Season 3 has them; here the map's pixel shader is the game's
+    one-layer sticker shader, so it needs a lit shader of our own), a minimap (the playlist turns it off) and the irradiance volume for models.
 - [ ] **FS-05 Mod packaging** `[partial]` (automated clean installation and
   removal pass; human installation remains open): a Flowstate mod (`mods.vdf`, playlist
   and level registration) that installs and uninstalls cleanly. Evaluate

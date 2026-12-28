@@ -191,6 +191,35 @@ static shaderInfo_t *OverlayShader(const shaderInfo_t *shader) {
 }
 
 
+/*
+    VertexAlpha()
+    The vertex alpha of brush faces and patches, which blends the layers of a two-layer material.
+    A material's own "$vertexalpha" sets it, evenly or by slope; then every brush whose material
+    says "$vertexalpha volume A" gives A to the vertices inside it. Only vertices hold alpha, so
+    patches blend finely and a large brush face from corner to corner.
+*/
+static void VertexAlpha(const entity_t &e, Shared::Mesh_t &mesh) {
+    const auto apply = [](const colorMod_t *mod, Shared::Vertex_t &vertex) {
+        bspDrawVert_t one{};
+        one.normal = vertex.normal;
+        for (Color4b &c : one.color) c = Color4b(vertex.colour[0], vertex.colour[1], vertex.colour[2], vertex.colour[3]);
+        ColorMod(mod, 1, &one);
+        for (int i = 0; i < 4; ++i) vertex.colour[i] = one.color[0][i];
+    };
+    if (const colorMod_t *mod = mesh.shaderInfo->colorMod; mod && mod->type != EColorMod::Volume)
+        for (Shared::Vertex_t &vertex : mesh.vertices) apply(mod, vertex);
+    for (const brush_t &brush : e.brushes) {
+        const auto side = std::find_if(brush.sides.begin(), brush.sides.end(), [](const side_t &side) {
+            return !side.bevel && side.shaderInfo && side.shaderInfo->colorMod && side.shaderInfo->colorMod->type == EColorMod::Volume; });
+        if (side == brush.sides.end() || !brush.minmax.test(mesh.minmax)) continue;
+        for (Shared::Vertex_t &vertex : mesh.vertices)
+            if (std::none_of(brush.sides.begin(), brush.sides.end(), [&](const side_t &side) {
+                    return !side.bevel && plane3_distance_to_point(side.plane, DoubleVector3(vertex.xyz)) > 1.0; }))
+                apply(side->shaderInfo->colorMod, vertex);
+    }
+}
+
+
 void Shared::MakeMeshes(const entity_t &e) {
     // Multiple entities can have meshes, make sure we clear before making new meshes
     Shared::meshes.clear();
@@ -519,6 +548,8 @@ void Shared::MakeMeshes(const entity_t &e) {
         patch = patch->next;
         mesh_index++;
     }
+
+    for (Shared::Mesh_t &mesh : Shared::meshes) VertexAlpha(e, mesh);  // recovered meshes bring their own
 
     ReadRecoveredMeshes(e, "_remap_mesh", mesh_index);
     ReadRecoveredMeshes(e, "_remap_props", mesh_index);

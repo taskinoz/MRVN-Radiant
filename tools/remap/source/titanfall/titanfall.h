@@ -447,6 +447,7 @@ namespace Titanfall {
         inline std::vector<uint16_t>              meshIndices;
         inline std::vector<Mesh_t>                meshes;
         inline std::vector<int>                   meshCompileFlags;
+        inline std::vector<const shaderInfo_t *>  meshShaders;  // beside meshCompileFlags
         inline std::vector<MeshBounds_t>          meshBounds;
         inline std::vector<MinMax>                meshBoxes;  // not a lump: each mesh's axis-aligned box
         inline std::vector<MaterialSort_t>        materialSorts;

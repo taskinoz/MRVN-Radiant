@@ -56,8 +56,17 @@ class ApexMaterials(unittest.TestCase):
         self.assertEqual(set(got), {'world/x/a'})
         self.assertEqual((got['world/x/a'][1]['blendStateMask'], got['world/x/a'][1]['$depthShadowMaterial']), ('0x5', '0x0'))
 
+    def test_two_layers(self):
+        got = records(albedo2='b.dds', mask='m.dds', mask_scale=4)
+        path, spec, buffer = got['world/x/a']
+        self.assertEqual((path, spec['shaderSet'], spec['textureSlotCount']), ('material/world/x/a_wldc.rpak', hex(am.BLENDED), 26))
+        self.assertEqual({k: spec['$textures'][k] for k in ('0', '16', '22', '25')}, {'0': 'albedo', '16': 'mask', '22': 'albedo2', '25': 'spec2'})
+        self.assertEqual((len(buffer), struct.unpack_from('<f', buffer, 140)[0]), (544, 4))
+        self.assertEqual(got['world/x/a_colpass'][1]['shaderSet'], hex(am.BLENDED))
+
     def test_bad_entries(self):
-        for entry in ({'emissive': 'e.dds', 'kind': 'masked'}, {'kind': 'water'}, {'colour': 'x'}):
+        for entry in ({'mask': 'm.dds'}, {'albedo2': 'b.dds', 'ao': 'o.dds'}, {'albedo2': 'b.dds', 'kind': 'masked'}, {'albedo2': 'b.dds', 'model': True},
+                      {'emissive': 'e.dds', 'kind': 'masked'}, {'kind': 'water'}, {'colour': 'x'}):
             with self.assertRaises(FormatError):
                 records(**entry)
 

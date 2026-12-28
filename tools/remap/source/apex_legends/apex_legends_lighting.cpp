@@ -36,6 +36,7 @@
 #include "../remap.h"
 #include "../bspfile_abstract.h"
 #include "miniz.h"
+#include "../respawn/shadow_casters.h"
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
@@ -43,6 +44,7 @@
 #include <array>
 #include <cstring>
 #include <map>
+#include <memory>
 
 /*
     EmitCubemaps
@@ -675,11 +677,73 @@ void ApexLegends::EmitShadowMeshes() {
         return t < owners.size() ? owners[t] : 0;
     };
 
+    // Only triangles the sun reaches are casters, and only props it reaches are in the CSM
+    // tree, as in retail (shadow_casters.h). Other props do not hide a prop: testing against
+    // the world alone gives retail's answer for 91-96% of the props of three Season 3 maps,
+    // counting props as well for 58%. Fitted; Respawn's compiler is not shipped.
+    // Worldspawn "_remap_all_shadow_casters" "1" keeps everything.
+    const bool allCasters = !entities.empty() && entities[0].intForKey("_remap_all_shadow_casters") != 0;
+    std::vector<std::unique_ptr<Respawn::Bake::TriangleSet>> worldCasters(slots);
+    std::unordered_map<int32_t, std::vector<char>> sunlit;  // opaque and alpha meshes, one flag per triangle
+    std::size_t hiddenTriangles = 0, shadedProps = 0;
+    const auto toBake = [](const Vector3 &v) { return Respawn::Bake::V3{v.x(), v.y(), v.z()}; };
+    const auto sunOf = [&](std::size_t slot) {
+        return slot < environments.size() ? LightDirection(*environments[slot].entity) : Vector3(0.5227f, 0.2733f, -0.8072f);
+    };
+    if (!allCasters) {
+        std::vector<int32_t> candidates = opaqueMeshes;
+        for (const auto &[sort, meshList] : alphaBySort) candidates.insert(candidates.end(), meshList.begin(), meshList.end());
+        for (int32_t m : candidates) sunlit[m].assign(ApexLegends::Bsp::meshes[m].triCount, 0);
+        for (std::size_t slot = 0; slot < slots; slot++) {
+            std::vector<std::array<Respawn::Bake::V3, 3>> opaque, alpha;
+            std::vector<std::pair<int32_t, uint32_t>> owners, alphaOwners;
+            for (std::size_t c = 0; c < candidates.size(); c++) {
+                const bool solid = c < opaqueMeshes.size();
+                const ApexLegends::Mesh_t &mesh = ApexLegends::Bsp::meshes[candidates[c]];
+                for (uint32_t t = 0; t < mesh.triCount && triangleComplete(mesh, t); t++) {
+                    if (triangleEnvironment(candidates[c], t) != slot) continue;
+                    const uint32_t first = mesh.triOffset + t * 3;
+                    (solid ? opaque : alpha).push_back({toBake(vertexOf(mesh, first, nullptr)), toBake(vertexOf(mesh, first + 1, nullptr)),
+                                                        toBake(vertexOf(mesh, first + 2, nullptr))});
+                    (solid ? owners : alphaOwners).emplace_back(candidates[c], t);
+                }
+            }
+            worldCasters[slot] = std::make_unique<Respawn::Bake::TriangleSet>(opaque);
+            const Respawn::Bake::V3 toSun = toBake(-sunOf(slot));
+            const auto test = [&](const std::vector<std::array<Respawn::Bake::V3, 3>> &triangles,
+                                  const std::vector<std::pair<int32_t, uint32_t>> &from) {
+                std::vector<char> lit(triangles.size(), 0);
+                Respawn::Bake::detail::parallelFor(triangles.size(), static_cast<unsigned>(std::max(1, numthreads)),
+                    [&](std::size_t i) { lit[i] = worldCasters[slot]->reached(triangles[i], toSun); });
+                for (std::size_t i = 0; i < triangles.size(); i++) {
+                    sunlit.at(from[i].first)[from[i].second] = lit[i];
+                    hiddenTriangles += !lit[i];
+                }
+            };
+            test(opaque, owners);
+            test(alpha, alphaOwners);
+        }
+    }
+    const auto isSunlit = [&](int32_t meshIdx, uint32_t t) { return allCasters || sunlit.at(meshIdx)[t]; };
+    // The corners, edge and face middles of the box, 8 units out, and its centre.
+    const auto sunReachesBox = [&](const MinMax &box, std::size_t slot) {
+        if (allCasters || !box.valid()) return true;
+        const Respawn::Bake::V3 toSun = toBake(-sunOf(slot));
+        for (int i = 0; i < 27; ++i) {
+            Vector3 p;
+            for (int axis = 0; axis < 3; ++axis) {
+                const int step = (axis == 0 ? i : axis == 1 ? i / 3 : i / 9) % 3;
+                p[axis] = step == 0 ? box.mins[axis] - 8.0f : step == 1 ? (box.mins[axis] + box.maxs[axis]) * 0.5f : box.maxs[axis] + 8.0f;
+            }
+            if (worldCasters[slot]->openFrom(toBake(p), toSun)) return true;
+        }
+        return false;
+    };
+
     shadowEnvironmentRanges.assign(slots, {});
     for (std::size_t slot = 0; slot < slots; slot++) {
         shadowEnvironmentRanges[slot].meshes[0] = static_cast<uint32_t>(ApexLegends::Bsp::shadowMeshes.size());
-        shadowEnvironmentRanges[slot].sun = slot < environments.size() ? LightDirection(*environments[slot].entity)
-                                                                         : Vector3(0.5227f, 0.2733f, -0.8072f);
+        shadowEnvironmentRanges[slot].sun = sunOf(slot);
 
         // Opaque: one shadow mesh per world mesh (drawType 1, no material),
         // positions in 0x7C with mesh-local uint16 indices in 0x7E.
@@ -690,7 +754,7 @@ void ApexLegends::EmitShadowMeshes() {
             MinMax shadowBounds;
             uint32_t shadowTriCount = 0;
             for (uint32_t t = 0; t < mesh.triCount && triangleComplete(mesh, t); t++) {
-                if (triangleEnvironment(meshIdx, t) != slot) continue;
+                if (triangleEnvironment(meshIdx, t) != slot || !isSunlit(meshIdx, t)) continue;
                 for (int k = 0; k < 3; k++) {
                     const uint32_t index = mesh.triOffset + t * 3 + k;
                     const uint16_t origIdx = ApexLegends::Bsp::meshIndices[index];
@@ -733,7 +797,7 @@ void ApexLegends::EmitShadowMeshes() {
             for (int32_t meshIdx : meshList) {
                 const ApexLegends::Mesh_t &mesh = ApexLegends::Bsp::meshes[meshIdx];
                 for (uint32_t t = 0; t < mesh.triCount && triangleComplete(mesh, t); t++) {
-                    if (triangleEnvironment(meshIdx, t) != slot) continue;
+                    if (triangleEnvironment(meshIdx, t) != slot || !isSunlit(meshIdx, t)) continue;
                     if (!alpha || lookup.size() + 3 > 65535) {
                         finish();
                         ShadowMesh_t entry = ZeroedRecord<ShadowMesh_t>();
@@ -785,7 +849,9 @@ void ApexLegends::EmitShadowMeshes() {
         for (const auto &[propIndex, bounds] : ApexLegends::Bsp::staticPropShadowBounds) {
             if (ApexLegends::Bsp::gameLumpProps.at(propIndex).flags & 0x10) continue;  // disableshadows
             const std::size_t owner = volumes.empty() || !bounds.valid() ? 0 : CasterEnvironment(volumes, (bounds.mins + bounds.maxs) * 0.5f);
-            if (owner == slot) casters.emplace_back(propBase + propIndex, bounds);
+            if (owner != slot) continue;
+            if (sunReachesBox(bounds, slot)) casters.emplace_back(propBase + propIndex, bounds);
+            else shadedProps++;
         }
         range.nodes[0] = static_cast<uint32_t>(ApexLegends::Bsp::csmAABBNodes.size());
         range.refs[0] = static_cast<uint32_t>(ApexLegends::Bsp::csmObjRefsTotal.size());
@@ -795,6 +861,8 @@ void ApexLegends::EmitShadowMeshes() {
     }
     ApexLegends::Bsp::csmNumObjRefsTotalForAabb.resize(lastInternal + 1);
 
+    if (hiddenTriangles) Sys_Printf("%9zu triangles left out of the shadow meshes: no sunlight reaches them\n", hiddenTriangles);
+    if (shadedProps) Sys_Printf("%9zu static props left out of the cascaded shadow tree: no sunlight reaches them\n", shadedProps);
     Sys_Printf("  %zu shadow meshes (%u tris, %u verts, %zu CSM nodes, %zu CSM refs)\n",
         ApexLegends::Bsp::shadowMeshes.size(), totalTriangles, totalVertices,
         ApexLegends::Bsp::csmAABBNodes.size(), ApexLegends::Bsp::csmObjRefsTotal.size());

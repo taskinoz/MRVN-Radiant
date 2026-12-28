@@ -971,6 +971,25 @@ static void ParseShaderFile(const char *filename) {
             } else if (striEqual(token, "$surfaceprop")) {
                 text.GetToken(false);
                 si->surfaceProp = token;  // VPhysics surface property; overrides the VMT
+            /* -----------------------------------------------------------------
+               $vertexalpha set A | slope X Y Z LOW HIGH | volume A
+               the share of a blend material's layers, see VertexAlpha() in bspfile_shared.cpp
+               ----------------------------------------------------------------- */
+            } else if (striEqual(token, "$vertexalpha")) {
+                text.GetToken(false);
+                const bool volume = striEqual(token, "volume"), slope = striEqual(token, "slope");
+                if (!volume && !slope && !striEqual(token, "set")) {
+                    Sys_Warning("Unknown $vertexalpha: \"%s\"\n", token);
+                } else {
+                    auto *mod = new colorMod_t{};
+                    mod->type = slope ? EColorMod::AlphaDotProductScale : EColorMod::AlphaSet;
+                    for (int i = 0; i < (slope ? 5 : 1) && TokenAvailable(); ++i) {
+                        text.GetToken(false);
+                        mod->data[i] = atof(token);
+                    }
+                    if (slope && mod->data[3] == mod->data[4]) mod->data[4] += 0.001f;
+                    si->colorMod = volume ? new colorMod_t{mod, EColorMod::Volume, {}} : mod;
+                }
             } else if (striEqual(token, "$compileflag")) {
                 text.GetToken(false);
                 if ( !ApplyShaderFlag(token, nullptr, nullptr, &si->compileFlags) ) {

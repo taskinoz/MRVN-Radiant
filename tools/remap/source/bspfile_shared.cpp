@@ -198,7 +198,20 @@ static shaderInfo_t *OverlayShader(const shaderInfo_t *shader) {
     says "$vertexalpha volume A" gives A to the vertices inside it. Only vertices hold alpha, so
     patches blend finely and a large brush face from corner to corner.
 */
-static void VertexAlpha(const entity_t &e, Shared::Mesh_t &mesh) {
+using AlphaVolume = std::pair<const brush_t *, const colorMod_t *>;
+
+// Looked up once for all meshes: a voxel map has hundreds of thousands of brushes and meshes by the thousand.
+static std::vector<AlphaVolume> AlphaVolumes(const entity_t &e) {
+    std::vector<AlphaVolume> volumes;
+    for (const brush_t &brush : e.brushes) {
+        const auto side = std::find_if(brush.sides.begin(), brush.sides.end(), [](const side_t &side) {
+            return !side.bevel && side.shaderInfo && side.shaderInfo->colorMod && side.shaderInfo->colorMod->type == EColorMod::Volume; });
+        if (side != brush.sides.end()) volumes.emplace_back(&brush, side->shaderInfo->colorMod);
+    }
+    return volumes;
+}
+
+static void VertexAlpha(const std::vector<AlphaVolume> &volumes, Shared::Mesh_t &mesh) {
     const auto apply = [](const colorMod_t *mod, Shared::Vertex_t &vertex) {
         bspDrawVert_t one{};
         one.normal = vertex.normal;
@@ -208,14 +221,13 @@ static void VertexAlpha(const entity_t &e, Shared::Mesh_t &mesh) {
     };
     if (const colorMod_t *mod = mesh.shaderInfo->colorMod; mod && mod->type != EColorMod::Volume)
         for (Shared::Vertex_t &vertex : mesh.vertices) apply(mod, vertex);
-    for (const brush_t &brush : e.brushes) {
-        const auto side = std::find_if(brush.sides.begin(), brush.sides.end(), [](const side_t &side) {
-            return !side.bevel && side.shaderInfo && side.shaderInfo->colorMod && side.shaderInfo->colorMod->type == EColorMod::Volume; });
-        if (side == brush.sides.end() || !brush.minmax.test(mesh.minmax)) continue;
+    for (const auto &[volume, mod] : volumes) {
+        const brush_t &brush = *volume;
+        if (!brush.minmax.test(mesh.minmax)) continue;
         for (Shared::Vertex_t &vertex : mesh.vertices)
             if (std::none_of(brush.sides.begin(), brush.sides.end(), [&](const side_t &side) {
                     return !side.bevel && plane3_distance_to_point(side.plane, DoubleVector3(vertex.xyz)) > 1.0; }))
-                apply(side->shaderInfo->colorMod, vertex);
+                apply(mod, vertex);
     }
 }
 
@@ -549,7 +561,8 @@ void Shared::MakeMeshes(const entity_t &e) {
         mesh_index++;
     }
 
-    for (Shared::Mesh_t &mesh : Shared::meshes) VertexAlpha(e, mesh);  // recovered meshes bring their own
+    const std::vector<AlphaVolume> alphaVolumes = AlphaVolumes(e);
+    for (Shared::Mesh_t &mesh : Shared::meshes) VertexAlpha(alphaVolumes, mesh);  // recovered meshes bring their own
 
     ReadRecoveredMeshes(e, "_remap_mesh", mesh_index);
     ReadRecoveredMeshes(e, "_remap_props", mesh_index);

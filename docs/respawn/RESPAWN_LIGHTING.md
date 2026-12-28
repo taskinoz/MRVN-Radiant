@@ -1707,7 +1707,7 @@ and sky together, and the sky's part has none.
 
 Water does bounce light: Angel City's quay is lit from the sunlit sea, though TEXTURE_DATA gives that water reflectivity 0.
 
-Evidence: `F:/mrvn-light-ab/angel/` (`wall.py`, `pool.py`, `topd.py` and its `t*.png`, `expo.py`, `pfade.py`, `ws.txt`), bakes
+Evidence: `F:/mrvn-light-ab/angel/` (`wall.py`, `pool.py`, `topd.py` and its `t*.png`, `expo.py`, `pfade.py`, `ws.txt`),
 captures `tf1cmp/run-g0`, `g1`, `g3`, bakes `co` (before), `s122` (now), `s120`, `s118`, `s116` in `F:/mrvn-light-ab/tf1cmp*/`, `cmpg.py`, `absl.py`.
 
 ## Cut-out world faces in the bake (28 December 2026)

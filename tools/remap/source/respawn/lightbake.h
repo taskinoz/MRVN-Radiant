@@ -586,6 +586,11 @@ struct Options {
     int bounces = 100;
     double bounceCell = 32.0;      // radiance grid cell size
     double bounceDistance = 0;  // gather ray length; 0: across the whole map, as retail's reach (TF2-13)
+    // Fade of the sun's first bounce (0: off). A sunlit texel of side L passes on K / (K + fade)
+    // of its light, K = L^3 / 32 * both cosines / distance squared. Fitted, not read from code:
+    // retail Titanfall 1 keeps the sun's bounce near a surface and loses it with distance, sooner
+    // the smaller the lit texels, while the sky's bounce carries on (RESPAWN_LIGHTING.md).
+    double sunBounceFade = 0;
     double rayOffset = 0.5;        // start rays off the surface along its normal
     unsigned threads = 0;          // 0: hardware concurrency
     // Edge-aware smoothing of the sampled (noisy, low-frequency) terms, in texels.
@@ -639,8 +644,9 @@ inline void parallelFor(std::size_t count, unsigned threads, const std::function
     side of a thin wall they actually hit.
 */
 class RadianceGrid {
-    // `sum` and `albedo` add up over the cell's samples; the first sample places its rays.
-    struct Cell { V3 sum, albedo, position, normal; double count = 0; };
+    // `sum`, `sun` (the part of `sum` the sun lights directly), `albedo` and `area` add up over
+    // the cell's samples; the first sample places its rays.
+    struct Cell { V3 sum, sun, albedo, position, normal; double area = 0, count = 0; };
     std::vector<Cell> m_cells;
     std::unordered_map<std::uint64_t, std::uint32_t> m_index;
     double m_size = 32;
@@ -661,7 +667,8 @@ public:
     explicit RadianceGrid(double size = 32) : m_size(size) {}
     bool empty() const { return m_cells.empty(); }
     std::size_t size() const { return m_cells.size(); }
-    void add(V3 p, V3 n, V3 radiance, V3 albedo = {}) {
+    // `sun`: the share of `radiance` that is the sun's; `area`: world area of the texel.
+    void add(V3 p, V3 n, V3 radiance, V3 albedo = {}, V3 sun = {}, double area = 0) {
         const auto [it, fresh] = m_index.try_emplace(binned(key(p, 0), bin(n)), std::uint32_t(m_cells.size()));
         if (fresh) {
             m_cells.emplace_back();
@@ -671,7 +678,21 @@ public:
         Cell& c = m_cells[it->second];
         c.sum = c.sum + radiance;
         c.albedo = c.albedo + albedo;
+        c.sun = c.sun + sun;
+        c.area += area;
         c.count += 1;
+    }
+    // Sunlight of cell `cell` that a gather at `from`, facing `n`, loses to Options::sunBounceFade
+    // when its ray lands at `point` on a surface facing `normal`.
+    V3 fadedSun(std::int32_t cell, V3 from, V3 n, V3 point, V3 normal, double fade) const {
+        if (!(fade > 0) || cell < 0) return {};
+        const Cell& c = m_cells[cell];
+        if (!(c.area > 0)) return {};
+        const V3 way = point - from;
+        const double square = std::max(dot(way, way), 1e-6);
+        const double cosines = std::max(0.0, dot(way, n)) * std::max(0.0, -dot(way, normal)) / square;
+        const double area = c.area / c.count, share = area * std::sqrt(area) / 32 * cosines / square;
+        return c.sun * (fade / ((share + fade) * c.count));
     }
     // The cell a gather ray lands in: the one at `p` facing `n`, else its fullest neighbour. -1: none.
     std::int32_t cellAt(V3 p, V3 n) const {
@@ -691,19 +712,21 @@ public:
         Replace each cell's direct radiance by the converged sum of up to `bounces - 1`
         further diffuse bounces, so that one gather from the grid holds them all. The rays
         are traced once; later bounces reuse the cells they hit. Returns the bounces done.
+        `trace(p, n, hits, lost)` may add to `lost` the radiance its rays do not carry.
     */
     template <class Trace>
     int solve(int bounces, int samples, Trace&& trace, unsigned threads) {
         if (bounces <= 1 || samples <= 0 || m_cells.empty()) return m_cells.empty() ? 0 : 1;
         const std::size_t count = m_cells.size(), rays = std::size_t(samples);
         std::vector<std::int32_t> hits(count * rays, -1);
-        detail::parallelFor(count, threads, [&](std::size_t i) { trace(m_cells[i].position, m_cells[i].normal, &hits[i * rays]); });
+        std::vector<V3> lost(count);
+        detail::parallelFor(count, threads, [&](std::size_t i) { trace(m_cells[i].position, m_cells[i].normal, &hits[i * rays], lost[i]); });
         std::vector<V3> direct(count), current(count), next(count);
         for (std::size_t i = 0; i < count; ++i) current[i] = direct[i] = m_cells[i].sum * (1.0 / m_cells[i].count);
         int done = 1;
         while (done < bounces) {
             detail::parallelFor(count, threads, [&](std::size_t i) {
-                V3 sum{};
+                V3 sum = lost[i] * -1.0;
                 for (std::size_t k = 0; k < rays; ++k)
                     if (const std::int32_t hit = hits[i * rays + k]; hit >= 0) sum = sum + current[hit];
                 const V3 albedo = m_cells[i].albedo * (1.0 / m_cells[i].count);
@@ -771,13 +794,16 @@ inline void gatherRays(V3 start, V3 n, const Occluders& occluders, int samples, 
 
 // Bounced light at a point: cosine-weighted gather from the radiance grid.
 inline V3 gatherBounce(V3 start, V3 n, const Occluders& occluders, const RadianceGrid& grid, int samples,
-                       double distance, std::uint32_t seed, bool sphere = false) {
+                       double distance, std::uint32_t seed, bool sphere = false, double sunFade = 0) {
     if (samples <= 0 || grid.empty()) return {};
     V3 sum{};
     gatherRays(start, n, occluders, samples, distance, seed, sphere, [&](int, V3 point, V3 normal) {
         V3 radiance;
-        if (grid.lookup(point, normal, radiance)) sum = sum + radiance;
+        if (!grid.lookup(point, normal, radiance)) return;
+        sum = sum + radiance;
+        if (sunFade > 0) sum = sum - grid.fadedSun(grid.cellAt(point, normal), start, n, point, normal, sunFade);
     });
+    if (sunFade > 0) sum = {std::max(sum.x, 0.0), std::max(sum.y, 0.0), std::max(sum.z, 0.0)};
     // Cosine-weighted estimator of irradiance / pi times pi: mean outgoing radiance.
     // A sphere gather averages both hemispheres, so it is doubled to match.
     return sum * ((sphere ? 2.0 : 1.0) / samples);
@@ -1364,12 +1390,24 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
     const int ambientSamples = std::max(1, options.ambientSamples);
     std::vector<std::vector<V3>> bakedSky(pages.size());
     RadianceGrid grid(options.bounceCell);
+    std::vector<double> texelArea(options.sunBounceFade > 0 ? charts.size() : 0);  // world area of one texel
+    for (std::size_t c = 0; c < texelArea.size(); ++c) {
+        double world = 0, texels = 0;
+        for (std::size_t t = 0; t + 2 < charts[c].triangles.size(); t += 3) {
+            const auto i0 = charts[c].triangles[t], i1 = charts[c].triangles[t + 1], i2 = charts[c].triangles[t + 2];
+            world += length(cross(charts[c].positions[i1] - charts[c].positions[i0], charts[c].positions[i2] - charts[c].positions[i0]));
+            const auto &a = charts[c].luxels[i0], &b = charts[c].luxels[i1], &d = charts[c].luxels[i2];
+            texels += std::abs((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]));
+        }
+        texelArea[c] = texels > 1e-9 ? world / texels : 0;
+    }
     std::atomic<std::size_t> charted{0}, realtime{0};
     for (std::size_t p = 0; p < pages.size(); ++p) {
         bakedSky[p].resize(samples[p].size());
         // Direct irradiance is consumed in page/texel order after this page's
         // workers join. Keep only one page of scratch, preserving grid sums.
         std::vector<V3> directLight(samples[p].size());
+        std::vector<V3> sunLight(options.sunBounceFade > 0 ? samples[p].size() : 0);  // the sun's part of it
         const std::size_t texels = std::size_t(pages[p].width) * pages[p].height;
 
         // Sky visibility (fraction of evenly spread rays that escape, and the light those let in)
@@ -1532,6 +1570,8 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                             }
                             masks[k] = encodeVisibility(fraction * cone);
                             directLight[i] = directLight[i] + light.intensity * (reach * fraction);
+                            if (light.type == LightType::Sun && !sunLight.empty())
+                                sunLight[i] = sunLight[i] + light.intensity * (reach * fraction);
                         }
                         if (used) {
                             if (options.hardwareSlots) std::memcpy(&word, slotIds.data(), 4);
@@ -1546,8 +1586,10 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                             const Light& light = lights[l];
                             if (!light.realtime || light.type != LightType::Sun || !litBy(light, environment)) continue;
                             const double reach = std::max(0.0, dot(n, -light.direction));
-                            if (reach > 0)
-                                directLight[i] = directLight[i] + light.intensity * (reach * visibility(s, l) / 255.0);
+                            if (!(reach > 0)) continue;
+                            const V3 arriving = light.intensity * (reach * visibility(s, l) / 255.0);
+                            directLight[i] = directLight[i] + arriving;
+                            if (!sunLight.empty()) sunLight[i] = sunLight[i] + arriving;
                         }
                     }
                 }
@@ -1559,8 +1601,9 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
             const auto& s = samples[p][i];
             if (s.chart < 0 || charts[s.chart].constant >= 0 || s.inside < 0 || s.buried) continue;
             const V3 a = charts[s.chart].albedo;
-            const V3 e = directLight[i];
-            grid.add({s.px, s.py, s.pz}, {s.nx, s.ny, s.nz}, {a.x * e.x, a.y * e.y, a.z * e.z}, a);
+            const V3 e = directLight[i], sun = sunLight.empty() ? V3{} : sunLight[i];
+            grid.add({s.px, s.py, s.pz}, {s.nx, s.ny, s.nz}, {a.x * e.x, a.y * e.y, a.z * e.z}, a,
+                     {a.x * sun.x, a.y * sun.y, a.z * sun.z}, texelArea.empty() ? 0 : texelArea[s.chart]);
         }
         // All slot references were encoded above; release them before the next
         // page's baked colour and direct-light arrays are allocated.
@@ -1615,10 +1658,14 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
         lap("prop reflectors");
     }
     if (options.bounceSamples > 0 && options.bounces > 1) {
-        const int done = grid.solve(options.bounces, options.bounceSamples, [&](V3 p, V3 n, std::int32_t* hits) {
-            gatherRays(p + n * options.rayOffset, n, occluders, options.bounceSamples, options.bounceDistance > 0 ? options.bounceDistance : far,
+        const int done = grid.solve(options.bounces, options.bounceSamples, [&](V3 p, V3 n, std::int32_t* hits, V3& lost) {
+            const V3 start = p + n * options.rayOffset;
+            gatherRays(start, n, occluders, options.bounceSamples, options.bounceDistance > 0 ? options.bounceDistance : far,
                        detail::hash(std::uint32_t(std::int64_t(p.x * 73 + p.y * 179 + p.z * 283))), false,
-                       [&](int k, V3 point, V3 normal) { hits[k] = grid.cellAt(point, normal); });
+                       [&](int k, V3 point, V3 normal) {
+                           hits[k] = grid.cellAt(point, normal);
+                           lost = lost + grid.fadedSun(hits[k], start, n, point, normal, options.sunBounceFade);
+                       });
         }, options.threads);
         std::fprintf(stderr, "[bakepass] %d bounces over %zu cells\n", done, grid.size());
         lap("bounce solve");
@@ -1635,7 +1682,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                 const V3 n{s.nx, s.ny, s.nz};
                 const V3 start = V3{s.px, s.py, s.pz} + n * options.rayOffset;
                 bounce[i] = gatherBounce(start, n, occluders, grid, options.bounceSamples, options.bounceDistance > 0 ? options.bounceDistance : far,
-                                         detail::hash(std::uint32_t(i * 2246822519u + p)));
+                                         detail::hash(std::uint32_t(i * 2246822519u + p)), false, options.sunBounceFade);
             }
         });
         // A few gather rays per texel are noisy; indirect light is smooth, so

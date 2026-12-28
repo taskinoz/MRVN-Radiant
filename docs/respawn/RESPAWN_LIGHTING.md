@@ -1643,9 +1643,8 @@ SKY A match, but only by accident: where the clouds lie does not correlate with 
 
 **What is left.**
 
-- Angel City's sunlit floors are still 1.9 times too bright in SKY A. The sun hides it in game. Two causes were ruled out on
-  28 December 2026: retail's bounce has no range limit (agreement keeps rising up to 2,000-4,000 units and does not fall
-  after, on three maps), and few visible rays miss remap's radiance grid (2-14%).
+- Angel City's sunlit floors were 1.9 times too bright in SKY A. Solved: see
+  [the sun's bounce fades](#titanfall-1-the-suns-bounce-fades-with-distance-28-december-2026).
 - Retail light passes through the back of single-sided surfaces. A hidden sheet under Angel City's ground
   sees the sky in retail and not in remap. Nothing visible depends on it.
 - TF1 BSPs hold each material's reflectivity (TEXTURE_DATA), and remap's agrees within 0.005 on the materials that cover
@@ -1654,6 +1653,62 @@ SKY A match, but only by accident: where the clouds lie does not correlate with 
 
 Evidence: `F:/mrvn-light-ab/tf1cmp/`, `tf1cmp-mp_fracture/`, `tf1cmp-mp_airbase/` (`f2/` builds, `run-*/` captures, `f2.png`
 sheets) and `F:/mrvn-light-ab/` (`meshray.py`, `litshade.py`, `cmpg.py`, `vs.py`, `kfit*.py`, `facmap.py`, `refl.py`, `bg0.py`).
+
+## Titanfall 1: the sun's bounce fades with distance (28 December 2026)
+
+Retail's SKY A holds the full bounce of the sky, but the sun's bounce only near the lit surface. remap carried both
+across the whole map. It is not special to Angel City: light gathered from retail's own lightmaps exceeds retail's
+SKY A by the sun's part on nearly all 28 maps.
+
+**Cleanest case, mp_box.** A plain wall lit almost only by one sunlit floor. Without a loss its light would be the
+same at every height. Retail's falls from the full value at the floor to the sky's part alone about 500 units up:
+
+| Height | 0-96 | 96-192 | 192-288 | 288-384 | 384-480 | 480-576 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Retail | 0.65 | 0.58 | 0.31 | 0.16 | 0.12 | 0.12 |
+| No loss | 1.00 | 1.04 | 0.92 | 0.92 | 0.89 | 0.86 |
+
+**What sets the reach** is the texel size of the *lit* surface. Below 24 units per texel nothing is left after about
+1,000 units; above 200 units per texel three quarters is left at 4,000. Seen from above, Angel City and Nexus (16-unit
+texels) keep the sun's bounce only in a strip of about 200 units along walls.
+
+**The rule in remap (fitted).** A sunlit texel of side L passes on K / (K + fade) of its light, with
+K = L^3 / 32 x both cosines / distance^2. Only the sun's first bounce fades. Worldspawn `_sunbouncefade` sets it: 1/16384 in
+Titanfall 1, 0 (off) elsewhere.
+
+- *Shape:* fitted to 26 maps, at points where the sun should dominate. Error 0.91 without it, 0.28 with it, 0.28 for maps
+  left out of the fit. Harmony Mines and Zone 18 get slightly worse.
+- *Strength:* the offline fit wants 1/256, which is too much in remap (Angel City and Fracture fall to about 0.6). It was
+  chosen from bakes of three maps at 0, 1/16384, 1/4096, 1/1024 and 1/256. The two values differ because the offline gather is not
+  remap's bake; that difference is not explained.
+
+SKY A over retail, where both have the same sky. "Sunlit": median and spread of the log ratio on surfaces in the sun. "Total": sum over
+texels with the same sky and sun:
+
+| Map | Sunlit before | now | Correlation before | now | Total before | now |
+| --- | --- | --- | --- | --- | --- | --- |
+| Angel City | 2.10, 0.99 | 1.14, 0.88 | 0.847 | 0.874 | 1.25 | 1.06 |
+| Fracture | 1.15, 0.71 | 0.85, 0.64 | 0.860 | 0.887 | 1.14 | 1.02 |
+| Airbase | 1.04, 0.54 | 1.00, 0.50 | 0.947 | 0.955 | 1.04 | 1.03 |
+
+**In game** (TFO, Angel City, 15 fixed cameras) the change cannot be seen: mean sRGB error against retail 0.0879 before, 0.0875 now.
+Direct sun covers it on the surfaces concerned. The gain is in the lightmap.
+
+**Not known: why.** No DLL or EXE of TF1, TFO, TF2 or R5Reloaded holds bake code, only lump readers, so the rule cannot be read from the games.
+Valve's public VRAD drops patch pairs whose area x form factor is under a limit (`MakeTransfer`,
+`TRANSFER_EPSILON`), which depends on size and distance in the same way, but its limit (1e-7) is far lower and applies to all light. A
+limit on the number of lit texels per point (64-90 nearest) fits mp_box better than the rule does, but no one number fits
+the other maps.
+
+**Ruled out as the cause:** the sun's stored strength (equals the entity's on 30 maps), surface colours, cloud masks (two maps with
+plain white masks show it too), clip brushes, props, averaging over patches, a second cosine, brightness, and any
+map setting (`worldspawn` and `light_environment` have none). The earlier note that the bounce has no range limit was wrong: it tested sun
+and sky together, and the sky's part has none.
+
+Water does bounce light: Angel City's quay is lit from the sunlit sea, though TEXTURE_DATA gives that water reflectivity 0.
+
+Evidence: `F:/mrvn-light-ab/angel/` (`wall.py`, `pool.py`, `topd.py` and its `t*.png`, `expo.py`, `pfade.py`, `ws.txt`), bakes
+captures `tf1cmp/run-g0`, `g1`, `g3`, bakes `co` (before), `s122` (now), `s120`, `s118`, `s116` in `F:/mrvn-light-ab/tf1cmp*/`, `cmpg.py`, `absl.py`.
 
 ## Cut-out world faces in the bake (28 December 2026)
 

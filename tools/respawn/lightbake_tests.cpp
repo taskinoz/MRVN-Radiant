@@ -262,7 +262,7 @@ int main() {
                         closed.add({u, side * 64, v}, {0, -side, 0}, {.1, .1, .1}, {.6, .6, .6});
                         closed.add({u, v, side * 64}, {0, 0, -side}, {.1, .1, .1}, {.6, .6, .6});
                     }
-            const auto trace = [&](V3 p, V3 n, std::int32_t* hits) {
+            const auto trace = [&](V3 p, V3 n, std::int32_t* hits, V3&) {
                 gatherRays(p + n * 0.5, n, sealed, 32, 1000, 0, false,
                            [&](int k, V3 point, V3 normal) { hits[k] = closed.cellAt(point, normal); });
             };
@@ -270,6 +270,20 @@ int main() {
             V3 radiance;
             require(done > 5 && closed.lookup({0, 0, -64}, {0, 0, 1}, radiance), "Bounces are iterated");
             require(near(radiance.x, 0.25, 0.01), "Bounces converge to e / (1 - albedo)");
+        }
+
+        // The sun's share of a cell fades by K / (K + fade), K = side^3 / 32 * cosines /
+        // distance squared; the rest of its light does not.
+        {
+            RadianceGrid grid(32);
+            grid.add({0, 0, 0}, {0, 0, 1}, {3, 3, 3}, {.5, .5, .5}, {2, 2, 2}, 1024);
+            const std::int32_t cell = grid.cellAt({0, 0, 0}, {0, 0, 1});
+            const auto lost = [&](double height, double fade) {
+                return grid.fadedSun(cell, {0, 0, height}, {0, 0, -1}, {0, 0, 0}, {0, 0, 1}, fade).x;
+            };
+            require(lost(160, 0) == 0, "No fade leaves the sun's bounce alone");
+            require(near(lost(160, 0.04), 1, 1e-9), "Half the sun's bounce is left where K equals the fade");
+            require(lost(16, 0.04) < 0.02 && lost(1600, 0.04) > 1.97, "The sun's bounce fades with distance");
         }
 
         // Titanfall 1 slot mode: the sun never takes a slot, unshadowed realtime

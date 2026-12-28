@@ -2352,7 +2352,13 @@ static float PropsBuried(const Vector3 &point, const Vector3 &n) {
 
 // Between texels a curved chart's position is a chord, which can dip under a
 // facet edge. Start such rays above the surface, so it does not shadow itself.
+// The outer texels lie on the rim itself: a ray from there passes the edge of the patch, or
+// starts in the brush beside it, which gave the row a half shadow. Start a quarter texel in.
 static Vector3 TexelRayStart(const SurfaceLightmap_t &surf, float x, float y, const Vector3 &n, float offset) {
+    if (!surf.texelPositions.empty()) {
+        if (surf.rect.width > 1) x = std::clamp(x, 0.25f, float(surf.rect.width) - 1.25f);
+        if (surf.rect.height > 1) y = std::clamp(y, 0.25f, float(surf.rect.height) - 1.25f);
+    }
     const Vector3 start = ComputeTexelWorldPos(surf, x, y) + n * offset;
     if (surf.texelPositions.empty() || !g_occluders) return start;
     constexpr float kLift = 4.0f;

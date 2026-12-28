@@ -62,6 +62,7 @@ namespace Titanfall2 {
     // With `standIn` a drawn model blocks the light instead, and the piece only marks solid space.
     void AddPropOccluderHull(const std::vector<Vector3> &points, const std::vector<std::array<int, 3>> &triangles, bool standIn = false);
     // A static prop's drawn model as a light blocker (Titanfall 1); returns its index.
+    Respawn::Bake::Cutout ImageCutout(const image_t &image);
     int AddPropOccluderModel(std::shared_ptr<const Respawn::Bake::TriangleMesh> mesh, const Matrix4 &transform);
     std::size_t PropOccluderHullCount();
     void EmitLevelInfo();

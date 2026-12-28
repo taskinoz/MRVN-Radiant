@@ -187,12 +187,7 @@ std::shared_ptr<const Respawn::Bake::TriangleMesh> DrawnModel(const char *model)
         if ((shader->compileFlags & C_ALPHASHADOW) && image->width > 0 && image->height > 0) {
             const auto [entry, isNew] = cutouts.try_emplace(shader, -1);
             if (isNew) {
-                Respawn::Bake::Cutout holes;
-                holes.width = image->width;
-                holes.height = image->height;
-                holes.solid.resize(std::size_t(image->width) * image->height);
-                for (std::size_t i = 0; i < holes.solid.size(); ++i) holes.solid[i] = image->pixels[i * 4 + 3] >= 128;
-                entry->second = mesh->addCutout(std::move(holes));
+                entry->second = mesh->addCutout(Titanfall2::ImageCutout(*image));
             }
             cutout = entry->second;
         }
@@ -229,6 +224,16 @@ const PropModel &LoadPropModel(const char *model) {
     if (g_game->bspVersion == 29) out.drawn = DrawnModel(model);
     return out;
 }
+}
+
+// Where an alpha-tested texture is solid.
+Respawn::Bake::Cutout Titanfall2::ImageCutout(const image_t &image) {
+    Respawn::Bake::Cutout holes;
+    holes.width = image.width;
+    holes.height = image.height;
+    holes.solid.resize(std::size_t(image.width) * image.height);
+    for (std::size_t i = 0; i < holes.solid.size(); ++i) holes.solid[i] = image.pixels[i * 4 + 3] >= 128;
+    return holes;
 }
 
 /*

@@ -513,7 +513,8 @@ Found while asking why the rebuilt Firing Range (APEX-19) looked darker and less
   function as Titanfall 2, `Titanfall::MeshTangents`. The rule is fitted to retail data.
 - **Tangent-space unlit (0x4A)** vertices get the tangent too. Their colour stays `0x00FFFF01`, the value on most retail ones.
 - Flowstate's client BSP is made from the same file, so it had both faults. Recompile Apex and Flowstate maps.
-- Colours come from recovered meshes (`.rsm`). Brushes and patches are opaque white: the editor has nowhere to paint alpha.
+- Colours come from recovered meshes (`.rsm`). Brushes and patches are white; the shader line `$vertexalpha`
+  sets their alpha ([how](RESPAWN_APEX_MATERIALS.md#two-layers-28-december-2026)).
 - **In game** (R5Reloaded, `F:/mrvn-light-ab/apex19/`, `p7`, `p8`, `shots/`): with retail's colours the sand is back in every view, with no
   crash. `compiler_regression.py` checks both fields.
 
@@ -551,7 +552,22 @@ retail's sky is 2.6-2.9 times the ambient on Kings Canyon and the Firing Range a
 level's sky picture, so set worldspawn `_cubemapsky "r g b"` to its linear colour. The Firing Range needs about
 `0.5 0.52 0.58`; without it the reflections of its main area were 2.7 times too dark.
 
-Not matched: retail leaves 22-28% of the props without flag 0x10 out of the shadow tree, by where the sun reaches; remap keeps all.
+**Shadow casters (28 December 2026).** Retail keeps out of the sun's shadow data what the sun cannot reach. Fitted on three
+maps, with retail's own geometry:
+
+| | Firing Range | Aqueduct | Party Crasher |
+| --- | --- | --- | --- |
+| Triangles the sun reaches that are in the shadow meshes | 97% | 90% | 87% |
+| Hidden triangles that are | 4% | 1% | 1% |
+| Props where the rule below gives retail's answer | 95.6% | 93.4% | 90.5% |
+
+A prop is in the tree if the sun reaches any of 27 points of its box, 8 units out. Only the world hides it: counting other props as
+blockers gives 58% on the Firing Range. remap now does the same; worldspawn `_remap_all_shadow_casters "1"` keeps everything.
+Regression: `apex-shadow-casters`.
+
+On the rebuilt Firing Range that leaves out 19,361 triangles and 798 props. Eight views in R5Reloaded show the same shadows
+as before (mean brightness within 2%; `F:/mrvn-light-ab/apex19/`, `p16` and `p17`, `after18.py`).
+A Flowstate test map draws its shadows as before too (`F:/mrvn-light-ab/fs08/run-fs2/`).
 
 **Light links of props (28 December 2026).** Fitted on 1,461 props of the Firing Range: each light's strength (intensity x
 falloff x cone) summed over the box corners that see it, strongest four. The set equals retail's on 55% of all matched props (36%

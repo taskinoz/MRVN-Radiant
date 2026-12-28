@@ -855,6 +855,49 @@ def tf1_drawn_shadow_fixture(folder, command, reports):
     reports.append({'game': 'titanfallonline', 'fixture': 'tf1-drawn-shadow', 'issues': []})
 
 
+def cutout_shadow_fixture(folder, command, reports, game):
+    """Alpha-tested world faces in the baked sun, as in retail: Titanfall 2's shadow has the
+    texture's holes, Titanfall 1's is solid unless the texture is mostly empty."""
+    import analyze_rtl
+    assets = folder.parent / 'assets'
+    (assets / 'textures/compat').mkdir(parents=True, exist_ok=True)
+    kinds = {'half': 64, 'sparse': 16}  # solid columns of 128
+    for kind, solid in kinds.items():
+        texels = b''.join(bytes((128, 128, 128, 255 if x < solid else 0)) for _ in range(64) for x in range(128))
+        (assets / f'textures/compat/cutout_{kind}.tga').write_bytes(struct.pack('<3B2HB4H2B', 0, 0, 2, 0, 0, 0, 0, 0, 128, 64, 32, 8) + texels)
+    (assets / 'shaders/cutouts.shader').write_text(''.join(
+        f'textures/compat/cutout_{kind}\n{{\n $shadertype LitBumpGeneric\n $compileflag alphashadow\n qer_editorimage textures/compat/cutout_{kind}.tga\n}}\n' for kind in kinds))
+    dark = {}
+    for kind, material in (('none', None), ('solid', 'bump'), ('half', 'cutout_half'), ('sparse', 'cutout_sparse')):
+        path = folder / f'cutout-shadow-{kind}.map'
+        path.write_text('{\n"classname" "worldspawn"\n"_bouncescale" "0"\n"_lightmapscale" "0.25"\n' + box((-512, -512, -16), (512, 512, 0), 'bump')
+                        + ('\n' + box((-256, -256, 64), (256, 256, 66), material) if material else '') + '\n}\n'
+                        + entity(classname='info_player_start', origin='0 -400 8')
+                        + entity(classname='light_environment', origin='0 0 300', angles='90 0 0', pitch='-90', _light='255 255 255 400', _ambient='90 90 90 100'), encoding='utf-8')
+        with path.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        bsp = path.with_suffix('.bsp')
+        if validate(bsp)['issues']:
+            raise RuntimeError(f'{game} cut-out shadow {kind}: {validate(bsp)["issues"]}')
+        world = analyze_rtl.Map(bsp)
+        dark[kind] = 0
+        for page, texels in world.texels().items():
+            floor = (abs(texels['pos'][:, 2]) < 1) & (texels['normal'][:, 2] > 0.9)
+            y, x = texels['y'][floor], texels['x'][floor]
+            _, w, h = world.headers[page]
+            if game == 'titanfallonline':
+                offset = sum(8 * a * b for _, a, b in world.headers[:page]) + 4 * w * h
+                dark[kind] += sum(world.sky[offset + 4 * (int(b) * w + int(a)) + 3] > 128 for a, b in zip(x, y))
+            else:
+                slots, seen = world.slots(page)
+                dark[kind] += int((((slots >= 0) & (seen > 128)).any(-1)[y, x] == 0).sum())
+    share = {kind: (dark[kind] - dark['none']) / max(dark['solid'] - dark['none'], 1) for kind in kinds}
+    expected = {'half': 1, 'sparse': 0.125} if game == 'titanfallonline' else {'half': 0.5, 'sparse': 0.125}
+    if dark['solid'] - dark['none'] < 100 or any(abs(share[kind] - expected[kind]) > 0.12 for kind in kinds):
+        raise RuntimeError(f'{game} cut-out shadow: dark texels {dark}, shares {share}')
+    reports.append({'game': game, 'fixture': 'cutout-shadow', 'issues': []})
+
+
 def refract_fixture(folder, command, reports):
     """Retail TF1 draws Refract materials (airbase, corporate) with unlit-TS vertices; other
     surfaces of that type become unlit, as R1Delta draws them black."""
@@ -2196,7 +2239,7 @@ def apex_probe_placement_fixture(folder, command, reports, game):
     box_centre = (-1120, 96)
     path = folder / 'apex-probe-placement.map'
     path.write_text(
-        '{\n"classname" "worldspawn"\n' + _tf2_light_class_room(-1024) + '\n' + _tf2_light_class_room(0) + '\n}\n'
+        '{\n"classname" "worldspawn"\n"_remap_all_shadow_casters" "1"\n' + _tf2_light_class_room(-1024) + '\n' + _tf2_light_class_room(0) + '\n}\n'
         + entity(classname='light_environment', origin='0 0 1024', pitch='-60', angles='60 30 0',
                  _light='255 255 255 50', _ambient='0 0 0 0')
         + entity(classname='light_spot', origin='-128 0 240', pitch='-90', angles='90 0 0', realtime='1',
@@ -2380,6 +2423,26 @@ def apex_bake_fixture(folder, command, reports, game):
         raise RuntimeError(f'Apex awning adds {shadow} sun-shadowed texels')
     reports.append({'game': game, 'fixture': 'apex-bake', 'issues': []})
 
+    # A steep arch, half of it in its own shadow. Its outer texels lie on the rim, where a ray slips
+    # past the edge: that row had a half shadow. Every texel of this map is fully lit or fully dark.
+    rows = [' '.join(f'( {x} {y} {h} {i/2} {j/2} )' for j, y in enumerate((-100, 0, 100)))
+            for i, (x, h) in enumerate(((0, 96), (64, 224), (128, 96)))]
+    path = folder / 'apex-bake-rim.map'
+    path.write_text('{\n"classname" "worldspawn"\n"_bouncescale" "0"\n{\npatchDef2\n{\ncompat/bump\n( 3 3 0 0 0 )\n(\n'
+                    + '\n'.join(f'( {r} )' for r in rows) + '\n)\n}\n}\n}\n'
+                    + entity(classname='light_environment', origin='0 0 900', angles='60 170 0', pitch='-60',
+                             _light='255 255 255 400', _ambient='0 0 0 0')
+                    + entity(classname='info_player_start', origin='0 -400 8'))
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    data, lumps = path.with_suffix('.bsp').read_bytes(), inspect(path.with_suffix('.bsp'))['lumps']
+    _, width, height = struct.unpack_from('<IHH', data, lumps[0x53]['offset'])
+    plane = data[lumps[0x62]['offset'] + width * height * 4:][:width * height * 4]
+    sun = [plane[i + 3] for i in range(0, len(plane), 4) if plane[i:i + 4] != bytes([128] * 4)]  # the fill of unused texels
+    if sun.count(255) < 100 or any(0 < value < 255 for value in sun):
+        raise RuntimeError(f'Apex patch rim: {sum(0 < value < 255 for value in sun)} half-shadowed texels, {sun.count(255)} lit')
+    reports.append({'game': game, 'fixture': 'apex-bake-rim', 'issues': []})
+
     # Large voxel imports request a coarse bake; this used to affect mesh UVs
     # while Apex silently continued baking at a fixed 16 units per texel.
     density_sizes = {}
@@ -2412,6 +2475,92 @@ def apex_bake_fixture(folder, command, reports, game):
     if not brush_meshes or any(origins[k] == (0xffff, 0xffff) or origins[k] in origins[:models[0][1]] for k in brush_meshes):
         raise RuntimeError(f'Apex brush entity meshes have no lightmap charts: {models} {origins}')
     reports.append({'game': game, 'fixture': 'apex-brush-lightmap', 'issues': []})
+
+
+def apex_vertex_alpha_fixture(folder, command, reports, game):
+    """"$vertexalpha" gives brush faces and patches the vertex alpha that blends a two-layer material:
+    evenly, by slope, and inside volume brushes, which draw nothing."""
+    assets = folder.parent / 'assets'
+    (assets / 'shaders').mkdir(parents=True, exist_ok=True)
+    (assets / 'shaders/vertexalpha.shader').write_text(
+        'textures/compat/alpha_even\n{\n $shadertype LitBumpGeneric\n $vertexalpha set 0.2\n}\n'
+        'textures/compat/alpha_slope\n{\n $shadertype LitBumpGeneric\n $vertexalpha slope 0 0 1 0.5 1\n}\n'
+        'textures/compat/alpha_volume\n{\n $compileflag nodraw\n $contentflag nonsolid\n $vertexalpha volume 0.6\n}\n')
+    path = folder / 'apex-vertex-alpha.map'
+    path.write_text('{\n"classname" "worldspawn"\n' + box((-1024, -1024, -16), (1024, 1024, 0), 'bump') + '\n'
+                    + box((-500, 0, 32), (-400, 100, 64), 'alpha_even') + '\n'
+                    + box((0, 0, 32), (100, 100, 64), 'alpha_slope') + '\n'
+                    + box((400, 0, 32), (500, 100, 64), 'bump') + '\n'
+                    + box((390, -10, 20), (410, 110, 80), 'alpha_volume') + '\n}\n'
+                    + entity(classname='info_player_start', origin='0 -400 8'), encoding='utf-8')
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    data, inventory = path.with_suffix('.bsp').read_bytes(), inspect(path.with_suffix('.bsp'))
+    lump = lambda i: data[inventory['lumps'][i]['offset']:][:inventory['lumps'][i]['length']]
+    points, normals = (list(struct.iter_unpack('<3f', lump(i))) for i in (0x03, 0x1E))
+    found = {}
+    for vertex in struct.iter_unpack('<2I2f4B2fI', lump(0x49)):
+        x, _, z = points[vertex[0]]
+        if z > 1:
+            kind = 'even' if x < -300 else 'slope' if x < 300 else 'inside' if x < 450 else 'outside'
+            if kind == 'slope':
+                kind = 'top' if normals[vertex[1]][2] > 0.9 else 'side'
+            found.setdefault(kind, set()).add(vertex[7])
+    if inventory['issues'] or found != {'even': {51}, 'top': {255}, 'side': {0}, 'inside': {153}, 'outside': {255}}:
+        raise RuntimeError(f'Apex vertex alpha: {inventory["issues"]} {found}')
+    reports.append({'game': game, 'fixture': 'apex-vertex-alpha', 'issues': []})
+
+
+def apex_shadow_casters_fixture(folder, command, reports, game):
+    """Apex shadow casters, as in retail: a prop on open ground and one under another prop are in the
+    CSM tree, one deep under a wide roof is not, and neither are the triangles of a pillar there.
+    "_remap_all_shadow_casters" keeps everything."""
+    models = folder.parent / 'assets/models/compat'
+    models.mkdir(parents=True, exist_ok=True)
+    faces = ((1, 2, 4, 3), (5, 7, 8, 6), (1, 5, 6, 2), (3, 4, 8, 7), (1, 3, 7, 5), (2, 6, 8, 4))
+    for name, size in (('caster_box', 16), ('caster_slab', 400)):
+        corners = [(x, z, -y) for x in (-size, size) for y in (-size, size) for z in (0, 32)]  # Y up
+        (models / f'{name}.obj').write_text(''.join(f'v {x} {y} {z}\n' for x, y, z in corners)
+                                            + ''.join(f'f {a} {b} {c}\nf {a} {c} {d}\n' for a, b, c, d in faces), encoding='ascii')
+    prop = lambda name, x, z: entity(classname='prop_static', model=f'models/compat/{name}.obj', origin=f'{x} 0 {z}')
+    found = {}
+    for name, extra in (('apex-shadow-casters', ''), ('apex-shadow-casters-all', '"_remap_all_shadow_casters" "1"\n')):
+        path = folder / f'{name}.map'
+        path.write_text('{\n"classname" "worldspawn"\n"_bouncescale" "0"\n' + extra
+                        + box((-2048, -1024, -32), (2048, 1024, 0), 'bump') + '\n'
+                        + box((256, -1024, 200), (2048, 1024, 216), 'bump') + '\n'  # wide roof
+                        + box((1184, -16, 8), (1216, 16, 160), 'bump') + '\n}\n'    # pillar under it
+                        + entity(classname='info_player_start', origin='0 -300 8')
+                        + entity(classname='light_environment', origin='0 0 600', angles='60 90 0', pitch='-60',
+                                 _light='255 255 255 400', _ambient='90 90 90 100')
+                        + prop('caster_box', -1000, 0) + prop('caster_slab', -1000, 128) + prop('caster_box', 1000, 0),
+                        encoding='utf-8')
+        with path.with_suffix('.log').open('wb') as log:
+            subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+        bsp = path.with_suffix('.bsp')
+        inventory = inspect(bsp)
+        if inventory['issues']:
+            raise RuntimeError(f'{name} inventory: {inventory["issues"]}')
+        data, lumps = bsp.read_bytes(), inventory['lumps']
+        payload = lambda i: data[lumps[i]['offset']:lumps[i]['offset'] + lumps[i]['length']]
+        prop_base = struct.unpack_from('<4I', payload(0x7B))[3]
+        tree = {i - prop_base for (i,) in struct.iter_unpack('<I', payload(0x64)) if i >= prop_base}
+        vertices = list(struct.iter_unpack('<3f', payload(0x7C)))
+        indices = [i for (i,) in struct.iter_unpack('<H', payload(0x7E))]
+        at = pillar = triangles = 0
+        for first, count, _, _ in struct.iter_unpack('<IIHH', payload(0x7F)):
+            for t in range(at, at + 3 * count, 3):
+                corner = [vertices[first + i] for i in indices[t:t + 3]]
+                pillar += all(1180 < p[0] < 1220 and 0 < p[2] < 170 for p in corner)
+                triangles += 1
+            at += 3 * count
+        found[name] = tree, pillar, triangles
+    (tree, pillar, count), (all_tree, all_pillar, all_count) = found.values()
+    if tree != {0, 1} or pillar or not 0 < count < all_count:
+        raise RuntimeError(f'Apex shadow casters: props {tree}, {pillar} pillar triangles, {count} of {all_count}')
+    if all_tree != {0, 1, 2} or not all_pillar:
+        raise RuntimeError(f'Apex shadow casters kept on request: props {all_tree}, {all_pillar} pillar triangles')
+    reports.append({'game': game, 'fixture': 'apex-shadow-casters', 'issues': []})
 
 
 def apex_shadow_environments_fixture(folder, command, reports, game):
@@ -2973,6 +3122,8 @@ textures/compat/trigger
             apex_alpha_shadow_fixture(folder, command, reports, game)
             apex_probe_placement_fixture(folder, command, reports, game)
             apex_probe_light_fixture(folder, command, reports, game)
+            apex_shadow_casters_fixture(folder, command, reports, game)
+            apex_vertex_alpha_fixture(folder, command, reports, game)
             apex_shadow_environments_fixture(folder, command, reports, game)
             apex_bake_fixture(folder, command, reports, game)
             apex_slot_overflow_fixture(folder, command, reports, game)
@@ -2990,6 +3141,7 @@ textures/compat/trigger
                 tf1_cubemap_fixture(folder, command, reports)
                 prop_light_fixture(folder, command, reports, game)
                 tf1_drawn_shadow_fixture(folder, command, reports)
+                cutout_shadow_fixture(folder, command, reports, game)
                 many_props_fixture(folder, command, reports, game)
                 water_props_fixture(folder, command, reports, game)
                 refract_fixture(folder, command, reports)
@@ -3296,6 +3448,7 @@ textures/compat/trigger
         if game == "titanfall2":
             streaming_fixture(folder, command, reports, game)
             prop_light_fixture(folder, command, reports, game)
+            cutout_shadow_fixture(folder, command, reports, game)
             lightmap_split_fixture(folder, command, reports, game)
             spot_cone_fixture(folder, command, reports, game)
             submodel_path = folder / 'submodel-bounds.map'

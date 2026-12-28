@@ -43,7 +43,8 @@ OPAQUE = {'wldc': {(): 0x4b0f3b4cbd009096, ('emissive',): 0x3df3a4b5c11c9b2d, ('
           'rgdp': {(): 0x36627716165fc7da, ('emissive',): 0x2a2db3a47af9b3d5, ('ao',): 0x75ab3c79b6cb8ee8, ('ao', 'cavity'): 0x5af500f3c9c15e2c,
                    ('ao', 'emissive'): 0x468a9cf884496adc},
           'sknp': {('ao', 'cavity'): 0x1d9fff314e152725}}
-MASKED, GLASS, UNLIT = 0xfc2837c74bbf8e0f, 0x95d38fbf7c157c89, 0x4bb66e658c241d1b
+MASKED, GLASS, UNLIT, BLENDED = 0xfc2837c74bbf8e0f, 0x95d38fbf7c157c89, 0x4bb66e658c241d1b, 0x4528ef4273f39c0e
+LAYER2 = {'mask': 16, 'albedo2': 22, 'normal2': 23, 'gloss2': 24, 'spec2': 25}  # and 0-3 for the first layer
 CUT_DEPTH, CUT_VSM = 0x20fb93c83343ae5c, 0xdd56d96d16400c93
 DEPTH_FIELDS = ('$depthShadowMaterial', '$depthPrepassMaterial', '$depthVSMMaterial', '$depthShadowTightMaterial')
 PASSES = ('shadow', 'prepass', 'vsm', 'shadow_tight')
@@ -62,10 +63,16 @@ def dds(data, srgb):
     return head + struct.pack('<5I', DXGI[kind], 3, 0, 1, 0) + b''.join(mips), width, height, [len(m) for m in mips]
 
 
-def constants(*args, emissive=(0, 0, 0)):
+def constants(*args, emissive=(0, 0, 0), mask_scale=None):
     """Season 3's buffer is the Season 30 one up to offset 528 and then shorter."""
     data = bytearray(uber_constants(*args)[:528])
     struct.pack_into('<3f', data, 372, *emissive)
+    if mask_scale is not None:  # what the retail two-layer materials of this shader set hold
+        struct.pack_into('<f', data, 140, mask_scale)
+        struct.pack_into('<3f', data, 388, *[0.038] * 3)
+        struct.pack_into('<4f', data, 404, *[1.0] * 4)
+        struct.pack_into('<3f', data, 432, *[0.038] * 3)
+        struct.pack_into('<4f', data, 480, 1.0, struct.unpack_from('<f', data, 484)[0], 0.5, 1 / 6)
     return bytes(data) + struct.pack('<f3I', 10, 0x80000000, 0xffffffff, 0xffffffff)
 
 
@@ -88,7 +95,13 @@ def code_depth(kind, two_sided):
 def materials(manifest):
     """{material: entry} -> [(asset path, record, constants, {slot: DDS key})]; textures are named by slot for now."""
     out = []
-    check_manifest(manifest, model_kinds=('opaque',))
+    for name, entry in manifest.items():
+        layers = isinstance(entry, dict) and set(entry) & {*LAYER2, 'mask_scale'}
+        if layers and (entry.get('model') or entry.get('kind', 'opaque') != 'opaque' or 'albedo2' not in entry
+                       or set(entry) & {'ao', 'cavity', 'emissive'}):
+            raise FormatError(f'{name}: a two-layer material needs "albedo2" and is an opaque map material without ao, cavity or emissive')
+    check_manifest({n: {k: v for k, v in e.items() if k not in LAYER2 and k != 'mask_scale'} if isinstance(e, dict) else e
+                    for n, e in manifest.items()}, model_kinds=('opaque',))
     for name, entry in sorted(manifest.items()):
         kind, model = entry.get('kind', 'opaque'), bool(entry.get('model'))
         kind_of = 'sknp' if entry.get('model') == 'animated' else 'rgdp' if model else 'wldc'
@@ -98,7 +111,8 @@ def materials(manifest):
         base = 0x56000020 if model else 0x72000000
         tint, glow = (v if isinstance(v, list) else [v] * 3 for v in (entry.get('intensity', 1), entry.get('emissive_intensity', 1)))
         buffer = constants(entry.get('opacity', 1), entry.get('alpha_test', 0.5) if kind == 'masked' else 0, tint,
-                           emissive=glow if 'emissive' in entry else (0, 0, 0))
+                           emissive=glow if 'emissive' in entry else (0, 0, 0),
+                           mask_scale=entry.get('mask_scale', 1) if 'albedo2' in entry else None)
         path = lambda n: f'material/{n}_{kind_of}.rpak'  # noqa: B023,E731
         plain = {SLOT_INDEX[s]: s for s in ('albedo', 'normal', 'gloss', 'spec')}
         add = lambda n, *a, **k: out.append((path(n), entry, record(n, (0, 0), surface, *a, kind=kind_of, **k), buffer))  # noqa: B023,E731
@@ -126,6 +140,9 @@ def materials(manifest):
             extra = tuple(s for s in extra if s != ('cavity' if 'cavity' in extra else 'ao'))
         sets = OPAQUE[kind_of][extra]
         slots = {**plain, **{SLOT_INDEX[s]: s for s in extra}}
+        if 'albedo2' in entry:
+            sets = BLENDED
+            slots.update({index: slot for slot, index in LAYER2.items()})
         count = max(slots) + 1
         add(name + '_colpass', sets, slots, count, base | two, depth_state=5, raster=raster, depth=depth)
         add(name, MASKED if kind == 'masked' else sets, slots, count, base | two | (CUT_OUT if kind == 'masked' else 0), raster=raster, depth=depth,
@@ -140,7 +157,7 @@ def build(manifest, root, name, output, repak, starpak=False, models=()):
     files, seen = [], {}
 
     def texture(slot, path):
-        key = (path.resolve(), slot in SRGB or slot == 'emissive')
+        key = (path.resolve(), slot.rstrip('2') in SRGB or slot == 'emissive')
         if key not in seen:
             asset = f'texture/{name}/{len(seen)}.rpak'
             data, width, height, sizes = dds(path.read_bytes(), key[1])
@@ -155,13 +172,15 @@ def build(manifest, root, name, output, repak, starpak=False, models=()):
             seen[key] = asset, (width, height)
         return seen[key]
 
-    white = output / 'white.dds'  # the game has no neutral occlusion or cavity texture
+    white, grey = output / 'white.dds', output / 'grey.dds'  # the game has no neutral occlusion, cavity or mask texture
     white.write_bytes(WHITE)
+    grey.write_bytes(WHITE[:128] + 4 * bytes((128, 128, 0, 0, 0, 0, 0, 0)))
     records = materials(manifest)
     for path, entry, spec, buffer in records:
         slots = {}
         for index, slot in spec['$textures'].items():
-            slots[index] = texture(slot, root / entry[slot] if slot in entry else white)[0] if slot in entry or slot in ('ao', 'cavity') else hex(SLOTS[slot])
+            own = root / entry[slot] if slot in entry else {'ao': white, 'cavity': white, 'mask': grey}.get(slot)
+            slots[index] = texture(slot, own)[0] if own else hex(SLOTS[slot.rstrip('2')])
         spec['$textures'] = slots
         spec['width'], spec['height'] = texture('albedo', root / entry['albedo'])[1]
         target = assets / path

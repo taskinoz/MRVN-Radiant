@@ -868,6 +868,64 @@ std::vector<Respawn::Bake::Options::Reflector> PropReflectors(double spacing, do
 }
 }
 
+/*
+    WorldCutouts()
+    The world's alpha-tested faces (grates, fences) as light blockers. Fitted to retail:
+    Titanfall 2's sun masks follow the holes. Texels behind grates and fences keep 10-55% of
+    the sun on nine maps, most of them partly lit. Titanfall 1's shade as if solid: on 28 maps a
+    ray through a hole of a grate or fence is as dark (0.9-1.0) as one through the metal, except
+    for textures that are mostly empty (Angel City's sails, 13% solid: 0.27; Fracture's hanging
+    wires: 0.17), whose holes count.
+*/
+static std::shared_ptr<const Respawn::Bake::TriangleMesh> WorldCutouts() {
+    auto out = std::make_shared<Respawn::Bake::TriangleMesh>();
+    if (Titanfall::Bsp::models.empty()) return nullptr;
+    const bool tf1 = g_game->bspVersion == 29;
+    std::map<const shaderInfo_t *, int> cutouts;  // -1: solid, -2: blocks nothing
+    const auto &model = Titanfall::Bsp::models.at(0);
+    const uint32_t end = Titanfall::Bsp::levelInfo.empty() ? model.meshCount
+        : std::min(model.meshCount, Titanfall::Bsp::levelInfo[0].firstDecalMeshIndex);
+    for (uint32_t m = model.firstMesh; m < model.firstMesh + end; ++m) {
+        const auto &mesh = Titanfall::Bsp::meshes.at(m);
+        const int flags = Titanfall::Bsp::meshCompileFlags.at(m);
+        if (!(flags & C_ALPHASHADOW) || (flags & (C_TRANSLUCENT | C_NODRAW)) || (mesh.flags & S_TRANSLUCENT) || IsSkyMesh(m)) continue;
+        const shaderInfo_t *shader = Titanfall::Bsp::meshShaders.at(m);
+        const auto [entry, isNew] = cutouts.try_emplace(shader, -1);
+        if (isNew) {
+            const image_t *image = shader->shaderImage;
+            if (image && image->pixels && image->width > 0 && image->height > 0 && !strEqual(image->name.c_str(), DEFAULT_IMAGE)) {
+                Respawn::Bake::Cutout holes = Titanfall2::ImageCutout(*image);
+                const auto solid = std::count(holes.solid.begin(), holes.solid.end(), std::uint8_t(1));
+                if (!tf1 || solid * 4 < std::ptrdiff_t(holes.solid.size())) entry->second = out->addCutout(std::move(holes));
+            } else if (!tf1) entry->second = -2;  // nothing says where it is solid
+        }
+        if (entry->second == -2) continue;
+        const auto base = Titanfall::Bsp::materialSorts.at(mesh.materialOffset).vertexOffset;
+        for (uint32_t t = 0; t < mesh.triCount; ++t) {
+            V3 points[3];
+            double uv[3][2];
+            for (int k = 0; k < 3; ++k) {
+                const auto v = base + Titanfall::Bsp::meshIndices.at(mesh.triOffset + t * 3 + k);
+                const auto take = [&](const auto &vertex) {
+                    const auto &xyz = Titanfall::Bsp::vertices.at(vertex.vertexIndex);
+                    points[k] = {xyz.x(), xyz.y(), xyz.z()};
+                    uv[k][0] = vertex.textureUV.x();
+                    uv[k][1] = vertex.textureUV.y();
+                };
+                switch (mesh.flags & 0x600) {
+                    case S_VERTEX_LIT_BUMP: take(Titanfall::Bsp::vertexLitBumpVertices.at(v)); break;
+                    case S_VERTEX_UNLIT: take(Titanfall::Bsp::vertexUnlitVertices.at(v)); break;
+                    case S_VERTEX_UNLIT_TS: take(Titanfall::Bsp::vertexUnlitTSVertices.at(v)); break;
+                    default: take(Titanfall::Bsp::vertexLitFlatVertices.at(v)); break;
+                }
+            }
+            out->add(points, uv, entry->second);
+        }
+    }
+    out->finish();
+    return out->size() ? out : nullptr;
+}
+
 std::size_t Titanfall2::PropOccluderHullCount() { return g_propOccluders.size(); }
 
 int Titanfall2::AddPropOccluderModel(std::shared_ptr<const Respawn::Bake::TriangleMesh> mesh, const Matrix4 &transform) {
@@ -994,8 +1052,7 @@ void Titanfall2::EmitLighting(const entity_t &world) {
                 continue;
             const int flags = side.shaderInfo->compileFlags;
             sky |= (flags & C_SKY) != 0;
-            // Alpha-tested surfaces would shadow as solid sheets here; their sun
-            // shadows come from the alpha-tested shadow meshes at run time.
+            // Alpha-tested surfaces would shadow as solid boxes here; WorldCutouts() adds their faces.
             translucent |= (flags & (C_TRANSLUCENT | C_ALPHASHADOW)) != 0;
             visible |= (flags & C_NODRAW) == 0;
         }
@@ -1071,6 +1128,11 @@ void Titanfall2::EmitLighting(const entity_t &world) {
     std::vector<Respawn::Bake::Brush>().swap(g_propOccluders);
     Respawn::Bake::Occluders lightmapOccluders(std::move(withProps));
     if (!g_propModels.empty()) Sys_Printf("%9zu static props shadow lightmap sun and bounce with their drawn model\n", g_propModels.size());
+    if (const auto cutouts = WorldCutouts()) {
+        Sys_Printf("%9zu alpha-tested world triangles shadow lightmap sun and bounce\n", cutouts->size());
+        const V3 axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        g_propModels.emplace_back(cutouts, V3{}, axes);  // last: probes name the props' own models by index
+    }
     lightmapOccluders.addModels(std::move(g_propModels));
     g_propModels.clear();
     const Respawn::Bake::Occluders occluders(std::move(brushes));
@@ -1177,10 +1239,9 @@ void Titanfall2::EmitLighting(const entity_t &world) {
             chart.albedo.z = std::min(0.95, chart.albedo.z * scale);
         }
     }
-    // The light props bounce back; without it they only absorb. Titanfall 1's reflect none: that
-    // brings the bounce on Angel City, Fracture and Airbase to retail's. Otherwise the mean
-    // colour of the props' textures on four retail maps (0.079-0.089).
-    const double propAlbedo = std::clamp(DoubleForKey(world, "_propalbedo", tf1 ? 0 : 0.08), 0.0, 0.95);
+    // The light props bounce back. Retail's reflect none, they only absorb: fitted on Angel City,
+    // Fracture and Airbase (Titanfall 1), Township, Stacks, Colony and Kodai (Titanfall 2).
+    const double propAlbedo = std::clamp(DoubleForKey(world, "_propalbedo", 0), 0.0, 0.95);
     const auto reflectors = PropReflectors(std::max(16.0, double(Shared::luxelSize)), propAlbedo);
     std::vector<PropTriangle>().swap(g_propTriangles);
     if (!reflectors.empty()) {  // also at 0: a ray that ends on a prop must not find the light of the ground beside it

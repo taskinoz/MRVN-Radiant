@@ -1110,9 +1110,9 @@ slope of mostly 0.7-1.3 (Colony, Kodai; `bakedper.py`), so the direct part is ri
 ### Bounced light
 
 - Bounces are solved on the radiance grid until they converge (worldspawn `_bounces` caps them).
-- Static props reflect as well as block (not in Titanfall 1, see
-  [below](#titanfall-1-against-retail-27-december-2026)): `_propalbedo`, default 0.08, the mean colour of the
-  props' textures (0.079-0.089 on four maps). It was 0.3, fitted to a wrong decode. TF2 leaves TEXTURE_DATA reflectivity
+- Static props block bounced light. In Titanfall 1 and 2 they reflect none
+  ([measured](#props-reflect-nothing-in-titanfall-2-either)); `_propalbedo` sets another share (0.08 is the mean colour of
+  props' textures on four maps, and was the default until 28 December 2026). TF2 leaves TEXTURE_DATA reflectivity
   at zero, so the BSP does not hold retail's values.
 - `_albedoscale` multiplies the world's reflectance (default 1).
 - A texel is buried when at least 5 of 8 rays first hit back faces.
@@ -1215,7 +1215,8 @@ too saturated in game, and retail's SKY A looked brighter than it is.
 
 - `_ambientscale` 0 (was 0.04). Retail Apex has no such fill either: half of the sky-lit texels on
   `mp_rr_canyonlands_staging` are exactly 0.
-- `_propalbedo` 0.08 (was 0.3): the props' mean colour.
+- `_propalbedo` 0.08 (was 0.3): the props' mean colour. Since 28 December 2026
+  [0](#props-reflect-nothing-in-titanfall-2-either).
 - A TF1/TF2 material without an editor image reflects 0.1 (was 0.5): the mean colour of the world
   materials on four TF2 maps is 0.076-0.131. Apex keeps 0.2, which was not measured.
 - Reflectance is the mean colour alone; `recovered_albedo.py --specular` makes the match worse.
@@ -1481,7 +1482,7 @@ light. Causes, all fixed:
 - Props blocked light but did not reflect it. In a map built from props, bounced light died on them.
   They now reflect with their material's average colour; worldspawn `_propalbedo` overrides it, and 0
   turns it off.
-- Glass, effects, foliage and grates blocked light. A god-ray model covered the whole range. Prop
+- Glass, effects, foliage and grates of props blocked light. A god-ray model covered the whole range. Prop
   materials with `$compileflag trans`, `alphashadow` or `nodraw` now let light through.
 - A recovered scene (`_remap_mesh`) did not block light in Apex.
 - Ground inside a rock was baked dark, and the dark bled into the visible ground beside it. Texels and
@@ -1500,6 +1501,10 @@ What is left of the difference has two known parts. The rebuilt scene is a crop,
 miss light from outside (19% of retail's light). And a strip of the lower range has a bluish light. That was
 realtime lights without a free slot, which remap dropped until 28 December 2026
 ([rule](RESPAWN_APEX_S3.md#realtime-light-slots-28-december-2026)). Deep indoor areas stay at 0.4-0.8.
+Corrected 28 December 2026: the crop is not why. It lacks 1% of the world's triangles. Retail's brightest spots down there are
+a ceiling and walls near `(32649 -2835 -29394)` and `(31831 -2551 -28925)`, with an orange light, and neither an entity nor a world
+light of the shipped BSP lies within 1,900 units. The likely reason is lamps that were only baked and are not listed in the BSP,
+so a rebuilt map cannot have them.
 
 The bake of this scene takes 11 minutes (6.5 before).
 
@@ -1638,7 +1643,9 @@ SKY A match, but only by accident: where the clouds lie does not correlate with 
 
 **What is left.**
 
-- Angel City's sunlit floors are still 1.9 times too bright in SKY A. The sun hides it in game.
+- Angel City's sunlit floors are still 1.9 times too bright in SKY A. The sun hides it in game. Two causes were ruled out on
+  28 December 2026: retail's bounce has no range limit (agreement keeps rising up to 2,000-4,000 units and does not fall
+  after, on three maps), and few visible rays miss remap's radiance grid (2-14%).
 - Retail light passes through the back of single-sided surfaces. A hidden sheet under Angel City's ground
   sees the sky in retail and not in remap. Nothing visible depends on it.
 - TF1 BSPs hold each material's reflectivity (TEXTURE_DATA), and remap's agrees within 0.005 on the materials that cover
@@ -1647,6 +1654,50 @@ SKY A match, but only by accident: where the clouds lie does not correlate with 
 
 Evidence: `F:/mrvn-light-ab/tf1cmp/`, `tf1cmp-mp_fracture/`, `tf1cmp-mp_airbase/` (`f2/` builds, `run-*/` captures, `f2.png`
 sheets) and `F:/mrvn-light-ab/` (`meshray.py`, `litshade.py`, `cmpg.py`, `vs.py`, `kfit*.py`, `facmap.py`, `refl.py`, `bg0.py`).
+
+## Cut-out world faces in the bake (28 December 2026)
+
+Fences, grates and foliage that are world faces (`$compileflag alphashadow`) did not shade the lightmap at all in either
+Titanfall. What retail does was measured at texels whose sun is blocked only by such a face:
+
+- **Titanfall 2** follows the holes. On nine maps those texels keep 10-55% of the sun, about what two layers of the texture let
+  through.
+- **Titanfall 1** treats them as solid. On 28 maps grates and most fences block 90-100%, also through the holes. The exceptions
+  are textures that are mostly empty: Angel City's sails (13% solid) block 27%, Fracture's hanging wires 17%.
+- **Apex S3** stores no sun shadow for world texels, so nothing changes.
+
+remap now follows this. For Titanfall 1 the holes count only when less than a quarter of the texture is solid; that limit is
+fitted, no code was found. Regression: `cutout-shadow`, both games.
+
+Rebuilt retail maps against retail. "Changed" are sampled texels whose sun shadow the new rule altered by more than 0.1:
+
+| | Angel City | Fracture | Airbase |
+| --- | --- | --- | --- |
+| Cut-out world triangles | 2,311 | 4,886 | 3,505 |
+| Changed texels, shadow error before | | 0.57 | 0.82 |
+| after | | 0.10 | 0.04 |
+| Retail in shadow, remap lit | 893 to 884 | 641 to 622 | 694 to 496 |
+
+On Angel City the texels behind only a cut-out went from an error of 0.36 to 0.24. Recompile maps that have fences or
+grates as world faces. The Titanfall 2 rule is checked by the fixture, not on a rebuilt retail map.
+
+### Props reflect nothing in Titanfall 2 either
+
+The same maps were baked with `_propalbedo` 0 and 0.08 (the default from 24 December 2026) and compared with retail's SKY A by
+32-unit cells: median ratio, and median absolute log error in brackets.
+
+| `_propalbedo` | Township | Stacks | Colony | Kodai |
+| --- | --- | --- | --- | --- |
+| 0.08 | 1.38 (0.87) | 1.26 (0.69) | 1.30 (0.66) | 1.08 (0.54) |
+| 0.02 | 1.22 (0.83) | 1.05 (0.60) | 1.14 (0.54) | 1.01 (0.51) |
+| 0 | 1.16 (0.83) | 0.97 (0.59) | 1.01 (0.43) | 0.98 (0.50) |
+
+So the default is 0 in both Titanfalls: props stop bounced light and give none back. By mean, SKY A is now 1.46, 1.13, 1.11 and 0.96 times
+retail's (1.62, 1.33, 1.18, 1.04 before). Apex props do reflect. The rule is fitted. In Northstar the change is too
+small to see: seven views of Colony have an error of 0.016-0.069 with 0 and 0.015-0.069 with 0.08 (`.local/respawn/parity/cap-pa.out`).
+(`pacmp.py`, `pafit.py`. The `.retail` files in `lighting-survey/dump` hold linearly decoded colours: do not compare with them.)
+
+Evidence: `F:/mrvn-light-ab/` (`alphaw2.py`-`alphaw6.py`, `aw*.txt`, `cutflags.py`, `cuteval.py`, `tf1cmp*/co/`).
 
 ## Remaining work
 

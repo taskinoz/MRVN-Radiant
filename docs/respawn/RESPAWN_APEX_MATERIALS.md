@@ -45,6 +45,31 @@ model with bones use `--external-assets`, type `sknp`, `material/NAME_sknp.rpak`
 [`stbsp` file](RESPAWN_TEXTURE_STREAMING.md) says the material is seen. Without it everything stays in memory, which is
 simpler for a few megabytes.
 
+## Two layers (28 December 2026)
+
+Sand over rock, dirt over concrete: retail's `_bm` materials. The manifest entry gets a second set of textures:
+
+```json
+"world/mymap/ground": {"albedo": "rock.dds", "normal": "rock_nml.dds", "albedo2": "sand.dds", "normal2": "sand_nml.dds",
+                       "mask": "ground_mask.dds", "mask_scale": 4, "surface": "sand"}
+```
+
+`albedo2` is required; `normal2`, `gloss2`, `spec2`, `mask` (BC4) and `mask_scale` (default 1, retail 1-5) are optional.
+It must be an opaque map material without `ao`, `cavity` or `emissive`.
+
+The vertex alpha chooses the layer: 0 is the first, 1 the second. Where it lies between, the mask moves the edge (a bright
+mask texel turns to the second layer sooner) and a higher `mask_scale` makes the edge sharper. The editor cannot paint
+alpha, so the shader file sets it:
+
+| Line in the shader | Alpha |
+| --- | --- |
+| `$vertexalpha set 0.4` | the same everywhere |
+| `$vertexalpha slope 0 0 1 0.5 1` | 0 where the surface's normal is up to 0.5 along `0 0 1`, 1 where it is 1: sand on flat ground |
+| `$vertexalpha volume 1` | for a brush with `$compileflag nodraw` and `$contentflag nonsolid`: 1 at every vertex inside it |
+
+Volumes go over the material's own line. Only vertices hold alpha, so use patches, or cut a large face up. Without any
+line the alpha is 1. Recovered meshes keep their own colours. Only Apex Season 3 was checked in game.
+
 ## How it draws
 
 The materials name shader sets of `mp_rr_desertlands_64k_x_64k.rpak` (World's Edge) by GUID, so the level loads that pak; the
@@ -56,11 +81,13 @@ stage tool adds it to the `PakList`. The pak itself holds nothing from the game.
 | opaque with ao | `94ab808cfb7edf5c` | `75ab3c79b6cb8ee8` | `beacon_concrete_plates_02` |
 | opaque with ao and cavity | `5265ab7b421d61b1` | `5af500f3c9c15e2c` | `drain_grate_wall_clean_01` |
 | opaque with emissive | `3df3a4b5c11c9b2d` | `2a2db3a47af9b3d5` | `dev_white_light` |
+| opaque, two layers | `4528ef4273f39c0e` | none | `_bm` ground materials |
 | masked | `fc2837c74bbf8e0f`, depth `20fb93c83343ae5c`, VSM `dd56d96d16400c93` | none | `metal_floor_holes_02` |
 | translucent | `95d38fbf7c157c89` | none | `ts_window01_dark` |
 | unlit | `4bb66e658c241d1b` | none | `toolsblack` |
 
-- Texture slots: 0 albedo, 1 normal, 2 gloss, 3 spec, 4 emissive, 5 ambient occlusion, 6 cavity.
+- Texture slots: 0 albedo, 1 normal, 2 gloss, 3 spec, 4 emissive, 5 ambient occlusion, 6 cavity. Two layers: 16 mask, 22-25 the second
+  layer's albedo to spec.
 - Skinned materials use set `0x1d9fff314e152725` of `common.rpak`, which reads albedo to spec, occlusion and cavity. World's Edge
   materials also name `0xc5f15ca4785bb3c5`, which is in neither that pak nor `common.rpak`; a model with it was not drawn at all.
   No neutral occlusion or cavity texture was found in the game, so the tool writes a white one; with a missing texture the load timed out.
@@ -88,4 +115,5 @@ Evidence on the maintainer's machine: `F:/mrvn-light-ab/apex20/own/` (`mkown.py`
 - Model materials can only be opaque.
 - No map shader set reads emissive and ambient occlusion together; the occlusion is left out. A cavity map needs an
   ambient occlusion map.
-- No blended (two-layer) materials, vertex colours or animated textures.
+- Two-layer materials are for Season 3 only: `flowstate_materials.py` rejects their keys.
+- No vertex tints or animated textures.

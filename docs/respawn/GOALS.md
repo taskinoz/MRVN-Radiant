@@ -2265,13 +2265,17 @@ Goals:
     props as opaque. Fixed for Season 3 too (`fs04/s3sheet.png`, R5Reloaded).
   - Closed 27 December 2026: animated models of our own play in the Season 30 client and in R5Reloaded
     (`F:/mrvn-light-ab/fs04b/anim.png`, `s3anim.png`), packed by `build_map.py`. IK, root motion, autolayers and jiggle
-    bones are refused; blends by pose parameter are unproven
+    bones are refused. A one-axis pose blend with two named clips interpolated
+    and returned to its starting position in game on 30 December 2026
+    (`F:/mrvn-light-ab/flowgaps/pose2/console.txt`). The converter warns when
+    every pose points to one clip. Define distinct `$animation` names before compiling
     ([notes](RESPAWN_FLOWSTATE.md#animated-models-27-december-2026)).
   - 30 December 2026. [Two-layer materials and the optional minimap](RESPAWN_FLOWSTATE.md)
     work in game. See `F:/mrvn-light-ab/flowgaps/blend1/run/` and
     `blendmaskmini2/run/` under the same evidence root. Both irradiance volume
-    qualities are generated, but the green control in `volgreen/run/` showed
-    no visible change on moving models. Their lighting remains unproven.
+    qualities are generated. Even with quality 2 and force 1, the green control
+    in `F:/mrvn-light-ab/flowgaps/volforcelategreen/run/` had no visible effect
+    on moving models. How the client enables volume lighting per model remains open.
 - [ ] **FS-05 Mod packaging** `[partial]` (automated clean installation and
   removal pass; human installation remains open): a Flowstate mod (`mods.vdf`, playlist
   and level registration) that installs and uninstalls cleanly. Evaluate

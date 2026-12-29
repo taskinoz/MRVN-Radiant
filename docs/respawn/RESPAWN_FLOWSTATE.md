@@ -244,6 +244,33 @@ is all zeros on 8 of the 11 maps read; World's Edge, Broken Moon and Storm Point
 
 Scripts: `F:/mrvn-light-ab/fs01` (`x.py` writes every client lump, `bc.py`, `pb.py`).
 
+**Volume writer, 30 December 2026.** `build_flowstate_map.py` emits all three temporary lumps
+when the BSP has light probes with references. `flowstate_irradiance.py` uses the converted
+44-byte probes, including their baked static lights. It puts a 128-unit margin around the reference
+positions, keeps the closest probe to each occupied cell's centre and fills empty cells from the
+nearest occupied cell in world units. This is an approximation, with no new visibility rays.
+It adds 27 MiB plus the header to the client temp pak.
+
+The model shader `14957e34bd6f67d9` checks both the camera's volume mode (byte 988) and the
+instance flag (byte 116) before sampling. Its bounds start at camera byte 976. The compressed
+path reads two textures, the high quality path four. Repacking the probe sets from Lobby,
+Quicklighting and Thunderdome and decoding with texconv gave BC6H versus half-float mean-light
+correlations 0.999, 0.990 and 0.997. Both qualities have the same BC7 sky bytes.
+Evidence in `F:/mrvn-light-ab/flowgaps/volume-comparison.txt` and `verify_volume.py`.
+
+The client loader at r5apex_dx12.exe +0x286CE0 (SHA-256
+`e9ec136e3e87f6535f2acf2d4be2ae56e847f471c5865a89e7bf9d6c1f29b87a`) reads
+`mod_irradiance_volume_quality` via +0x28D59C. At 0 or below it skips the volume, at 1
+it takes 0x1a, and at 2 or more it takes 0x1b. The two 16-byte descriptors begin at
+header offset 40. The first word selects one BC6H or three half-float textures, the
+third word is the stride to the next texture. BC7 follows the last one.
+
+In `F:/mrvn-light-ab/flowgaps/vol2/run` and `volgreen/run`, the packaged volume and a
+control with only its light replaced by bright green both loaded and captured six views.
+The harness flagged the deliberately unlit room (view 1) as black both times. Neither the
+player nor the animated post turned green. The writer is checked for loading. The game's
+per-instance selection of the volume for moving objects is still unproven.
+
 ## Materials
 
 `flowstate_materials.py` writes `matl`, `txtr`, `msnp`, `shds` and one `shdr` into an

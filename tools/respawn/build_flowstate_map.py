@@ -269,6 +269,9 @@ def client_lumps(lumps):
         if len(data) % PROBE_V47:
             raise FormatError('unexpected light probe size')
         out[PROBES] = season30_probes(data, lumps.get(PROBE_REFERENCES, b''), lumps.get(WORLD_LIGHTS, b''))
+        if out.get(PROBE_REFERENCES):
+            from flowstate_irradiance import volume
+            out.update(volume(out[PROBES], out[PROBE_REFERENCES]))
     for tree in TREES:
         # v47 indices are 22 bits under two flag bits; v52 reads 24 bits and has no flags.
         data = bytearray(out.get(tree, b''))

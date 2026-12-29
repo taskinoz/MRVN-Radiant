@@ -52,11 +52,15 @@ void ReadRecoveredMeshes(const entity_t &entity, const char *key, int &meshIndex
     };
     auto u32 = [&]() { uint32_t value; read(&value, 4); return value; };
     auto number = [&]() { float value; read(&value, 4); if (!std::isfinite(value)) Error("Nonfinite recovered mesh vertex"); return value; };
-    if (u32() != 0x314d5352) Error("Expected RSM1 recovered mesh %s", path);
+    const auto magic = u32();
+    const bool rooms = magic == 0x324d5352; // RSM2 adds a sky room per chart
+    if (!rooms && magic != 0x314d5352) Error("Expected RSM1 or RSM2 recovered mesh %s", path);
     const uint32_t count = u32();
     // Charts are lightmap islands, merged into far fewer BSP meshes later; this only bounds the file.
     if (count > 4u * 1024u * 1024u) Error("Too many recovered mesh charts");
     for (uint32_t m = 0; m < count; ++m) {
+        const auto room = rooms ? u32() : 0;
+        if (room > 1021) Error("Invalid recovered mesh sky room");
         const uint32_t length = u32();
         if (!length || length > 255) Error("Invalid recovered mesh material length");
         std::string material(length, '\0'); read(material.data(), length);
@@ -64,6 +68,7 @@ void ReadRecoveredMeshes(const entity_t &entity, const char *key, int &meshIndex
         const uint32_t nv = u32(), ni = u32();
         if (!nv || nv > 65535 || !ni || ni > 63000 || ni % 3) Error("Invalid recovered mesh counts");
         Shared::Mesh_t &mesh = Shared::meshes.emplace_back();
+        if (room && !entity.valueForKey("_viewportals")[0]) mesh.cellKey = static_cast<int>(room);
         mesh.shaderInfo = ShaderInfoForShader(material.c_str());
         Shared::Island_t island; island.mesh = meshIndex;
         for (uint32_t v = 0; v < nv; ++v) {

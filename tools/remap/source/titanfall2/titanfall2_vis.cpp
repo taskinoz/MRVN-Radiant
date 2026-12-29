@@ -446,6 +446,10 @@ void Titanfall2::EmitStaticProp(entity_t &e, int kind) {
 
     Shared::visRef_t &ref = Shared::visRefs.emplace_back();
 
+    if (e.valueForKey("_remap_sky_room")[0] && !entities[0].valueForKey("_viewportals")[0]) {
+        ref.cellKey = e.intForKey("_remap_sky_room");
+        ref.sharedWithWorld = e.boolForKey("_remap_sky_shared");
+    }
     ref.minmax = minmax;
     // TF2's object namespace reserves whole 64-entry blocks for non-sky world
     // meshes. Sky/submodel meshes do not occupy object-reference slots. Using

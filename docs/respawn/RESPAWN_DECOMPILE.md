@@ -41,7 +41,7 @@ validation still applies. These comparisons do not certify engine compatibility.
 | `scene.json` | Recovered render vertices and triangle indices, grouped by model/material chart; authoritative render source for native compilation |
 | `entities.json` | Partitioned entity keyvalues; authoritative only for preservation rebuilds |
 | `props.json` | Decoded static prop reference data used for comparison; edit MAP prop entities for compilation |
-| `assets/models/recovered/*.rsm` | Generated RSM1 binary interchange read by remap; regenerated from `scene.json` at compile time |
+| `assets/models/recovered/*.rsm` | Generated RSM1 or RSM2 binary interchange read by remap, regenerated from `scene.json` at compile time |
 | `assets/models/recovered/*.obj` | Radiant preview meshes with importer coordinate conversion; excluded from runtime entities |
 | `model_*.obj` | Diagnostic engine-coordinate meshes; no OBJ-edit import command is implemented |
 | `assets/shaders/recovered.shader` | Material names and basic shader kinds; no original texture images or RPAK materials |
@@ -115,12 +115,53 @@ Selected-record validation now rejects the out-of-range final reference before
 runtime. Five retail maps pass the updated validator. This original finding and
 the runtime isolation do not identify every internal engine structure.
 
+## Recovering 3D sky rooms (30 December 2026)
+
+Export again to get this data in an older project. With automatic visibility, remap
+keeps the source's sky rooms and puts the rest of the scene in one gameplay cell.
+The collision brushes alone hide parts of the drawn mesh if used as visibility
+walls. Explicit `_viewportals 0` still forces one cell, and `1` builds from brushes.
+
+The TF2 client names the network field `m_skybox3d.cellNum`. Its cell traversal
+is described in [the portal notes](RESPAWN_TRICOLL_PORTALS.md#native-visibility-cell-budget).
+The room layout comes directly from retail records. On 36 v37 maps, 35 have
+64 cameras between them and Live Fire Meadow has none. Each camera lands in
+a distinct flags-3 cell with no outgoing portals. The scale is already in
+`sky_camera`. Bounds and distances from that origin are poor ways to assign
+objects. Use the contiguous reference run of each cell's access root instead.
+
+- Worldspawn `_remap_sky_node_N` records are the original cell BSP in breadth-first
+  order with ordinary subtrees collapsed to leaf 0. A split stores four plane
+  coefficients, a leaf stores its new cell number. Each split consumes the next
+  pair of children. Stacks has two leaves for a single camera.
+- `_remap_sky_room` follows a prop through sorting. Relic's level vista also has
+  a gameplay reference, retained with `_remap_sky_shared`. Training's Glitch
+  room contains six world meshes and six props. For models with sky charts,
+  RSM2 adds a uint32 room number before each chart's material length, from
+  `sky_room` in the scene. Charts in different rooms cannot merge.
+- remap rebuilds the access trees with the new object indices. Nonempty sky
+  roots have infinite bounds. Rooms do not connect to the gameplay cell.
+
+The exported splits agree with retail at all 64 cameras and 105,000 random
+points. Native rebuilds of Coliseum (two cameras) and Stacks (one) keep the
+same sky props out of gameplay and pass record validation. Coliseum passes
+strict comparison. Stacks has the same brush bounds/contents comparison
+failure before and after this change, with all 63,254 collision triangles
+matching. The compiler regression `recovered-sky` checks a prop and world
+geometry through export and recompilation. In an isolated Northstar session,
+the renamed Stacks rebuild loaded and the sky drew behind the arena in four
+engine captures (`mp_lf_stacks/capture-compiled2/`).
+
+Local evidence in `F:/mrvn-light-ab/remapgaps/` includes `probe.log`,
+`sky_check.py`, `sky_check.txt`, `mp_coliseum/compiled/`,
+`mp_lf_stacks/compiled/`, `mp_lf_stacks/old/` and `reg1/results.json`.
+
 ## Remaining limits
 
 Original portal topology, lightmap atlas layout, opaque unknown records,
 tricoll acceleration/bevel semantics and every brush plane/material field are
-not reconstructed identically by scene compilation. Default visibility uses
-the compiler's single visible cell; preservation retains original portal data.
+not reconstructed identically by scene compilation. Only preservation retains
+the original gameplay portals.
 Collision triangle equality does not prove swept-hull edge behaviour. Native
 static prop export retains known placement fields, not every unknown header
 value. Game mode scripts, model/material assets, VPK/RPAK dependencies, navigation

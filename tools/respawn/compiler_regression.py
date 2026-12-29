@@ -187,6 +187,35 @@ def collision_portal_fixtures(folder, command, reports, game):
         reports.append({'game': game, 'fixture': name, 'issues': []})
 
 
+def recovered_sky_fixture(folder, command, reports):
+    """A recovered world must keep both charts and props in the camera's room."""
+    from decompile_bsp import compile_scene, decompile
+    path = folder / 'recovered-sky.map'
+    path.write_text(portal_fixture(closed=True).replace('"_viewportals" "1"', '') +
+                    entity(classname='info_player_start', origin='-128 0 64') +
+                    entity(classname='sky_camera', origin='128 0 64', targetname='skybox_cam_level') +
+                    entity(classname='prop_static', model='models/compat/sky.mdl', origin='128 0 64',
+                           _cullradius='8'))
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    project, output = folder / 'sky-project', folder / 'sky-roundtrip'
+    decompile(path.with_suffix('.bsp'), project)
+    compile_scene(project, output, command[0])
+    bsp = output / 'recovered-sky.bsp'
+    r = load_records(bsp, inspect(bsp))
+    room, play = (locate_cell(r, (x, 0, 64)) for x in (128, -128))
+    if len(r[107]) != 2 or r[107][room][2] != 3 or r[107][room][0] or connected(r, play, room):
+        raise RuntimeError('lost the isolated sky camera cell on recovery')
+    def objects(cell):
+        root = r[119][cell]
+        return {i for i, in r[120][root[10]:root[10]+root[5]]}
+    sky = objects(room)
+    prop = (r[123][0][2] + 63) & ~63
+    if prop not in sky or len(sky) < 2 or sky & objects(play):
+        raise RuntimeError('sky meshes or prop missing or visible in gameplay')
+    reports.append({'game': 'titanfall2', 'fixture': 'recovered-sky', 'issues': []})
+
+
 def collision_brush_merge_fixtures(folder, command, reports, game):
     first = triangle_prism(((0,0,64),(0,64,64),(64,64,64)),0,'compat/bump')
     second = triangle_prism(((0,0,64),(64,64,64),(64,0,64)),0,'compat/bump')
@@ -3424,6 +3453,8 @@ textures/compat/trigger
         leak_fixture(folder, command, reports, game)
         if game != "apexlegends":
             collision_portal_fixtures(folder, command, reports, game)
+            if game == 'titanfall2':
+                recovered_sky_fixture(folder, command, reports)
             collision_brush_merge_fixtures(folder, command, reports, game)
             collision_brush_bevel_fixture(folder, command, reports, game)
             collapsed_path = folder/'collapsed-patch.map'

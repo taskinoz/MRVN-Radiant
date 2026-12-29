@@ -17,6 +17,7 @@
 #include <string>
 #include <map>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
@@ -1107,7 +1108,7 @@ bool Titanfall2::PrepareVisibilityCells(const entity_t &world) {
     if (!g_multiCell || (chosen && !split)) return false;
     if (!chosen && world.valueForKey("_remap_mesh")[0]) {
         g_multiCell = false;
-        Sys_Printf("  one visibility cell: the brushes are a recovered map's collision, not its visible walls\n");
+        Sys_Printf("  one gameplay cell: the brushes are a recovered map's collision, not its visible walls\n");
         return false;
     }
     if (!chosen) {
@@ -1163,6 +1164,51 @@ bool Titanfall2::BuildChosenCells(const entity_t &world, const std::vector<MinMa
 
 static void EmitCells(const entity_t &world);
 
+// decompile_bsp keeps only the splits separating sky rooms. Children are
+// implicit in breadth-first order, so a MAP cannot introduce a cycle.
+static void EmitRecoveredRooms(const entity_t &world, int rooms) {
+    if (rooms < 1 || rooms >= int(Respawn::MaxVisibilityCells)) Error("Invalid recovered sky room count");
+    auto &nodes = B::cellBSPNodes_stub;
+    nodes.resize(1);
+    B::cells_stub.resize(rooms + 1, {0, B::cells_stub.front().portalCount, Titanfall::CellSky | Titanfall::CellSkybox, -1});
+    for (auto &portal : B::portals_stub) portal.cell = rooms + 2;
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const std::string key = "_remap_sky_node_" + std::to_string(i);
+        std::istringstream input(world.valueForKey(key.c_str()));
+        Plane3f p;
+        if (input >> p.a >> p.b >> p.c >> p.d) {
+            if (!input.eof() || nodes.size() >= 65535 || !std::isfinite(p.d)
+                || !(std::abs(p.a*p.a + p.b*p.b + p.c*p.c - 1) < 0.001f))
+                Error("Invalid recovered sky plane %s", key.c_str());
+            nodes[i] = {static_cast<int32_t>(PortalPlane(p)), static_cast<uint32_t>(nodes.size())};
+            nodes.resize(nodes.size() + 2);
+        } else {
+            std::istringstream leaf(world.valueForKey(key.c_str()));
+            uint32_t cell;
+            if (!(leaf >> cell) || !leaf.eof() || cell > uint32_t(rooms)) Error("Invalid recovered sky leaf %s", key.c_str());
+            nodes[i] = {-1, cell};
+        }
+    }
+    std::vector<std::vector<Shared::visRef_t>> refs(rooms + 1);
+    for (const auto &ref : Shared::visRefs) {
+        if (ref.cellKey > rooms) Error("Object references missing recovered sky room");
+        refs[std::max(0, ref.cellKey)].push_back(ref);
+        if (ref.sharedWithWorld && ref.cellKey > 0) refs[0].push_back(ref);
+    }
+    B::cellAABBNodes.resize(refs.size());
+    for (std::size_t i = 0; i < refs.size(); ++i) {
+        const auto access = Shared::MakeVisTree(std::move(refs[i]), 1e30f);
+        MinMax bounds = access.minmax;
+        if (bounds.mins.x() > bounds.maxs.x()) bounds.mins = bounds.maxs = Vector3(0);
+        else if (i) {
+            bounds.mins = Vector3(-std::numeric_limits<float>::infinity());
+            bounds.maxs = Vector3(std::numeric_limits<float>::infinity());
+        }
+        WriteAccessNode(access, i, bounds);
+    }
+    Sys_Printf("%9d recovered sky rooms beside one gameplay cell\n", rooms);
+}
+
 void Titanfall2::EmitVisibility(const entity_t &world) {
     ClearPortals();
     if (g_multiCell) {
@@ -1182,7 +1228,6 @@ void Titanfall2::EmitVisibility(const entity_t &world) {
     PortalGeometry geometry;
     // One actual cell, no fabricated portal quad. Sky apertures come from authored
     // sky brush faces.
-    B::cellBSPNodes_stub.push_back({-1, 0});
     Titanfall::Cell_t cell{0, 0, Titanfall::CellSky, -1};
     for (const brush_t &brush : world.brushes) for (const side_t &side : brush.sides) {
         if (side.bevel || side.winding.size() < 3 || !(side.compileFlags & C_SKY)) continue;
@@ -1193,8 +1238,13 @@ void Titanfall2::EmitVisibility(const entity_t &world) {
     if (B::portals_stub.size() > 65535) Error("Sky portal count exceeds 16 bits");
     cell.portalCount = B::portals_stub.size();
     B::cells_stub.push_back(cell);
-    MarkSkyCameraCells();  // warns: a single cell can't hold a 3D sky
-    Titanfall::EmitVisTree();
+    if (!world.valueForKey("_viewportals")[0] && world.valueForKey("_remap_mesh")[0] && world.valueForKey("_remap_sky_rooms")[0])
+        EmitRecoveredRooms(world, world.intForKey("_remap_sky_rooms"));
+    else {
+        B::cellBSPNodes_stub.push_back({-1, 0});
+        MarkSkyCameraCells();  // warns: a single cell can't hold a 3D sky
+        Titanfall::EmitVisTree();
+    }
     geometry.Finish();
 }
 

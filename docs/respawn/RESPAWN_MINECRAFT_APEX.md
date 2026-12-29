@@ -87,9 +87,56 @@ Built and checked in game on 1 December 2026 (`.local/respawn/minecraft-apex/sg-
 - **Compiler:** remap now puts `$compileflag trans` meshes in LEVEL_INFO's transparent range and sets flag 0x10 on their meshes and texture data, as all retail S0-S3 maps do. Every mesh used to be in the opaque range.
 - **Chests:** Java's chest sheet is rotated 180 degrees, its front is the last strip and its second cap is the top. The old layout put the dark lid interior on top and the latch on the back. Double chests now have half latches.
 - **Model lighting:** 0.2.0 was compiled with `-singlelightprobe`, so indoor chests were lit as if outdoors. The map now bakes 76,850 probes. The importer keeps only surface blocks, which leaves the ground hollow; on `_remap_preculled` worlds remap drops probes whose axis rays mostly hit nodraw sides (28,700 here), which otherwise turned nearby chests black. `_remap_probe_floor` (a fraction of the sky ambient; 0.03 here) keeps models in sealed caves visible.
-- **Bounced light (29 December 2026):** the importer now writes `_bouncescale 1`. With `0`, remap since 24 December (faint sky light stored as retail does) left rooms almost black: 0.35 and 0.07 of the old brightness in two indoor views, against 1.00 and 0.38 with bounces. Outdoors all builds agree within 5%. Caves stay darker than in the December 1 build. The bake takes 42 minutes instead of 1.
+- **Bounced light (29 December 2026)**. The importer writes `_bouncescale 1`. The bake takes 42 minutes instead of 1. The [darkest survey camera](#the-door2-survey-camera-30-december-2026) was inside a wall.
 - **Doors:** the four iron doors are `prop_door` entities with their own model (hinge on the origin, leaf along +Y, `rgdp` material, as native doors). Door 1 blocks a trace when closed, opens 95 degrees and clears it, and blocks again when closed. They take damage and break like other Apex doors. Not checked: opening with the use key.
 - **Cameras:** waiting-for-players has two views of the circle, and legend select plays in front of the cornucopia. Legend select needs `target_char_sel_camera_new` and `target_char_sel_pilot_new`. R5Reloaded's animated legend select hard-codes stock maps and fails on others that have those targets, so this map uses the standard one.
 - **Shared scripts:** the package hooks `sh_lootbin.gnut`, `cl_gamemode_survival.nut` and `sh_character_select_new.gnut`, each scoped to this map. Originals are kept in `chests/*.original.*`.
 
 Open: a second load in one client session is unchecked, because the harness's rendered-client mode times out on any second map (stock Aqueduct then Arena Composite too). The waiting screen shows the untranslated map name.
+
+## The door2 survey camera (30 December 2026)
+
+The reported 0.38 is one view into a ladder shaft. Comparing mean RGB in the
+R5Reloaded captures to the December 1 package gives 0.070 without bounce and
+0.384 with bounce for `door2`, against 0.352 and 0.995 for `double`. The
+corresponding ratios with bounce in linear Rec. 709 luminance are 0.387 and
+1.000. This comparison cannot establish the brightness of caves generally.
+
+The `door2` position (170, 1130, -180) and a point 60 units above it are
+**inside stone bricks** spanning X 144–192, Y 1104–1152. Looking along +Y
+sees through the back of the wall into the one-block shaft. The wall facing
+the camera at Y 1200 is dark even with a clear sample point inside the shaft.
+From each of three points a unit off that face, an independent box trace
+against the converted brushes blocked all 32,768 hemisphere rays within
+740 units. The two wall torches upstairs are behind spruce logs, the lit
+redstone torch below is behind wood or brick, and the lava is behind the
+sampled face. Neither package has a local light. The importer omits block
+emission, but no torch was lost between the two versions.
+
+**Why the old wall was brighter.** Before `32bbec6`, even zero sky visibility
+gave plane A the sky ambient times 0.04 times 0.4. With this map's ambient
+and the old linear encoder that predicts RGBM (141, 162, 174, 0), or 0.005400
+linear luminance under the engine's sRGB decode. This matches the old BSP.
+The current baker stores only local and reflected light here. Plane B gives
+zero sky and sun at both samples below. The 5,051-brush crop used the same
+materials and light environment as the full map.
+
+| Plane A linear luminance at triangle centre | (160, 1200, -128) | (176, 1200, -112) |
+| --- | ---: | ---: |
+| December 1 package | 0.005400 | 0.005400 |
+| Crop, bounce off | 0 | 0 |
+| Crop, bounce on, 96 units per luxel | 0.000313 | 0.000326 |
+| Crop, bounce on, 16 units per luxel | 0.000147 | 0.000155 |
+| Refreshed full BSP, 96 units per luxel | 0.000299 | 0.000316 |
+
+Keep the current bake. Finer sampling makes the shaft darker still. For
+a door check, stand outside at (168, 1416, -120) and face -Y. If the shaft
+needs a gameplay light, a map author could put a torch with a matching
+baked point light on the landing. No such light or global fill was added.
+
+Evidence in `F:/mrvn-light-ab/remapgaps/` includes `view_stats.log`,
+`section.log`, `raycheck.py`, `raycheck.log`, `crop/`, `planes.py`,
+`dec1.log` and `planes.log`. Input captures and refreshed BSP are under
+`F:/MRVN-custommaps-refresh-20261228/checks/apex-{old,new,new2}/` and
+`F:/MRVN-custommaps-refresh-20261228/build/minecraft-survival-games-apex-s3/`.
+The old BSP came from the local `.local/respawn/minecraft-apex/sg-v3/` package ZIP.

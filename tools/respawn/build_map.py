@@ -536,7 +536,8 @@ class Build:
                 raise BuildError('"own_models" need RePak (repak in tools.json)')
             server = apex_materials.build({}, self.map.parent, f'{self.level}_server', self.out / 'server', self.tools['repak'], False, own)
         result = build_flowstate_map.build_mod(self.bsp, self.name, name, package, server_rpak=server, title=self.title, materials=materials,
-                                               loadscreen=self.path('loadscreen'), own_models=own)
+                                               loadscreen=self.path('loadscreen'), own_models=own,
+                                               minimap=bool(materials) and self.settings.get('minimap', True))
         self.root = Path(result['mod'])
         self.level_in_game = result['level']
         mod = self.root / 'mod.vdf'

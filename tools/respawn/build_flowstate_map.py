@@ -269,6 +269,9 @@ def client_lumps(lumps):
         if len(data) % PROBE_V47:
             raise FormatError('unexpected light probe size')
         out[PROBES] = season30_probes(data, lumps.get(PROBE_REFERENCES, b''), lumps.get(WORLD_LIGHTS, b''))
+        if out.get(PROBE_REFERENCES):
+            from flowstate_irradiance import volume
+            out.update(volume(out[PROBES], out[PROBE_REFERENCES]))
     for tree in TREES:
         # v47 indices are 22 bits under two flag bits; v52 reads 24 bits and has no flags.
         data = bytearray(out.get(tree, b''))
@@ -325,7 +328,7 @@ def entity_partitions(bsp, lumps):
     return found
 
 
-def material_pak(manifest_path, level, lumps, own_models=()):
+def material_pak(manifest_path, level, lumps, own_models=(), minimap=None):
     """(map pak, starpak) from a flowstate_materials manifest that covers every material the map draws.
 
     own_models: folders with Season 3 models under mdl/, converted as those the manifest names."""
@@ -349,11 +352,11 @@ def material_pak(manifest_path, level, lumps, own_models=()):
         if not found:
             raise FormatError(f'{folder} has no mdl/*.rmdl')
         files.update(flowstate_props.read_files(found, folder))
-    return flowstate_materials.build_pak(manifest, manifest_path.parent, level, files, f'paks/Win64/{level}.starpak')
+    return flowstate_materials.build_pak(manifest, manifest_path.parent, level, files, f'paks/Win64/{level}.starpak', minimap)
 
 
 def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak=None, title=None, playlist='survival_dev', materials=None, loadscreen=None,
-              own_models=()):
+              own_models=(), minimap=False):
     if not re.fullmatch(r'[A-Za-z0-9]+\.[A-Za-z0-9]+', mod_id) or not re.fullmatch(r'[a-z0-9]+', name):
         raise FormatError('the mod id must be Author.Mod and the name lowercase letters and digits')
     slug = mod_id.lower().replace('.', '_')
@@ -362,9 +365,15 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
         raise FormatError('the title must be one plain line')
     lumps = read_bsp(bsp)
     partitions = entity_partitions(bsp, lumps)
+    picture = None
+    if minimap:
+        if not materials:
+            raise FormatError('a Flowstate minimap needs a materials manifest')
+        from build_minimap import flowstate_overview
+        picture, overview = flowstate_overview(bsp, level, own_models)
     stream = b''
     if materials:
-        map_rpak, stream = material_pak(materials, level, lumps, own_models)
+        map_rpak, stream = material_pak(materials, level, lumps, own_models, picture)
     elif own_models:
         raise FormatError('own models need a materials manifest that holds their materials')
     output.mkdir(parents=True, exist_ok=False)
@@ -378,6 +387,8 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
     if stream:
         put(f'paks/Win64/{level}.starpak', stream)
     permanent, temporary = client_paks(level, lumps, partitions)
+    if minimap:
+        permanent.append((f'resource/overviews/{level}.txt', overview))
     cubes, stream = cube_assets(level, cubemaps(lumps[PAKFILE])) if PAKFILE in lumps else ([], b'')
     star = f'paks/Win64/{level}_client_perm.starpak'
     put(f'paks/Win64/{level}_client_perm.rpak', wrap_rpak(permanent, 0, cubes, star))
@@ -440,7 +451,7 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
                 map_name                                "{title}"
                 loot_drones_spawn_count                 0
                 loot_drones_vault_key_count             0
-                disable_minimap                         1
+                disable_minimap                         {int(not minimap)}
 {screen}            }}
             gamemodes {{ survival {{ maps {{
                 {level}       1
@@ -450,7 +461,8 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
 }}
 ''')
     files = sorted(p.relative_to(mod).as_posix() for p in mod.rglob('*') if p.is_file())
-    return {'mod': str(mod), 'level': level, 'playlist': slug, 'cubemaps': len(cubes), 'client_lumps': len(permanent) + len(temporary) - len(partitions) - 1,
+    return {'mod': str(mod), 'level': level, 'playlist': slug, 'cubemaps': len(cubes), 'minimap': bool(minimap),
+            'client_lumps': sum(path.endswith('.bsp_lump.client') for path, _ in permanent + temporary),
             'files': files}
 
 
@@ -466,10 +478,12 @@ def main(argv=None):
     p.add_argument('--materials', type=Path, help='flowstate_materials.py manifest; replaces --map-rpak')
     p.add_argument('--loadscreen', type=Path, help='1920x1080 image for the loading screen')
     p.add_argument('--title')
+    p.add_argument('--minimap', action='store_true', help='draw and pack the minimap (needs --materials)')
     args = p.parse_args(argv)
     if args.materials and args.map_rpak:
         p.error('--materials replaces --map-rpak')
-    print(json.dumps(build_mod(args.bsp, args.mod_id, args.name, args.output, args.map_rpak, args.starpak, args.server_rpak, args.title, materials=args.materials, loadscreen=args.loadscreen), indent=2))
+    print(json.dumps(build_mod(args.bsp, args.mod_id, args.name, args.output, args.map_rpak, args.starpak, args.server_rpak, args.title,
+                               materials=args.materials, loadscreen=args.loadscreen, minimap=args.minimap), indent=2))
     return 0
 
 

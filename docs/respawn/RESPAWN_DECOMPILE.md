@@ -148,13 +148,23 @@ same sky props out of gameplay and pass record validation. Coliseum passes
 strict comparison. Stacks has the same brush bounds/contents comparison
 failure before and after this change, with all 63,254 collision triangles
 matching. The compiler regression `recovered-sky` checks a prop and world
-geometry through export and recompilation. In an isolated Northstar session,
-the renamed Stacks rebuild loaded and the sky drew behind the arena in four
-engine captures (`mp_lf_stacks/capture-compiled2/`).
+geometry through export and recompilation.
+
+In isolated Northstar sessions, renamed builds before and after the change
+drew the sky behind both arenas. At four matching Stacks views and three
+Coliseum views, at most 0.0242% and 0.0129% of pixels respectively changed
+by more than 40 in any channel. These views did not reproduce floating
+scenery on the old builds. The BSP checks establish the change in ownership.
+Stacks went from one to two cells and Coliseum from one to three. The
+lightmap lumps were byte-identical, and only the offset changed in the
+static prop game lump.
 
 Local evidence in `F:/mrvn-light-ab/remapgaps/` includes `probe.log`,
 `sky_check.py`, `sky_check.txt`, `mp_coliseum/compiled/`,
 `mp_lf_stacks/compiled/`, `mp_lf_stacks/old/` and `reg1/results.json`.
+See `sky_compare.log` for the paired captures in
+`mp_lf_stacks/capture-{old30,compiled2}/` and
+`mp_coliseum/capture-{col-old30,col30}/`.
 
 ## Remaining limits
 

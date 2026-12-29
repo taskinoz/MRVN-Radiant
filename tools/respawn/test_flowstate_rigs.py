@@ -107,6 +107,25 @@ class FlowstateRigs(unittest.TestCase):
         at, _, frames = struct.unpack_from('<3H', data, clip + 42)
         self.assertEqual((frames, struct.unpack_from('<3i', data, clip + at)), (4, (0, len(piece), 2 * len(piece))))
 
+    def test_pose_blend_keeps_distinct_clips_and_diagnoses_collapsed_source(self):
+        data = bytearray(sequence(width=2))
+        table, = struct.unpack_from('<i', data, 60)
+        first, second = struct.unpack_from('<2i', data, table)
+        struct.pack_into('<4f', data, 84, 0, 0, 1, 1)
+        body = second + struct.unpack_from('<i', data, second + 32)[0]
+        struct.pack_into('<H', data, body + 4, 246)
+        seq, uses, frames = fr.convert_sequence('lean', bytes(data), 3, 1)
+        self.assertEqual(fr.get(seq, '2h4f', 44), (0, -1, 0, 0, 1, 1))
+        self.assertEqual(fr.get(seq, '2B', 84), (2, 1))
+        self.assertEqual(fr.get(seq, '2f', fr.get(seq, 'H', 86)[0]), (0, 1))
+        self.assertEqual([p + 24 for p in fr.get(seq, '2H', fr.get(seq, 'H', 42)[0])], uses)
+        self.assertEqual([fr.get(seq, 'Q', p)[0] for p in uses], [g for g, _ in frames])
+        self.assertNotEqual(frames[0][1], frames[1][1])
+        struct.pack_into('<i', data, table + 4, first)
+        with self.assertWarnsRegex(UserWarning, r'same clip.*\$animation'):
+            _, _, frames = fr.convert_sequence('lean', bytes(data), 3, 1)
+        self.assertEqual(len(frames), 1)
+
     def test_what_is_left_out_is_refused(self):
         for at in (112, 116, 144, 148, 164, 188):
             data = bytearray(sequence())

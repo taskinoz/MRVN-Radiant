@@ -458,8 +458,32 @@ stops the server's script VM. A prop with `DefaultAnim` goes back to it when ano
   depth materials `code_private/depth_*_sknp`.
 - **Not converted, and refused with an error:** IK, autolayers, root motion, transition nodes, activity modifiers and jiggle
   bones. Materials are opaque and one-sided, without an emissive map.
-- **Blends by pose parameter are unproven.** The two-pose blend of the compiler's own example is converted, but stays
-  in its first pose here and on the Season 3 server, so the client conversion can't be judged.
+- **Blends by pose parameter** need distinct clip names. The local r5studiomdl compiler
+  gives inline SMDs the same implied name (`Parser::ImpliedAnimation` in `qc_parser.cpp`).
+  Its example's two slots both pointed at offset 512 in the source sequence. The converter
+  now warns when every pose names one clip. Define the clips first and recompile:
+
+```text
+$animation "lean_a" "upright.smd" fps 30 loop
+$animation "lean_b" "bent.smd" fps 30 loop
+$sequence "lean" {
+    "lean_a" "lean_b"
+    blend "lean_amount" 0 1
+    loop
+}
+```
+
+Start `Anim_PlayOnly("lean")` and call `SetPoseParameter(LookupPoseParameterIndex("lean_amount"), value)`
+on the prop. The named clips give source offsets 512 and 564 and converted offsets 120 and 168,
+each with its own frame asset (`F:/mrvn-light-ab/flowgaps/named.txt`).
+
+Checked 30 December 2026 in `F:/mrvn-light-ab/flowgaps/pose2/`. With the same sequence
+(index 3) playing, the server reported `lean_amount` 0, 0.5, 1, 0 and attachment X
+160.002, 165.144, 170.047, 160.002 (`console.txt`). In `run/view0.png` through
+`run/view3.png` the centre post stands straight, leans partway, leans fully, then
+stands straight again. The camera moves one unit between shots. The harness flagged
+similar views, with no errors. The inline-SMD control stayed at X 160.002 at all
+three parameter values (`../vol2/console.txt`). This covers a one-axis, two-clip blend.
 
 **Checked** (`F:/mrvn-light-ab/fs04b/`): RSX reads model, rig and sequences, and decodes the same frames from our Season 30
 pak as from the Season 3 one, byte for byte, for all five animations. In the Season 30 client the post bends and its shadow

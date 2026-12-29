@@ -1069,6 +1069,10 @@ check; only the TFO-specific gaps are listed here.
 
 ## 3. Titanfall 2 — Northstar (release 1.0)
 
+Recovered maps now preserve sky camera cells and shared object references.
+Checked against 36 retail maps. See [recovery notes](RESPAWN_DECOMPILE.md)
+and `F:/mrvn-light-ab/remapgaps/probe.log`. Northstar comparison remains open.
+
 Working today: v37 maps load and play. Baked, realtime, spot and `_pbr_falloff`
 lights render, one light class per room. Probes with per-environment isolation,
 CSM and alpha shadow meshes, cubemaps, and an opt-in 1,022-cell portal fixture
@@ -1698,6 +1702,10 @@ also work.
 
 ## 4. Apex Legends Season 3 — R5Reloaded (release 1.0)
 
+The [Survival Games cave investigation](RESPAWN_MINECRAFT_APEX.md) found an
+embedded camera and traced the older wall brightness to the former ambient
+floor. The bake is unchanged. See `F:/mrvn-light-ab/remapgaps/view_stats.log`.
+
 Working today: the S3 backend is in the compiler. The fixture room and a
 recovered `mp_box` render in the S3 client, with 14/14 native trace checks.
 Per-face lightmaps, realtime spots with smooth edges and aimed targets, prop sun
@@ -2257,8 +2265,11 @@ Goals:
     (`F:/mrvn-light-ab/fs04b/anim.png`, `s3anim.png`), packed by `build_map.py`. IK, root motion, autolayers and jiggle
     bones are refused; blends by pose parameter are unproven
     ([notes](RESPAWN_FLOWSTATE.md#animated-models-27-december-2026)).
-  - Not made for Flowstate, 28 December 2026: two-layer materials (Season 3 has them; here the map's pixel shader is the game's
-    one-layer sticker shader, so it needs a lit shader of our own), a minimap (the playlist turns it off) and the irradiance volume for models.
+  - 30 December 2026. [Two-layer materials and the optional minimap](RESPAWN_FLOWSTATE.md)
+    work in game. See `F:/mrvn-light-ab/flowgaps/blend1/run/` and
+    `blendmaskmini2/run/` under the same evidence root. Both irradiance volume
+    qualities are generated, but the green control in `volgreen/run/` showed
+    no visible change on moving models. Their lighting remains unproven.
 - [ ] **FS-05 Mod packaging** `[partial]` (automated clean installation and
   removal pass; human installation remains open): a Flowstate mod (`mods.vdf`, playlist
   and level registration) that installs and uninstalls cleanly. Evaluate

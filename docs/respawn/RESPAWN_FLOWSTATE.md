@@ -271,6 +271,20 @@ The harness flagged the deliberately unlit room (view 1) as black both times. Ne
 player nor the animated post turned green. The writer is checked for loading. The game's
 per-instance selection of the volume for moving objects is still unproven.
 
+**Quality controls.** Setting `+mod_irradiance_volume_quality 2` at client startup alongside
+`+mat_force_irradiance_volume 1` crashed before map load. The quality callback at +0x286F50
+called a null pointer at +0x286F54 (return address +0x286F5A, 1.109 seconds into
+`F:/mrvn-light-ab/flowgaps/volforcegreen/run/logs.txt`). Change quality **after spawn**.
+
+In `F:/mrvn-light-ab/flowgaps/vollategreen/`, the client script read back quality 0 before
+and 2 after the change, but force stayed 0. Starting with just the force setting and changing
+quality after spawn gave both values (`volforcelategreen/flowgaps_iv_before0_after2_force1.tga`,
+named by the script from the client cvars). Both runs captured four views, with only the
+unlit room flagged black. Even with force 1, the green-only volume left the player orange
+under the lamp and the post grey (view 2 mean RGB 117, 115, 110 against 117, 115, 110 in
+`vol2`, rounded, see `means.txt`). The force setting affects camera state. These runs do
+not establish what sets the model's `useIrradianceVolume` flag.
+
 ## Materials
 
 `flowstate_materials.py` writes `matl`, `txtr`, `msnp`, `shds` and one `shdr` into an
@@ -458,8 +472,32 @@ stops the server's script VM. A prop with `DefaultAnim` goes back to it when ano
   depth materials `code_private/depth_*_sknp`.
 - **Not converted, and refused with an error:** IK, autolayers, root motion, transition nodes, activity modifiers and jiggle
   bones. Materials are opaque and one-sided, without an emissive map.
-- **Blends by pose parameter are unproven.** The two-pose blend of the compiler's own example is converted, but stays
-  in its first pose here and on the Season 3 server, so the client conversion can't be judged.
+- **Blends by pose parameter** need distinct clip names. The local r5studiomdl compiler
+  gives inline SMDs the same implied name (`Parser::ImpliedAnimation` in `qc_parser.cpp`).
+  Its example's two slots both pointed at offset 512 in the source sequence. The converter
+  now warns when every pose names one clip. Define the clips first and recompile:
+
+```text
+$animation "lean_a" "upright.smd" fps 30 loop
+$animation "lean_b" "bent.smd" fps 30 loop
+$sequence "lean" {
+    "lean_a" "lean_b"
+    blend "lean_amount" 0 1
+    loop
+}
+```
+
+Start `Anim_PlayOnly("lean")` and call `SetPoseParameter(LookupPoseParameterIndex("lean_amount"), value)`
+on the prop. The named clips give source offsets 512 and 564 and converted offsets 120 and 168,
+each with its own frame asset (`F:/mrvn-light-ab/flowgaps/named.txt`).
+
+Checked 30 December 2026 in `F:/mrvn-light-ab/flowgaps/pose2/`. With the same sequence
+(index 3) playing, the server reported `lean_amount` 0, 0.5, 1, 0 and attachment X
+160.002, 165.144, 170.047, 160.002 (`console.txt`). In `run/view0.png` through
+`run/view3.png` the centre post stands straight, leans partway, leans fully, then
+stands straight again. The camera moves one unit between shots. The harness flagged
+similar views, with no errors. The inline-SMD control stayed at X 160.002 at all
+three parameter values (`../vol2/console.txt`). This covers a one-axis, two-clip blend.
 
 **Checked** (`F:/mrvn-light-ab/fs04b/`): RSX reads model, rig and sequences, and decodes the same frames from our Season 30
 pak as from the Season 3 one, byte for byte, for all five animations. In the Season 30 client the post bends and its shadow

@@ -28,6 +28,8 @@ runtime and feature. [Current results and open work](../respawn/GOALS.md)
 - [Map formats](map-formats.md) explains editable and compiled files and the
   differences between games.
 - [Compiler guide](compiler.md) explains `remap`, its options and its output.
+- [Engine limits](engine-limits.md) lists how big a map can get in each game, and what
+  to do when it is too big.
 
 Keep extracted game files local. Ship your original work and reference retail
 assets by name so the game can load them from the player’s installation.

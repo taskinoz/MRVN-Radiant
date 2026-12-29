@@ -70,11 +70,60 @@ def collision_owners(records):
     return result
 
 
-def render_components(records, model, pages, names):
+def sky_rooms(records):
+    """Keep the camera regions exactly, collapsing all ordinary leaves to cell zero."""
+    rooms = {i: n for n, i in enumerate(
+        (i for i, cell in enumerate(records[107]) if cell[2] & 2), 1)}
+    if not rooms:
+        return [], {}, set()
+
+    # Access roots cover contiguous runs, including their descendants. A prop
+    # can have both a gameplay and a sky reference (mp_relic02).
+    owners, ordinary = {}, set()
+    for i, root in enumerate(records[119][:len(records[107])]):
+        for ref, in records[120][root[10]:root[10]+root[5]]:
+            if i in rooms:
+                if owners.setdefault(ref, rooms[i]) != rooms[i]:
+                    raise FormatError('Object belongs to multiple sky rooms')
+            else:
+                ordinary.add(ref)
+
+    # Postorder without recursion, then breadth first so child pairs are
+    # implicit in the MAP. A room can have several disjoint BSP leaves.
+    tree, pending = {}, [0]
+    while pending:
+        i = pending[-1]
+        plane, child = records[106][i]
+        if plane == -1:
+            tree[i] = rooms.get(child, 0)
+        elif child not in tree or child+1 not in tree:
+            pending.extend(j for j in (child, child+1) if j not in tree)
+            continue
+        else:
+            a, b = tree[child], tree[child+1]
+            tree[i] = a if isinstance(a, int) and a == b else (plane, a, b)
+        pending.pop()
+    pairs = [['_remap_sky_rooms', str(len(rooms))]]
+    queue = collections.deque([tree[0]])
+    while queue:
+        if len(pairs) > len(records[106]):
+            raise FormatError('Expected a tree of visibility splits')
+        node = queue.popleft()
+        if isinstance(node, int):
+            value = str(node)
+        else:
+            plane, a, b = node
+            value = ' '.join(format(v, '.9g') for v in records[1][plane])
+            queue.extend((a, b))
+        pairs.append([f'_remap_sky_node_{len(pairs)-1}', value])
+    return pairs, owners, ordinary.intersection(owners)
+
+
+def render_components(records, model, pages, names, sky=None):
     """Split by shared vertex edges so disconnected atlas islands pack compactly."""
     result = []
     first, count = records[14][model][6:8]
-    for mesh in records[80][first:first+count]:
+    for mesh_id, mesh in enumerate(records[80][first:first+count], first):
         sort = records[82][mesh[-2]]
         kind = mesh[-1] & 0x600
         pool = records[{0:72, 0x200:73, 0x400:71, 0x600:74}[kind]]
@@ -122,14 +171,19 @@ def render_components(records, model, pages, names):
                         indices.append(local[index])
                 result.append({'material':names[sort[0]], 'kind':kind, 'flags':mesh[-1],
                                'vertices':vertices,'indices':indices})
+                if sky and mesh_id in sky:
+                    result[-1]['sky_room'] = sky[mesh_id]
     return result
 
 
 def write_mesh(path, meshes):
     path.parent.mkdir(parents=True,exist_ok=True)
     with path.open('wb') as stream:
-        stream.write(struct.pack('<4sI',b'RSM1',len(meshes)))
+        rooms = any(m.get('sky_room') for m in meshes)
+        stream.write(struct.pack('<4sI',b'RSM2' if rooms else b'RSM1',len(meshes)))
         for mesh in meshes:
+            if rooms:
+                stream.write(struct.pack('<I', mesh.get('sky_room', 0)))
             name = ('textures/'+mesh['material']).encode('ascii')
             if not 0 < len(name) <= 255 or len(mesh['vertices']) > 65535 or len(mesh['indices']) > 63000:
                 raise FormatError('Recovered mesh exceeds compiler limits')
@@ -224,7 +278,9 @@ def decompile(path, root):
     names = [strings[table[t[3]]:strings.index(0,table[t[3]])].decode('ascii').replace('\\','/').lower()
              for t in records[2]]
     pages = list(struct.iter_unpack('<I2H',payload(path,inv,83)))
-    scene = {'models':[render_components(records,m,pages,names) for m in range(len(records[14]))]}
+    sky_keys, sky, shared = sky_rooms(records)
+    scene = {'models':[render_components(records,m,pages,names,sky if m == 0 else None)
+                       for m in range(len(records[14]))]}
     (root/'scene.json').write_text(json.dumps(scene,separators=(',',':'))+'\n')
     owners = collision_owners(records)
     all_entities = [e for group in groups for e in group['entities']]
@@ -264,6 +320,8 @@ def decompile(path, root):
             warnings.append(f'Model {m} has no referring entity; exported mesh is retained separately')
         for e in entities:
             pairs = [[k,v] for k,v in e if k != 'model' and not k.startswith('_remap_')]
+            if m == 0:
+                pairs += sky_keys
             pairs += [['_remap_mesh',mesh_path],*contents_keys]
             map_entities.append(entity_text(pairs,primitives))
             pose = dict(e)
@@ -297,6 +355,11 @@ def decompile(path, root):
                   ['_remap_prop_levels',' '.join(map(str,(*p['cpu_levels'],*p['gpu_levels'])))],
                   ['_remap_prop_collision_add',str(p['collision_flags'][0])],
                   ['_remap_prop_collision_remove',str(p['collision_flags'][1])]]
+        ref = prop_base + p['index']
+        if ref in sky:
+            pairs.append(['_remap_sky_room', str(sky[ref])])
+            if ref in shared:
+                pairs.append(['_remap_sky_shared', '1'])
         if p['lighting_origin'] is not None:
             pairs += [['_remap_prop_lighting_origin',' '.join(map(str,p['lighting_origin']))]]
         map_entities.append(entity_text(pairs))

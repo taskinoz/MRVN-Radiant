@@ -99,6 +99,7 @@ namespace Shared {
         MinMax    minmax;
         uint16_t  index;  // index to mesh / model
         int       cellKey = -1;  // world mesh split to one visibility cell (Mesh_t::cellKey)
+        bool      sharedWithWorld = false;  // recovered sky prop also referenced by gameplay
     };
 
     struct visNode_t {

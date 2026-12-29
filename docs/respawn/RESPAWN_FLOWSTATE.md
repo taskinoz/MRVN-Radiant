@@ -271,6 +271,20 @@ The harness flagged the deliberately unlit room (view 1) as black both times. Ne
 player nor the animated post turned green. The writer is checked for loading. The game's
 per-instance selection of the volume for moving objects is still unproven.
 
+**Quality controls.** Setting `+mod_irradiance_volume_quality 2` at client startup alongside
+`+mat_force_irradiance_volume 1` crashed before map load. The quality callback at +0x286F50
+called a null pointer at +0x286F54 (return address +0x286F5A, 1.109 seconds into
+`F:/mrvn-light-ab/flowgaps/volforcegreen/run/logs.txt`). Change quality **after spawn**.
+
+In `F:/mrvn-light-ab/flowgaps/vollategreen/`, the client script read back quality 0 before
+and 2 after the change, but force stayed 0. Starting with just the force setting and changing
+quality after spawn gave both values (`volforcelategreen/flowgaps_iv_before0_after2_force1.tga`,
+named by the script from the client cvars). Both runs captured four views, with only the
+unlit room flagged black. Even with force 1, the green-only volume left the player orange
+under the lamp and the post grey (view 2 mean RGB 117, 115, 110 against 117, 115, 110 in
+`vol2`, rounded, see `means.txt`). The force setting affects camera state. These runs do
+not establish what sets the model's `useIrradianceVolume` flag.
+
 ## Materials
 
 `flowstate_materials.py` writes `matl`, `txtr`, `msnp`, `shds` and one `shdr` into an

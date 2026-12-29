@@ -453,6 +453,23 @@ prop's triangles on most axis rays, independent of winding) and picks each prop'
 the middle of its bounds. The compiler regression's probe fixture covers it. Same compiler for
 Apex Season 3.
 
+## Minimap (29 December 2026)
+
+`build_map.py --target flowstate` generates the minimap for maps with a materials manifest.
+Set `"minimap": false` in the build settings to disable it. With `build_flowstate_map.py` use
+`--materials ... --minimap`. No RePak step is needed for the image.
+
+The client loads `resource/overviews/<level>.txt` (r5apex_dx12.exe +0xC7A7F6, SHA-256
+`e9ec136e3e87f6535f2acf2d4be2ae56e847f471c5865a89e7bf9d6c1f29b87a`). A permanent
+`wrap` supplies it. The map pak contains the `uiia` image `ui_image/overviews/<level>.rpak`.
+The keys match the loose Aqueduct and District files. As in Season 3, scale counts 4096 units
+per full side at scale 1, regardless of image resolution. The playlist sets `disable_minimap 0`.
+
+Checked in `F:/mrvn-light-ab/flowgaps/blendmaskmini2/run/`. In views 0 and 1 the 4096-unit
+relief is about 45 pixels across and shifts 16 pixels left as the player moves 1400 units east.
+The same views show a BC4 stripe mask selecting the red and blue ground layers. Three captures,
+no harness errors. This checks the HUD, not the fullscreen map.
+
 ## Loading screen
 
 `build_flowstate_map.py --loadscreen IMAGE` (`flowstate_loadscreen.py`) writes

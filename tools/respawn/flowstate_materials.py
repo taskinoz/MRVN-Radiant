@@ -313,7 +313,7 @@ def check_manifest(manifest, model_kinds=('opaque', 'masked', 'translucent')):
                 raise FormatError(f'{name}: {key} is only for {owner} materials')
 
 
-def build_pak(manifest, root, namespace, models=None, star=''):
+def build_pak(manifest, root, namespace, models=None, star='', minimap=None):
     """(pak, starpak) of manifest: {material: {slot: DDS path}}; namespace makes our shader GUIDs unique.
 
     models: {name: (RMDL, VG) or (RMDL, VG, rig)}. star is the game path of the starpak; without it nothing is streamed."""
@@ -435,6 +435,10 @@ def build_pak(manifest, root, namespace, models=None, star=''):
             raise FormatError('models need a starpak')
         for name, files in sorted(models.items()):
             flowstate_props.add_model(pak, name, *files)
+    if minimap is not None:
+        from flowstate_loadscreen import add_image
+        pak.slabs += ((64, 16), (67, 16))
+        add_image(pak, minimap, f'overviews/{namespace}', (3, 4))
     if not pak.streams:
         pak.star = ''
     return pak.build(), starpak(pak.streams)[0] if pak.streams else b''

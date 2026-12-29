@@ -189,6 +189,26 @@ class FlowstateMapTests(unittest.TestCase):
                 with self.assertRaises(FormatError):
                     fs.build_mod(bsp, *bad, root / 'b')
 
+    def test_minimap_uses_mod_level(self):
+        from unittest.mock import patch
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            bsp = root / 'box.bsp'
+            bsp.write_bytes(bsp_bytes({0: b'{}\0'}))
+            manifest = root / 'materials.json'
+            manifest.write_text('{}')
+            with self.assertRaisesRegex(FormatError, 'manifest'):
+                fs.build_mod(bsp, 'Me.Map', 'box', root / 'a', minimap=True)
+            with patch('build_minimap.minimap', return_value=(Image.new('RGB', (32, 32)), (-2048, 2048, 4096), [])):
+                fs.build_mod(bsp, 'Me.Map', 'box', root / 'out', materials=manifest, minimap=True)
+            mod = root / 'out/Me-Map'
+            permanent = unwrap((mod / 'paks/Win64/mp_me_map__box_client_perm.rpak').read_bytes())
+            text = permanent[r'resource\overviews\mp_me_map__box.txt'].decode()
+            self.assertIn(r'minimap overviews\mp_me_map__box', text)
+            self.assertIn('scale 1\n', text)
+            self.assertRegex((mod / 'playlists_r5_patch.txt').read_text(), r'disable_minimap\s+0')
+
     def test_other_bsps_are_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'x.bsp'

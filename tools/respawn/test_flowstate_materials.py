@@ -208,6 +208,16 @@ class FlowstateMaterials(unittest.TestCase):
             with self.assertRaises(FormatError):
                 self.build({'m/x': {'model': 'animated', 'albedo': 'a.dds', **keys}})
 
+    def test_minimap_with_materials(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'a.dds').write_bytes(dds())
+            pak = Reader(fm.build_pak({'world/x': {'albedo': 'a.dds'}}, root, 'mp_test', minimap=Image.new('RGB', (64, 64)))[0])
+        row = pak.rows[-1]
+        self.assertEqual((row[0], row[16]), (fs.string_to_guid('ui_image/overviews/mp_test.rpak'), b'uiia'))
+        self.assertEqual(struct.unpack('<2I', pak.at(row[4], 40, 8)), (row[4], 64))
+        self.assertEqual(pak.at(row[4], 32, 8), struct.pack('<4H', 64, 64, 64, 64))
+
     def test_loading_screen(self):
         image = Image.new('RGB', (1920, 1080), (200, 30, 30))
         image.paste((20, 20, 220), (31, 0, 1920, 1080))

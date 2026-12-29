@@ -39,20 +39,26 @@ def tiles(pixels):
     return [bc1_block_encode(tile) for tile in out]
 
 
-def build_pak(image, level):
+def add_image(pak, image, name, slabs):
+    """Add a tiled uiia asset to a map or a standalone loading screen pak."""
     pixels = np.asarray(image.convert('RGB'), np.uint8)
-    if image.size != SIZE:
-        raise FormatError(f'the loading screen must be {SIZE[0]}x{SIZE[1]} pixels')
-    width, height = SIZE
+    width, height = image.size
     data = tiles(pixels)
     table = 4 * len(data)
-    pak = Pak(((64, 16), (67, 16)))
-    body = bytes(32) + struct.pack('<4H4I8x', width, height, width, height, 1, 64, 0, 0)
+    page = len(pak.pages) + 1
+    body = bytes(32) + struct.pack('<4H4I8x', width, height, width, height, page, 64, 0, 0)
     body += b''.join(struct.pack('<I', BC1_TILE << 24 | (table + 512 * i)) for i in range(len(data))) + b''.join(data)
     uv = -0.0, -0.0, 1, 1, -0.5 / width, -0.5 / height, 1 + 1 / width, 1 + 1 / height
-    header = pak.page(0, struct.pack('<2I2i8B2HI8f', 0, 0, -1, -1, 0, 0, 0xc3, 0, 0, 0, 0xff, 0xff, width, height, 0, *uv))
-    cpu = pak.page(1, body)
-    pak.asset(b'uiia', 2, string_to_guid(f'ui_image/loadscreens/{level}_widescreen.rpak'), header, cpu, [(cpu, 40)])
+    header = pak.page(slabs[0], struct.pack('<2I2i8B2HI8f', 0, 0, -1, -1, 0, 0, 0xc3, 0, 0, 0, 0xff, 0xff, width, height, 0, *uv))
+    cpu = pak.page(slabs[1], body)
+    pak.asset(b'uiia', 2, string_to_guid(f'ui_image/{name}.rpak'), header, cpu, [(cpu, 40)])
+
+
+def build_pak(image, level):
+    if image.size != SIZE:
+        raise FormatError(f'the loading screen must be {SIZE[0]}x{SIZE[1]} pixels')
+    pak = Pak(((64, 16), (67, 16)))
+    add_image(pak, image, f'loadscreens/{level}_widescreen', (0, 1))
     return pak.build()
 
 

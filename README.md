@@ -7,6 +7,8 @@
 
 The open-source, cross-platform level editor for Respawn Entertainment Source based games.
 
+The [map maker’s guide](docs/guide/README.md) covers building, testing and packaging your first map.
+
 MRVN-Radiant is a fork of NetRadiant-custom (GtkRadiant 1.4 &rarr; massive rewrite &rarr; 1.5 &rarr; NetRadiant &rarr; NetRadiant-custom &rarr; this)
 
 <div align=left>

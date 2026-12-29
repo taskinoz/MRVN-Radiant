@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from decompile_bsp import (collision_owners, decompile, entity_text, parse_entities,
-                           payload, rebuild, safe_path, write_mesh)
+                           payload, rebuild, safe_path, sky_rooms, write_mesh)
 from inspect_bsp import FormatError, inspect
 from repair_tf1_port import append
 from test_lighting import triangle_bsp
@@ -24,6 +24,23 @@ def scene_bsp(path):
 
 
 class DecompileTests(unittest.TestCase):
+    def test_sky_rooms_preserve_multiple_leaves_and_shared_prop(self):
+        # Two gameplay cells under the first child collapse. The other
+        # branch owns two sky rooms, with the first split across two leaves.
+        def root(start, count):
+            return (0, 0, 0, 0, 0, count, 0, 0, 0, 0, start)
+        records = {1: [(1, 0, 0, 16), (0, -1, 0, -32), (0, 0, 1, 8)],
+                   106: [(0, 1), (1, 3), (1, 5), (-1, 0), (-1, 1),
+                         (-1, 2), (2, 7), (-1, 3), (-1, 2)],
+                   107: [(0, 0, flag, -1) for flag in (1, 0, 3, 3)],
+                   119: [root(0, 2), root(2, 1), root(3, 2), root(5, 1)],
+                   120: [(i,) for i in (2, 65, 3, 65, 66, 67)]}
+        keys, owners, shared = sky_rooms(records)
+        self.assertEqual([v for _, v in keys], ['2', '1 0 0 16', '0', '0 -1 0 -32',
+                                                 '1', '0 0 1 8', '2', '1'])
+        self.assertEqual(owners, {65: 1, 66: 1, 67: 2})
+        self.assertEqual(shared, {65})
+
     def test_missing_level_info_is_rejected_with_format_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); source = root/'test.bsp'; scene_bsp(source)

@@ -864,9 +864,11 @@ Without a `_viewportals` key, maps get cells if they can (Apex too, since 26 Dec
 `"1"` requires cells: a native limit stops the compile. In automatic mode the map falls back
 to one cell and the log says why:
 
-- **Recovered maps** (worldspawn `_remap_mesh`). They draw an imported mesh; their brushes are
+- **Recovered maps** (worldspawn `_remap_mesh`). They draw an imported mesh. Their brushes are
   rough collision (`toolsclip`, `toolsblockbullets`) with parts of the mesh inside. On Stacks
-  in Northstar, cells built from them hid floors, crates and the sky.
+  in Northstar, cells built from them hid floors, crates and the sky. Since 30 December 2026
+  TF2 scene exports keep [separate 3D sky rooms](RESPAWN_DECOMPILE.md#recovering-3d-sky-rooms-30-december-2026)
+  beside this single gameplay cell.
 - **Maps over a native limit**, such as eight portal edges per vertex. Voxel maps (UMA, Glitch)
   did not fit in 1,022 cells until 25 December 2026; they now do.
 - **Maps without opaque structural brushes.**

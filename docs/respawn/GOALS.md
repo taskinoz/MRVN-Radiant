@@ -1071,7 +1071,9 @@ check; only the TFO-specific gaps are listed here.
 
 Recovered maps now preserve sky camera cells and shared object references.
 Checked against 36 retail maps. See [recovery notes](RESPAWN_DECOMPILE.md)
-and `F:/mrvn-light-ab/remapgaps/probe.log`. Northstar comparison remains open.
+and `F:/mrvn-light-ab/remapgaps/sky_compare.log`. Seven matched Northstar
+views on Stacks and Coliseum rendered correctly. The old builds did not
+show floating scenery at those angles. BSP checks confirmed prop isolation.
 
 Working today: v37 maps load and play. Baked, realtime, spot and `_pbr_falloff`
 lights render, one light class per room. Probes with per-environment isolation,

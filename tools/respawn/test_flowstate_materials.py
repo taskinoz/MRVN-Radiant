@@ -56,6 +56,24 @@ class FlowstateMaterials(unittest.TestCase):
                 (Path(folder) / name).write_bytes(data)
             return fm.build_pak(manifest, Path(folder), 'mp_test')[0]
 
+    def test_world_layers(self):
+        entry = dict(albedo='a.dds', albedo2='b.dds', normal2='n.dds', mask='m.dds', mask_scale=4)
+        pak = Reader(self.build({'world/x': entry}, {'a.dds': dds(), 'b.dds': dds(), 'm.dds': dds(b'ATI1'),
+                                                     'n.dds': dds(b'ATI2', block=16)}))
+        records = {r[0]: r for r in pak.rows}
+        textures = [r[0] for r in pak.rows if r[16] == b'txtr']
+        for suffix in ('', '_colpass'):
+            row = records[fs.string_to_guid(f'material/world/x{suffix}_wldc.rpak')]
+            self.assertEqual(pak.guids(row)[:9], [textures[0], *list(fm.SLOTS.values())[1:4], textures[1], textures[2],
+                                                  fm.SLOTS['gloss'], fm.SLOTS['spec'], textures[3]])
+            self.assertEqual(struct.unpack_from('<f4xf', pak.at(row[4], 16, 592), 140), (4, 1))
+        self.assertIn(b'COLOR', pak.pak)
+        for extra in ({'kind': 'masked'}, {'model': True}, {'ao': 'a'}, {'mask_scale': 0}, {'mask_scale': float('nan')}):
+            with self.assertRaises(FormatError):
+                fm.check_manifest({'world/x': {**entry, **extra}})
+        with self.assertRaises(FormatError):
+            fm.check_manifest({'world/x': dict(albedo='a', mask='m')})
+
     def test_pak_is_consistent(self):
         pak = Reader(self.build({'world/x/brick': {'albedo': 'a.dds', 'normal': 'n.dds', 'surface': 'concrete'}, 'world/x/wall': {'albedo': 'a.dds'}}))
         self.assertEqual(pak.end, len(pak.pak))

@@ -312,8 +312,16 @@ blended with `flowstate/world_glow_ps.dxil` (premultiplied blending with alpha 0
 it from `-overlays FILE` (a line `material overlay` each); `build_map.py` writes that file from the
 manifest. The glow does not light the room: add a `light`.
 
-Not written yet: vertex colour blends, sun
-shadows on glass.
+**Two opaque layers** (29 December 2026). Use the [Season 3 manifest and vertex alpha rules](RESPAWN_APEX_MATERIALS.md#two-layers-28-december-2026).
+The new world vertex shader reads COLOR0 (flag 0x10 in the common shader layouts) and passes alpha
+in the unused detail UV. The pixel shader blends albedo, tangent normal, gloss and specular at the
+same UV, with an optional BC4 mask. The transition curve is our own. It preserves the endpoints
+and sharpens around the midpoint with `mask_scale` (at least 1). Lighting uses the glass shader's
+baked light, sky, sun, fog and reflections. It lacks cascaded shadows and realtime local lights.
+
+Checked on the Season 30 client in `F:/mrvn-light-ab/flowgaps/blend1/run/`. Views 0 to 2 show
+red, intermediate purple and blue across the yard, with the wall shading the floor. The fixture
+sets vertex alpha by X in the compiled BSP. View 3 is above the shell and excluded.
 
 ## Models
 

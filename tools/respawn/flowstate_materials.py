@@ -29,6 +29,8 @@ Only albedo is required. Other keys:
                reflections ($compileflag trans in the shader);
                "unlit": albedo times "intensity" (1, or three numbers), for lamps and signs
   "two_sided"  true to draw back faces as well
+  "shadows"    false for an opaque or unlit map material that stays out of the live sun shadow, such as a sky
+               dome (its bake is the shader's $compileflag noshadow)
   "model"      true for a material of models (flowstate_props.py) instead of the map; any kind but
                unlit. Masked and translucent ones use only albedo, normal, gloss and spec
 
@@ -37,6 +39,7 @@ Only albedo is required. Other keys:
 import argparse
 import json
 import struct
+import sys
 from pathlib import Path
 
 from build_flowstate_map import MASK, starpak, string_to_guid
@@ -187,6 +190,24 @@ def read_dds(data, srgb):
     return kind, width, height, out
 
 
+def average(mips):
+    """Mean red and green of a BC5 texture, 0-255, from the first texel of its smallest mip."""
+    out = []
+    for at in (0, 8):
+        a, b, index = mips[-1][at], mips[-1][at + 1], mips[-1][at + 2] & 7
+        steps = 7 if a > b else 5
+        out.append((a, b)[index] if index < 2 else ((steps + 1 - index) * a + (index - 1) * b) / steps if index <= steps else 255 * (index - 6))
+    return out
+
+
+def check_normal(data, path):
+    """Say so when a normal map went through an sRGB to linear conversion: its flat 128 is then 55."""
+    kind, _, _, mips = read_dds(data, False)
+    if kind == 8 and max(average(mips)) < 90:
+        print(f'warning: {path} is not a usable normal map: its average is {average(mips)[0]:.0f} {average(mips)[1]:.0f} instead of 128 128. '
+              'Surfaces would reflect the wrong way. Convert it with texconv --ignore-srgb', file=sys.stderr)
+
+
 def streamed_mips(mips):
     """How many of the largest mips are streamed, as retail does: all big ones that fill whole pages."""
     count = 0
@@ -295,7 +316,7 @@ def check_manifest(manifest, model_kinds=('opaque', 'masked', 'translucent')):
             if type(scale) not in (int, float) or not 1 <= scale <= 3.4e38:
                 raise FormatError(f'{name}: mask_scale must be a finite float of at least 1')
         unknown = set(entry) - set(SLOTS) - set(SECOND_LAYER) - {'mask', 'mask_scale', 'surface', 'model', 'kind', 'two_sided',
-                                                                 'alpha_test', 'opacity', 'intensity', 'emissive', 'emissive_intensity'}
+                                                                 'alpha_test', 'opacity', 'intensity', 'emissive', 'emissive_intensity', 'shadows'}
         if unknown or 'albedo' not in entry:
             raise FormatError(f'{name}: albedo is missing or {sorted(unknown)} is unknown')
         kind = entry.get('kind', 'opaque')
@@ -308,12 +329,14 @@ def check_manifest(manifest, model_kinds=('opaque', 'masked', 'translucent')):
             raise FormatError(f'{name}: "model" is true, or "animated" for models with bones; those are only opaque and one-sided')
         if 'emissive' in entry and kind != 'opaque' or 'emissive_intensity' in entry and 'emissive' not in entry:
             raise FormatError(f'{name}: only opaque materials can have an emissive texture, and emissive_intensity needs one')
+        if 'shadows' in entry and (not isinstance(entry['shadows'], bool) or entry.get('model') or kind not in ('opaque', 'unlit')):
+            raise FormatError(f'{name}: shadows is true or false, and only for opaque and unlit map materials')
         for key, owner in (('alpha_test', 'masked'), ('opacity', 'translucent'), ('intensity', 'unlit')):
             if key in entry and kind != owner:
                 raise FormatError(f'{name}: {key} is only for {owner} materials')
 
 
-def build_pak(manifest, root, namespace, models=None, star='', minimap=None):
+def build_pak(manifest, root, namespace, models=None, star='', minimap=None, *, stream_assets=()):
     """(pak, starpak) of manifest: {material: {slot: DDS path}}; namespace makes our shader GUIDs unique.
 
     models: {name: (RMDL, VG) or (RMDL, VG, rig)}. star is the game path of the starpak; without it nothing is streamed."""
@@ -365,7 +388,10 @@ def build_pak(manifest, root, namespace, models=None, star='', minimap=None):
             key = (path, usage)
             if key not in textures:
                 guid = own(f'texture/{len(textures)}')
-                textures[key] = guid, add_texture(pak, guid, path.read_bytes(), usage in SRGB, usage)
+                data = path.read_bytes()
+                if usage == 'normal':
+                    check_normal(data, path)
+                textures[key] = guid, add_texture(pak, guid, data, usage in SRGB, usage)
             guids[slot] = textures[key][0]
             size = size or textures[key][1]
         emissive, layer = guids['emissive'], list(guids.values())[:len(SLOTS)]
@@ -414,6 +440,8 @@ def build_pak(manifest, root, namespace, models=None, star='', minimap=None):
             depth = masked_depth(name, surface, guids['albedo'], size, constants, flags)
         elif flags & TWO_SIDED:
             depth[1] = PREPASS_TWO_SIDED
+        if not entry.get('shadows', True):
+            depth = [0, depth[1], 0, 0]
         labels = ('unlit', 'unlit') if kind == 'unlit' else ('world', 'world_colpass')
         pixels = ('world_unlit_ps',) * 2 if kind == 'unlit' else PIXEL_SHADERS
         vs = vertex
@@ -439,6 +467,12 @@ def build_pak(manifest, root, namespace, models=None, star='', minimap=None):
         from flowstate_loadscreen import add_image
         pak.slabs += ((64, 16), (67, 16))
         add_image(pak, minimap, f'overviews/{namespace}', (3, 4))
+    if not pak.streams:
+        pak.star = ''
+    for kind, version, guid, header, payload in stream_assets:
+        if not star:
+            raise FormatError('streamed assets need a starpak path')
+        pak.asset(kind, version, guid, pak.page(HEAD, header), stream=pak.stream(payload))
     if not pak.streams:
         pak.star = ''
     return pak.build(), starpak(pak.streams)[0] if pak.streams else b''

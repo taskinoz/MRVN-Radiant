@@ -1,4 +1,6 @@
 """Entity conversion checks for the Source 1 converter (no game content needed)."""
+import contextlib
+import io
 import math
 import json
 from pathlib import Path
@@ -20,8 +22,8 @@ class SourcePortTests(unittest.TestCase):
         # surf_utopia's jail: the triggers name a placeholder target, and a logic_case
         # sets the real one with AddOutput, chosen at random.
         ents = [
-            {'classname': 'trigger_teleport', 'model': '*1', 'targetname': 'jail_teleport', 'target': 'asd'},
-            {'classname': 'trigger_teleport', 'model': '*1', 'target': 'start'},
+            {'classname': 'trigger_teleport', 'spawnflags': '1', 'model': '*1', 'targetname': 'jail_teleport', 'target': 'asd'},
+            {'classname': 'trigger_teleport', 'spawnflags': '1', 'model': '*1', 'target': 'start'},
             {'classname': 'logic_case', 'targetname': 'case',
              'OnCase01': 'jail_teleport,AddOutput,target cell1,0,-1', 'OnCase02': 'jail_teleport\x1bAddOutput\x1btarget cell2\x1b0\x1b-1',
              'OnCase03': 'jail_teleport,AddOutput,target missing,0,-1'},
@@ -34,6 +36,13 @@ class SourcePortTests(unittest.TestCase):
                          [((10, 0, 0), 90, 2), ((20, 0, 0), 180, 2), ((0, 0, 5), 0, 1)])
         # Alternatives share their trigger box, consecutively.
         self.assertTrue(np.array_equal(out[0][0], out[1][0]))
+
+    def test_a_filtered_teleport_is_reported(self):
+        ents = [{'classname': 'trigger_teleport', 'spawnflags': '1', 'model': '*1', 'target': 'red', 'filtername': 'filter_t'},
+                {'classname': 'info_teleport_destination', 'targetname': 'red', 'origin': '1 2 3'}]
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(len(teleports(bsp(ents, [(0,)*6, (-8, -8, -8, 8, 8, 8)]))), 1)
+        self.assertIn('filter_t', err.getvalue())
 
     def test_push_velocity_follows_source_angles(self):
         ents = [
@@ -54,7 +63,7 @@ class SourcePortTests(unittest.TestCase):
         n = (math.sqrt(.5), 0.0, math.sqrt(.5))
         sides = [SimpleNamespace(normal=n, dist=8.0, bevel=False), SimpleNamespace(normal=tuple(-v for v in n), dist=8.0, bevel=False),
                  SimpleNamespace(normal=(0.0, 0.0, 1.0), dist=100.0, bevel=True)]
-        fake = bsp([{'classname': 'trigger_teleport', 'model': '*1', 'origin': '0 0 100', 'target': 'd'},
+        fake = bsp([{'classname': 'trigger_teleport', 'spawnflags': '1', 'model': '*1', 'origin': '0 0 100', 'target': 'd'},
                     {'classname': 'info_teleport_destination', 'targetname': 'd', 'origin': '0 0 0'}],
                    [(0,)*6, (-8, -8, -8, 8, 8, 8)])
         fake.brushes = [SimpleNamespace(sides=sides)]
@@ -141,9 +150,15 @@ class SourcePortTests(unittest.TestCase):
         self.assertNotIn('_source_attenuation', converted[2])
         self.assertEqual(converted[2]['_zero_percent_distance'], '300')
 
+    def test_disabled_and_non_player_teleports(self):
+        for flags in ({}, {'spawnflags': '0'}, {'spawnflags': '2'}, {'spawnflags': '1', 'StartDisabled': '1'}):
+            source = bsp([dict(classname='trigger_teleport', model='*1', target='d', **flags),
+                          dict(classname='info_teleport_destination', targetname='d', origin='0 0 0')])
+            self.assertEqual(teleports(source), [])
+
     def test_explicit_teleport_repair(self):
         ents = [
-            {'classname': 'trigger_teleport', 'model': '*1', 'target': 'broken-instance-target'},
+            {'classname': 'trigger_teleport', 'spawnflags': '1', 'model': '*1', 'target': 'broken-instance-target'},
             {'classname': 'info_teleport_destination', 'targetname': 'stage5', 'origin': '10 20 30'},
         ]
         source = bsp(ents, [(0,)*6, (-8, -8, -8, 8, 8, 8)])

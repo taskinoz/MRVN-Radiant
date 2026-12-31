@@ -576,7 +576,9 @@ def build_loadscreen(out,args,level):
 
 def visibility_coverage(records):
     """Check reachable refs, including byte-count truncation missed by ranges."""
-    seen=set();objects=set();pending=[0]
+    # Portal builds have one access root per visibility cell. Root zero may
+    # describe the shared solid cell and legitimately contain no objects.
+    seen=set();objects=set();pending=list(range(len(records.get(107,[])))) or [0]
     while pending:
         index=pending.pop()
         if index in seen:continue

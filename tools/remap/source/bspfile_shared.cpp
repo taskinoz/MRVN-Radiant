@@ -312,7 +312,7 @@ void Shared::MakeMeshes(const entity_t &e) {
             // Skip bevels & check flags
             if (side.bevel
              || side.shaderInfo->compileFlags & C_NODRAW
-             || (g_game->bspVersion == 47 && side.shaderInfo->compileFlags & C_SKY)) {
+             || (g_game->compile == CompileR5BSPFile && side.shaderInfo->compileFlags & C_SKY)) {
                 continue;
             }
 
@@ -450,7 +450,7 @@ void Shared::MakeMeshes(const entity_t &e) {
 
         // Collision-only patches (nodraw) have no render material.
         if (CHECK_FLAG(patch->shaderInfo->compileFlags, C_NODRAW)
-         || (g_game->bspVersion == 47 && CHECK_FLAG(patch->shaderInfo->compileFlags, C_SKY))) {
+         || (g_game->compile == CompileR5BSPFile && CHECK_FLAG(patch->shaderInfo->compileFlags, C_SKY))) {
             patch = patch->next;
             continue;
         }
@@ -576,6 +576,13 @@ void Shared::MakeMeshes(const entity_t &e) {
     if (Shared::lightmapsEnabled)
         Shared::MakeLightmapUVs();
 
+    if (Shared::volumeCubemap)
+        for (Shared::Mesh_t &mesh : Shared::meshes) {
+            if ((mesh.shaderInfo->surfaceFlags & 0x600) == 0x400) continue;  // unlit
+            const int volume = Shared::volumeCubemap(placement.point((mesh.minmax.mins + mesh.minmax.maxs) * 0.5f));
+            if (volume >= 0) mesh.cubemap = volume;
+        }
+
     // Block worlds have thousands of disjoint faces, so the AABB merge below leaves
     // too many meshes and materials interleaved. "_meshcluster" instead groups by
     // material, lightmap page and grid cell, keeping each material's meshes adjacent.
@@ -607,6 +614,7 @@ void Shared::MakeMeshes(const entity_t &e) {
             if (mesh1.triangles.size() + mesh2.triangles.size() > 63000
              || mesh1.lightmapPage != mesh2.lightmapPage
              || mesh1.cellKey != mesh2.cellKey
+             || mesh1.cubemap != mesh2.cubemap
              || !striEqual(mesh1.shaderInfo->shader.c_str(), mesh2.shaderInfo->shader.c_str())
              || !mesh1.minmax.test(mesh2.minmax)) {
                 continue;

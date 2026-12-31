@@ -59,11 +59,16 @@ void LoadR5BSPFile(rbspHeader_t *header, const char *filename) {
     The data packing must be exact to match the game's expectations.
 */
 void WriteR5BSPFile(const char *filename) {
+    // Engine loader limits documented in docs/guide/engine-limits.md.
+    if (ApexLegends::Bsp::gameLumpProps.size() > 500000) Error("ApexLegends::Bsp::gameLumpProps count %zu exceeds engine limit 500000", ApexLegends::Bsp::gameLumpProps.size());
+    if (ApexLegends::Bsp::textureData.size() > 2048) Error("ApexLegends::Bsp::textureData count %zu exceeds engine limit 2048", ApexLegends::Bsp::textureData.size());
+    if (ApexLegends::Bsp::worldLights.size() > 16352) Error("ApexLegends::Bsp::worldLights count %zu exceeds engine limit 16352", ApexLegends::Bsp::worldLights.size());
     rbspHeader_t header = ZeroedRecord<rbspHeader_t>();
 
     /* Set up header */
     memcpy(header.ident, g_game->bspIdent, 4);
-    header.version = LittleLong(g_game->bspVersion);
+    // The streamed target uses this monolithic v47 file as private staging.
+    header.version = LittleLong(47);
     header.mapVersion = 30;
     header.maxLump = 127;
 
@@ -288,6 +293,7 @@ void CompileR5BSPFile() {
         // the _spawn.ent entities (TF2-31). The final graph re-adds them.
         Titanfall::Bsp::planes.resize(planeCount);
     }
+    Shared::volumeCubemap = Titanfall2::AuthoredVolumeLookup();
     {
         int modelIndex = 0;
         int brushEntityCount = 0;

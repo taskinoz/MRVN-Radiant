@@ -31,12 +31,10 @@ def dds_mips(path):
 
 def write_vtf(path, width, height, levels):
     # VTF 7.2, BGRA8888, minor 2 layout: small mip levels are stored first.
+    import numpy as np
     ordered = list(reversed(levels))
-    payload = b"".join(
-        b"".join(bytes((rgba[i + 2], rgba[i + 1], rgba[i], rgba[i + 3]))
-                 for i in range(0, len(rgba), 4))
-        for _, _, rgba in ordered
-    )
+    payload = b"".join(np.frombuffer(rgba,dtype=np.uint8).reshape(-1,4)[:,[2,1,0,3]].tobytes()
+                       for _,_,rgba in ordered)
     header = bytearray(80)
     header[:4] = b"VTF\0"
     struct.pack_into("<3I", header, 4, 7, 2, 80)

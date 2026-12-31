@@ -35,8 +35,8 @@ step is skipped with a warning, and the build still finishes:
 | --- | --- |
 | `navbake` (the `r2navbake`/`r5navbake` libraries) | no navmesh, so no Titans or soldiers (TF2, Apex) |
 | `repak` | no minimap (TF2, Apex) and no loading screen (R5Reloaded) |
-| `rsx` and `games.northstar` | TF2 assets are not checked |
-| `games.r1delta` or `games.tfo` | missing TF1 materials cannot be told |
+| `rsx` and the selected game folder | Northstar and R5Reloaded warn when the asset inventory is unavailable. Strict builds stop |
+| `games.r1delta` or `games.tfo` | Only the selected target's VPK directory is used. A TFO install with only Data/*.pkg leaves retail assets unverified |
 | `traverse_profile` (JSON from `tf1_traverse_profile.py`) | TF1 soldiers and spectres don't use `traverse` entities |
 | `flight_profile` (JSON from `tf1_flight_profile.py`) | TF1 dropships that look for a path by node don't find one |
 
@@ -58,16 +58,20 @@ from the gamepack's `default_build_menu.xml`.
 | Key | Meaning |
 | --- | --- |
 | `name`, `version` | Mod name `Author.MapName` and version `1.0.0` (default `MRVN.<Map>`, `0.0.1`) |
-| `title`, `description` | Name shown in game, and the mod's description |
+| `title`, `description` | Name shown in game, and the mod's description. For R5Reloaded the name is a small text mod in `platform/mods/<map>` (the 2.8 MB `gamesdk.dll` used here) and `mods/<map>` (newer SDK builds; not checked in game) |
 | `basepath` | Folder that holds `assets/` (default: the nearest one above the map) |
 | `remap_args` | More options for remap |
 | `allow_leak` | A leak is a warning, not an error |
-| `strict` | A missing asset stops the build (TF1, TF2) |
+| `strict` | Stop on missing assets or discarded collision bevels. Flowstate requires a materials manifest and checks world materials in the client pak and model GUIDs in both paks |
+| `required_hulls` | Navmesh hull names that must bake successfully on Northstar or Apex, for example `["small","large"]`. Other failed hulls produce warnings |
+| `minimap` | Flowstate draws the HUD map when materials are configured. Set this to false to omit it. Explicit true requires materials |
+| `irradiance_volume` | Flowstate: true adds the volume of baked light for models (27 MiB). The client skips it at its default settings, and models use the light probes either way ([notes](RESPAWN_FLOWSTATE.md#irradiance-volume-and-terrain-27-december-2026)) |
+| `play_area` | R5Reloaded: `"minX minY minZ maxX maxY maxZ"`. A player outside is put back at the first spawn. Without it the whole world counts, sky rooms and menu stages included |
 | `ship` | Folder with your own files to add: materials, paks, scripts. A file you ship is not generated |
 | `asset_source` | TF1: folder to look for the map's own materials and models in |
 | `models` | Folders with collision of the map's props, for the navmesh and minimap |
 | `level_pak` | TF2: retail map whose paks to load (default `mp_coliseum`) |
-| `dependencies` | TF2: Thunderstore dependencies |
+| `dependencies` | Thunderstore dependencies for Northstar and Flowstate |
 | `profile` | Northstar profile to stage in (default `R2Northstar`) |
 | `paks` | R5Reloaded: more retail paks to load, such as the level whose materials you use. The scripts' own are always there |
 | `loadscreen` | Apex: a 16:9 loading screen image |
@@ -75,6 +79,16 @@ from the gamepack's `default_build_menu.xml`.
 | `own_models` | Apex, both targets: folders with your own compiled models (`mdl/*.rmdl`, `.vg`, `.phy`; with bones also `.rrig`, `.assetset`, `.seqN.rseq`) to pack |
 | `stream` | R5Reloaded: `true` puts large mips of your textures in a starpak |
 | `targets` | Settings for one target, such as `{"tfo": {"strict": true}}` |
+
+Check `build.json` for `validation` (warnings, unchecked records and the TF2
+all-visible index estimate), `navigation` (hulls and failures) and
+`inventory_source` (TF1 VPK directory). On R5Reloaded the verifier reads the
+new package's level settings and paks before installation. Keep the game
+directory configured for the retail paks it references.
+
+The generated Northstar script uses the default dropship introduction only
+with at least two dropship starts on each team. A custom script in `ship`
+still takes precedence. Test spawn clearance with the intended player count.
 
 ## What it makes
 

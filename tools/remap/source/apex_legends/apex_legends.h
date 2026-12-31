@@ -37,6 +37,7 @@ class AssMeshWalker;
 
 void LoadR5BSPFile(rbspHeader_t *header, const char *filename);
 void WriteR5BSPFile(const char *filename);
+void WriteR5Client54(const char *filename, const char *staging);
 void CompileR5BSPFile();
 
 // BVH Node child types (from IDA reverse engineering of CollBvh_VisitLeafs)
@@ -267,6 +268,7 @@ namespace ApexLegends {
     inline Vector3 modelOrigin = Vector3(0, 0, 0);
     // World position of each mesh's model, for what is chosen by place (cubemaps)
     inline std::vector<Vector3> meshOrigins;
+    inline std::vector<int> meshVolumeCubemaps;  // cubemap of the envmap_volume around each mesh, or -1
     void        SetModelOrigin( entity_t &entity );
     void        AddCollisionStaticProp( uint32_t propIndex, uint8_t solid, const MinMax& worldBounds );
     void        SerializeCollisionToEntity( entity_t &entity );

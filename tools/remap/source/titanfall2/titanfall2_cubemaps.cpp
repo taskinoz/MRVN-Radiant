@@ -428,7 +428,7 @@ void Titanfall2::CollectCubemap(const entity_t &e) {
     retail TF2 maps this reproduces 80.3% of mesh cubemap indices (Angel City
     94%, Colony 95%); nearest-centre alone matches 29%.
 */
-std::function<int(const Vector3 &)> Titanfall2::EnvmapVolumeLookup(const std::vector<std::string> &cubemapNames) {
+std::function<int(const Vector3 &)> Titanfall2::EnvmapVolumeLookup(const std::vector<std::string> &cubemapNames, bool warn) {
     struct Volume {
         int cubemap;
         float priority;
@@ -445,7 +445,7 @@ std::function<int(const Vector3 &)> Titanfall2::EnvmapVolumeLookup(const std::ve
                 if (!cubemapNames[i].empty() && striEqual(cubemapNames[i].c_str(), e.valueForKey("target"))) cubemap = int(i);
         }
         if (cubemap < 0 || cubemap >= int(cubemapNames.size())) {
-            Sys_Warning("envmap_volume at %s names no compiled cubemap (cubemapID or target); ignored\n", e.valueForKey("origin"));
+            if (warn) Sys_Warning("envmap_volume at %s names no compiled cubemap (cubemapID or target); ignored\n", e.valueForKey("origin"));
             continue;
         }
         Volume volume{cubemap, e.floatForKey("priority"), {}};
@@ -470,7 +470,7 @@ std::function<int(const Vector3 &)> Titanfall2::EnvmapVolumeLookup(const std::ve
             volume.brushes.push_back(std::move(planes));
         }
         if (volume.brushes.empty()) {
-            Sys_Warning("envmap_volume at %s has no brushes; ignored\n", e.valueForKey("origin"));
+            if (warn) Sys_Warning("envmap_volume at %s has no brushes; ignored\n", e.valueForKey("origin"));
             continue;
         }
         volumes.push_back(std::move(volume));
@@ -490,6 +490,18 @@ std::function<int(const Vector3 &)> Titanfall2::EnvmapVolumeLookup(const std::ve
         }
         return best;
     };
+}
+
+
+std::function<int(const Vector3 &)> Titanfall2::AuthoredVolumeLookup() {
+    bool volumes = false;
+    std::vector<std::string> names;  // CUBEMAPS order: env_cubemap in entity order
+    for (const entity_t &e : entities) {
+        volumes |= e.classname_is("envmap_volume");
+        if (e.classname_is("env_cubemap")) names.push_back(e.valueForKey("targetname"));
+    }
+    if (!volumes || names.empty()) return {};
+    return EnvmapVolumeLookup(names, false);  // EmitCubemaps gives the warnings
 }
 
 
@@ -646,10 +658,9 @@ void Titanfall2::EmitCubemaps(const Respawn::Bake::Occluders *occluders, const R
     for (std::size_t m = 0; m < Titanfall::Bsp::meshes.size(); ++m) {
         Titanfall::Mesh_t &mesh = Titanfall::Bsp::meshes[m];
         if ((mesh.flags & 0x600) == S_VERTEX_UNLIT || (mesh.flags & S_SKY)) { mesh.cubemap = -1; continue; }
+        if (mesh.cubemap >= 0) continue;  // by volume or brush side, chosen before meshes merged
         const MinMax &box = Titanfall::Bsp::meshBoxes.at(m);
         const Vector3 c = (box.mins + box.maxs) * 0.5f;
-        if (const int volume = volumeCubemap(c); volume >= 0) { mesh.cubemap = int8_t(volume); continue; }
-        if (mesh.cubemap >= 0) continue;  // by brush side (SideCubemapLookup)
         double best = 1e300;
         for (std::size_t i : gameplay) {
             const double d = Respawn::Bake::length(pendingCubemaps[i].origin - V3{c.x(), c.y(), c.z()});

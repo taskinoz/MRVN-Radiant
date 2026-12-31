@@ -242,15 +242,20 @@ def extract_level(level, directory, tf2vpk, folder):
     return bsp
 
 
-def check_with_game(level, game, rsx, bsp=None, tf2vpk=None, listings=None):
+def check_with_game(level, game, rsx, bsp=None, tf2vpk=None, listings=None, package=None):
     """check() against an installed R5Reloaded. LISTINGS keeps RSX's lists between calls."""
     game, listings = Path(game), {} if listings is None else listings
     folder = game / 'paks/Win64'
-    settings = game / f'platform/scripts/levels/settings/{level}.kv'
+    settings = (package or game) / f'platform/scripts/levels/settings/{level}.kv'
     if not settings.is_file():
         raise ValueError(f'{settings} does not exist: install the level first (stage_r5_map.py --install)')
     wanted = dict.fromkeys((*BASE_PAKS, *level_paks(settings.read_text(encoding='utf-8-sig')), level))
     paths = {stem: newest_pak(folder, stem) for stem in wanted}
+    if package:
+        for stem in paths:
+            staged = package / f'paks/Win64/{stem}.rpak'
+            if staged.is_file() or stem == level:
+                paths[stem] = staged if staged.is_file() else None
     custom, retail = {}, {}
     for stem, path in paths.items():
         if path is None:

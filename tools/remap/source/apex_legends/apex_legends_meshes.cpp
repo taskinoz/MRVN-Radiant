@@ -159,6 +159,7 @@ void ApexLegends::EmitMeshes(const entity_t &e) {
         mb.origin = (aabb.maxs + aabb.mins) / 2;
         mb.extents = (aabb.maxs - aabb.mins) / 2;
         meshOrigins.push_back(e.mapEntityNum == 0 ? Vector3(0, 0, 0) : e.origin);
+        meshVolumeCubemaps.push_back(mesh.cubemap);
 
         meshIndex++;
     }

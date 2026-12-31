@@ -25,7 +25,9 @@ class IrradianceTests(unittest.TestCase):
             return struct.pack('<16h16x', *([0, 0, -4096, value] * 3), 0, 0, 8192, 8192)
         data = probe(8192) + probe(2048)
         refs = b''.join(struct.pack('<3fI4x', x, 0, 0, i) for x, i in ((-256, 1), (256, 0)))
-        lumps, lengths = fs.client_lumps({fs.PROBES: data, fs.PROBE_REFERENCES: refs})
+        source = {fs.PROBES: data, fs.PROBE_REFERENCES: refs}
+        self.assertNotIn(25, fs.client_lumps(source)[0])  # off by default: 27 MiB the client skips
+        lumps, lengths = fs.client_lumps(source, True)
         self.assertEqual([lengths[n] for n in range(25, 28)], [72, 128, 1600])
         self.assertEqual(struct.unpack('<4I6f8I', lumps[25]), (1, 4, 4, 4, -384, -128, -128, 384, 128, 128, 0, 0, 64, 64, 1, 0, 512, 64))
         self.assertEqual(lumps[26][64:], lumps[27][1536:])

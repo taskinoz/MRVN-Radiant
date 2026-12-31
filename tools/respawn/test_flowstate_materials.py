@@ -1,8 +1,10 @@
 """Season 30 material pak tests on synthetic textures."""
+import io
 import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import build_flowstate_map as fs
 import flowstate_loadscreen as ls
@@ -242,6 +244,40 @@ class FlowstateMaterials(unittest.TestCase):
         for data in (b'PNG', dds()[:140], dds(size=10), dds(b'RGBG')):
             with self.assertRaises(FormatError):
                 self.build({'world/x': {'albedo': 'a.dds'}}, {'a.dds': data})
+
+    @staticmethod
+    def head(pak, name):
+        reader = Reader(pak)
+        row = next(r for r in reader.rows if r[0] == fs.string_to_guid(name))
+        return reader.at(row[2], row[3], 208)
+
+    def test_a_dome_can_stay_out_of_the_live_shadow(self):
+        entry = {'albedo': 'a.dds', 'kind': 'unlit'}
+        head = lambda more: self.head(self.build({'world/x': entry | more}), 'material/world/x_wldc.rpak')  # noqa: E731
+        self.assertTrue(all(struct.unpack_from('<4Q', head({}), 48)))
+        self.assertEqual([bool(v) for v in struct.unpack_from('<4Q', head({'shadows': False}), 48)], [False, True, False, False])
+        for bad in ({'shadows': 0}, {'shadows': False, 'kind': 'translucent'}):
+            with self.assertRaises(FormatError):
+                self.build({'world/x': entry | bad})
+
+    def test_linearised_normal_maps_are_reported(self):
+        for value, said in ((128, False), (55, True)):
+            block = 2 * (bytes([value, value]) + bytes(6))
+            with mock.patch('sys.stderr', io.StringIO()) as err:
+                self.build({'world/x': {'albedo': 'a.dds', 'normal': 'n.dds'}}, {'a.dds': dds(), 'n.dds': dds(b'BC5U', block=16)[:128] + 7 * block})
+                self.assertEqual('--ignore-srgb' in err.getvalue(), said)
+        self.assertEqual(fm.average([bytes([200, 60, 2]) + bytes(5) + bytes([60, 200, 7]) + bytes(5)]), [180, 255])
+
+    def test_unlit_vertices_are_reported(self):
+        lumps = self.lumps([b'world\\x'], 1)
+        for flags, said in ((0x100200, False), (0x100600, False), (0x100400, True)):
+            lumps[0x50] = bytes(22) + struct.pack('<HI', 0, flags)
+            with tempfile.TemporaryDirectory() as folder, mock.patch('sys.stderr', io.StringIO()) as err:
+                path = Path(folder) / 'materials.json'
+                path.write_text('{"world/x": {"albedo": "a.dds"}}')
+                (path.parent / 'a.dds').write_bytes(dds())
+                fs.material_pak(path, 'mp_test', lumps)
+                self.assertEqual('UnlitGeneric' in err.getvalue(), said)
 
     @staticmethod
     def lumps(names, drawn):

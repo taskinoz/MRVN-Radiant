@@ -39,7 +39,9 @@ retail lump versions.
   `0x000`, `0x600`) take the highest-priority `envmap_volume`'s, else the cubemap closest
   to the whole brush side's centre among those in front of its plane (Valve's
   `Cubemap_FindClosestCubemap`), else the closest; curved meshes take the closest. Unlit
-  (`0x400`) and sky meshes take -1. Material sorts always store cubemap 0.
+  (`0x400`) and sky meshes take -1. Material sorts always store cubemap 0. remap chooses per face, before
+  meshes merge, and merges only faces with the same cubemap: the centre of a merged room says nothing about a
+  volume around one corner of it.
 - **Texture:** `materials/maps/<map>/cubemaps.hdr.vtf` in a stored ZIP whose
   comment is `XZP1 0` padded to 32 bytes; offsets are relative to the lump. The
   VTF is version 7.5, 256x256 faces, flags `0x420C`, format 66 (BC6H unsigned),

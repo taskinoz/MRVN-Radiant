@@ -15,6 +15,7 @@ import sys
 
 LUMP_COUNT = 128
 HEADER_SIZE = 16 + LUMP_COUNT * 16
+S31_CLIENT = (1 << 16) | 54
 CHUNK_SIZE = 1024 * 1024
 NAMES_FILE = Path(__file__).resolve().parents[1] / "remap/source/lump_names.h"
 
@@ -37,12 +38,15 @@ def digest_region(stream, offset, length):
 
 def lump_names(version):
     # Names reflect this compiler's definitions, not proof of a schema match.
-    prefix = {29: "R1", 37: "R2", 47: "R5"}.get(version)
+    prefix = {29: "R1", 37: "R2", 47: "R5", S31_CLIENT: "R5"}.get(version)
     if prefix is None:
         return {}
     pattern = rf"^#define {prefix}_LUMP_(\w+)\s+(0x[0-9A-Fa-f]+)"
-    return {int(number, 16): name for name, number in
-            re.findall(pattern, NAMES_FILE.read_text(), re.MULTILINE)}
+    names = {int(number, 16): name for name, number in
+             re.findall(pattern, NAMES_FILE.read_text(), re.MULTILINE)}
+    if version == S31_CLIENT:
+        names.update({0x2b: "CUBEMAPS_AMBIENT_RCP", 0x61: "LIGHTMAP_DATA_SKY_COMPRESSED"})
+    return names
 
 
 def inspect(path, hashes=False):
@@ -66,7 +70,8 @@ def inspect(path, hashes=False):
         unknown_layout = minor != 0 and not streamed
         names = lump_names(raw_version)
         profile = {29: "Titanfall / Titanfall Online", 37: "Titanfall 2",
-                   47: "Apex Legends (compiler v47 target)"}.get(raw_version)
+                   47: "Apex Legends (compiler v47 target)",
+                   S31_CLIENT: "Apex Legends Season 31 (experimental client)"}.get(raw_version)
         report = {"path": str(path.resolve()), "size": size,
                   "byte_order": "little" if endian == "<" else "big",
                   "version_raw": raw_version, "version": [major, minor],
@@ -116,6 +121,18 @@ def inspect(path, hashes=False):
                 continue
             # Streamed Apex offsets are not ranges within the main file.
             if streamed:
+                if raw_version == S31_CLIENT:
+                    # Some retail directories reserve these without a corresponding wrap.
+                    if not external and index in (0x39, 0x3b):
+                        lump["storage"] = "directory_only"
+                        continue
+                    for entry in lump["external_files"]:
+                        # The virtual RTL range includes half a byte extra per texel.
+                        valid = (entry["size"] * 13 == length * 12 if index == 0x69
+                                 else entry["size"] == length)
+                        if not valid:
+                            report["issues"].append({"severity": "error", "lump": index,
+                                "message": "Season 31 sidecar size disagrees with virtual length."})
                 if not external:
                     lump["storage"] = "missing_external"
                     report["issues"].append({"severity": "error", "lump": index,

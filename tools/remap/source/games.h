@@ -61,6 +61,7 @@ const int C_SKIP                 = 0x00008000;  /* like hint, but skips this fac
 const int C_NOMARKS              = 0x00010000;  /* no decals */
 const int C_OB                   = 0x00020000;  /* skip -noob for this */
 const int C_DECAL                = 0x00040000;  /* Titanfall decal mesh */
+const int C_NOSHADOW             = 0x00080000;  /* drawn opaque, but lets baked light and the sun through (sky domes) */
 const int C_DETAIL               = 0x08000000;  /* THIS MUST BE THE SAME AS IN RADIANT! */
 
 // Surface flags

@@ -55,6 +55,40 @@ class CastToObjTest(unittest.TestCase):
 
 
 class StageR5MapTest(unittest.TestCase):
+    def test_minimap_preserves_explicit_level_pak(self):
+        from unittest.mock import patch
+        from PIL import Image
+
+        def fake_pak(image, asset, name, version, repak, output):
+            (output / f"{name}.rpak").write_bytes(b"screen")
+            (output / f"{name}-source").mkdir()
+
+        with tempfile.TemporaryDirectory() as folder, patch("build_minimap.image_pak", fake_pak):
+            root = Path(folder)
+            level = "mp_mrvn_unit"
+            bsp = root / "box.bsp"
+            bsp.write_bytes(minimal_bsp((0, 0, 0), (1, 1, 1)))
+            (root / "resource/overviews").mkdir(parents=True)
+            (root / f"resource/overviews/{level}.txt").write_text("overview")
+            (root / f"{level}_minimap.rpak").write_bytes(b"map")
+            own = root / f"{level}.rpak"
+            own.write_bytes(b"materials")
+            screen = root / "screen.png"
+            Image.new("RGB", (1920, 1080)).save(screen)
+            for mode in ("paired", "own", "listed", "alone"):
+                output = root / mode
+                stage_r5_map.build_package(bsp, output, level, minimap=root, repak="mock",
+                    loadscreen=None if mode == "alone" else screen,
+                    own_paks=[own] if mode == "own" else [], paks=[level] if mode == "listed" else [])
+                ui = output / "paks/Win64"
+                settings = (output / f"platform/scripts/levels/settings/{level}.kv").read_text()
+                self.assertEqual(f"{level}_minimap" in settings, mode != "paired")
+                self.assertEqual((ui / own.name).exists(), mode in ("paired", "own"))
+                if mode == "own":
+                    self.assertEqual((ui / own.name).read_bytes(), b"materials")
+                name = level if mode == "paired" else f"{level}_minimap"
+                self.assertEqual((ui / f"{name}.rpak").read_bytes(), b"map")
+
     def test_human_start_is_used_for_bounds_reset(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);bsp=root/'world.bsp'
@@ -73,7 +107,11 @@ class StageR5MapTest(unittest.TestCase):
             bsp.write_bytes(minimal_bsp((-64, -64, 0), (64, 64, 128)))
             (root / "build/box_spawn.ent").write_bytes(
                 b'ENTITIES02 num_models=1\n{\n"classname" "info_player_start"\n"origin" "8 16 32"\n}\n\0')
-            manifest = stage_r5_map.build_package(bsp, root / "pkg", "mp_mrvn_unit")
+            manifest = stage_r5_map.build_package(bsp, root / "pkg", "mp_mrvn_unit", title="Unit Yard")
+            for mods in ("mods", "platform/mods"):
+                mod = root / "pkg" / mods / "mp_mrvn_unit"
+                self.assertIn('"mp_mrvn_unit" "Unit Yard"', (mod / "resource/mp_mrvn_unit_english.txt").read_text(encoding="utf-16"))
+                self.assertIn("resource/mp_mrvn_unit_english.txt", (mod / "mod.vdf").read_text())
             for part in stage_r5_map.PARTITIONS:
                 self.assertIn(f"maps/mp_mrvn_unit_{part}.ent", manifest["files"])
             self.assertIn("vpk/englishserver_mp_mrvn_unit.bsp.pak000_dir.vpk", manifest["files"])

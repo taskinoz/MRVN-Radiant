@@ -119,15 +119,18 @@ def cube_assets(level, cubes):
             for i, ((data, mean, _), item, at) in enumerate(zip(cubes, stored, offsets))], pak
 
 
-def wrap_rpak(files, stamp=0, cubes=(), star=''):
+def wrap_rpak(files, stamp=0, cubes=(), star='', *, r2_paths=False):
     """An uncompressed RPak v8 of `wrap` assets, and `cube` assets streamed from the starpak at path star.
 
     files: [(game path, bytes)]."""
     headers, pointers, assets = bytearray(), [], []
     pages = [[0, 8, None], [1, 64, bytearray()]]  # (slab, alignment, data); paths and small files share page 1
     for path, data in files:
-        name = path.replace('/', '\\').encode('ascii') + b'\0'
+        name = (('r2/' if r2_paths else '') + path).replace('/', '\\').encode('ascii') + b'\0'
         folder = name.find(b'\\') + 1
+        # S31 keeps the full path for the GUID but indexes a shorter logical name.
+        size = len(name[:-1].removesuffix(b'.client')) if r2_paths else len(name)
+        filename = name.rfind(b'\\') + 1 if r2_paths else folder
         if not data or len(name) > 255:
             raise FormatError(f'cannot wrap {path}')
         shared = next((i for i in range(len(pages) - 1, 0, -1) if len(pages[i][2]) + len(name) < PAGE), None)
@@ -143,7 +146,7 @@ def wrap_rpak(files, stamp=0, cubes=(), star=''):
         pages[page][2] += data + bytes(-(at + len(data)) % 64)
         guid, header = string_to_guid(path), len(headers)
         pointers += [(0, header), (0, header + 8)]
-        headers += struct.pack('<4I3I6H', shared, name_at, page, at, guid & 0xffffffff, len(data), len(data), len(name), folder, folder, 4, 64, 255)
+        headers += struct.pack('<4I3I6H', shared, name_at, page, at, guid & 0xffffffff, len(data), len(data), size, folder, filename, 4, 64, 255)
         assets.append(struct.pack('<2Q4I2Q2H5II4s', guid, 0, 0, header, page, at, MASK, MASK, max(page, shared) + 1, 1,
                                   0, 0, 0, 0, 40, 7, b'wrap'))
     for guid, header, at in cubes:
@@ -261,7 +264,7 @@ def season30_probes(probes, references, world_lights):
     return bytes(out)
 
 
-def client_lumps(lumps):
+def client_lumps(lumps, irradiance_volume=False):
     """(v52 lump bytes, v52 header lengths) from v47 lumps."""
     out = {i: data for i, data in lumps.items() if i != PAKFILE}  # cubemaps are RPak assets in Season 30
     if PROBES in out:
@@ -269,7 +272,7 @@ def client_lumps(lumps):
         if len(data) % PROBE_V47:
             raise FormatError('unexpected light probe size')
         out[PROBES] = season30_probes(data, lumps.get(PROBE_REFERENCES, b''), lumps.get(WORLD_LIGHTS, b''))
-        if out.get(PROBE_REFERENCES):
+        if irradiance_volume and out.get(PROBE_REFERENCES):  # 27 MiB that the client skips by default
             from flowstate_irradiance import volume
             out.update(volume(out[PROBES], out[PROBE_REFERENCES]))
     for tree in TREES:
@@ -303,15 +306,46 @@ def client_header(lengths):
     return struct.pack('<4s2H2I', b'rBSP', 52, 1, MAP_REVISION, LUMPS - 1) + table
 
 
-def client_paks(level, lumps, partitions):
+def client_paks(level, lumps, partitions, irradiance_volume=False):
     """(permanent, temporary) wrap file lists of the client BSP."""
-    data, lengths = client_lumps(lumps)
+    data, lengths = client_lumps(lumps, irradiance_volume)
     permanent, temporary = [(f'maps/{level}.bsp', client_header(lengths))], []
     for i in sorted(data):
         target = temporary if i in TEMPORARY else permanent
         target.append((f'maps/{level}.bsp.{i:04X}.bsp_lump.client', data[i]))
     temporary += [(f'maps/{level}_{part}.ent', text) for part, text in partitions.items()]
     return permanent, temporary
+
+
+def validate_client_files(level, permanent, temporary, partitions):
+    """Check the v52 virtual BSP against the files that will be wrapped."""
+    base = f'maps/{level}.bsp'
+    files = dict(permanent + temporary)
+    if len(files) != len(permanent) + len(temporary):
+        raise FormatError('duplicate client wrap path')
+    header = files.get(base, b'')
+    if len(header) != 16 + 16 * LUMPS or struct.unpack_from('<4s2H2I', header) != (
+            b'rBSP', 52, 1, MAP_REVISION, LUMPS - 1):
+        raise FormatError('invalid Flowstate client BSP header')
+    expected = {base: False}
+    at = len(header)
+    for index in range(LUMPS):
+        offset, size, version, flags = struct.unpack_from('<4I', header, 16 + index * 16)
+        if offset != (at if size else 0) or version or flags:
+            raise FormatError(f'invalid client lump {index:#x} layout')
+        if not size:
+            continue
+        name = f'{base}.{index:04X}.bsp_lump.client'
+        expected[name] = index in TEMPORARY
+        length = size * 12 // 13 if index == RTL else size
+        if len(files.get(name, b'')) != length:
+            raise FormatError(f'wrong client payload length for {name}')
+        at += size + -size % 4
+    for part in partitions:
+        expected[f'maps/{level}_{part}.ent'] = True
+    if set(files) != set(expected) or any(not expected[path] for path, _ in temporary) or any(
+            expected[path] for path, _ in permanent):
+        raise FormatError('client wrap names or lifetime do not match the BSP')
 
 
 def entity_partitions(bsp, lumps):
@@ -328,7 +362,7 @@ def entity_partitions(bsp, lumps):
     return found
 
 
-def material_pak(manifest_path, level, lumps, own_models=(), minimap=None):
+def material_pak(manifest_path, level, lumps, own_models=(), minimap=None, *, stream_assets=()):
     """(map pak, starpak) from a flowstate_materials manifest that covers every material the map draws.
 
     own_models: folders with Season 3 models under mdl/, converted as those the manifest names."""
@@ -341,6 +375,10 @@ def material_pak(manifest_path, level, lumps, own_models=(), minimap=None):
     missing = sorted(n for n in names if n not in manifest and n not in layers.values())
     if missing:  # the client crashes on a material it cannot find
         raise FormatError(f'{manifest_path.name} has no entry for {", ".join(missing)}')
+    unlit = {i for i in range(len(lumps.get(0x50, b'')) // 28) if struct.unpack_from('<I', lumps[0x50], 28 * i + 24)[0] & 0x600 == 0x400}
+    if unlit:  # nothing is drawn, and with nothing behind it old frames stay
+        print(f'warning: {len(unlit)} meshes have UnlitGeneric vertices, which the Season 30 client does not draw with these materials: '
+              'use "$shadertype LitBumpGeneric" in the shader, also for "kind": "unlit"', file=sys.stderr)
     dark = sorted(n for n in names if n in layers and layers[n] not in names)
     if dark:
         print(f'warning: {", ".join(dark)} will not glow: compile the map with remap -overlays (build_map.py does), one line '
@@ -352,17 +390,20 @@ def material_pak(manifest_path, level, lumps, own_models=(), minimap=None):
         if not found:
             raise FormatError(f'{folder} has no mdl/*.rmdl')
         files.update(flowstate_props.read_files(found, folder))
-    return flowstate_materials.build_pak(manifest, manifest_path.parent, level, files, f'paks/Win64/{level}.starpak', minimap)
+    return flowstate_materials.build_pak(manifest, manifest_path.parent, level, files, f'paks/Win64/{level}.starpak', minimap, stream_assets=stream_assets)
 
 
 def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak=None, title=None, playlist='survival_dev', materials=None, loadscreen=None,
-              own_models=(), minimap=False):
+              own_models=(), minimap=False, version='1.0.0', description=None, dependencies=(), irradiance_volume=False):
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+        raise FormatError('expected a numeric major.minor.patch version')
     if not re.fullmatch(r'[A-Za-z0-9]+\.[A-Za-z0-9]+', mod_id) or not re.fullmatch(r'[a-z0-9]+', name):
         raise FormatError('the mod id must be Author.Mod and the name lowercase letters and digits')
     slug = mod_id.lower().replace('.', '_')
     level, title = f'mp_{slug}__{name}', title or name
-    if '"' in title or '\n' in title:
-        raise FormatError('the title must be one plain line')
+    description = description or title
+    if any(c in title + description for c in '"\r\n'):
+        raise FormatError('the title and description must each be one plain line')
     lumps = read_bsp(bsp)
     partitions = entity_partitions(bsp, lumps)
     picture = None
@@ -386,7 +427,8 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
 
     if stream:
         put(f'paks/Win64/{level}.starpak', stream)
-    permanent, temporary = client_paks(level, lumps, partitions)
+    permanent, temporary = client_paks(level, lumps, partitions, irradiance_volume)
+    validate_client_files(level, permanent, temporary, partitions)
     if minimap:
         permanent.append((f'resource/overviews/{level}.txt', overview))
     cubes, stream = cube_assets(level, cubemaps(lumps[PAKFILE])) if PAKFILE in lumps else ([], b'')
@@ -412,8 +454,8 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
 	"author"		"{mod_id.split('.')[0]}"
 	"name"			"{title}"
 	"id"			"{mod_id}"
-	"description"	"{title}. Compiled with MRVN-Radiant."
-	"version"		"1.0.0"
+	"description"	"{description}"
+	"version"		"{version}"
 	"realm"			"both"
 
 	"Maps"
@@ -433,8 +475,8 @@ def build_mod(bsp, mod_id, name, output, map_rpak=None, starpaks=(), server_rpak
 }}
 ''')
     put(f'resource/{slug}__english.txt', f'"lang"\n{{\n\t"Language" "english"\n\t"Tokens"\n\t{{\n\t\t"{level}" "{title}"\n\t}}\n}}\n')
-    put('manifest.json', json.dumps({'name': mod_id.split('.')[1], 'version_number': '1.0.0', 'website_url': '',
-                                     'description': title, 'dependencies': []}, indent=2))
+    put('manifest.json', json.dumps({'name': mod_id.split('.')[1], 'version_number': version, 'website_url': '',
+                                     'description': description or title, 'dependencies': list(dependencies)}, indent=2))
     screen = '                force_level_loadscreen                  1\n' if loadscreen else ''
     put('playlists_r5_patch.txt', f'''playlists
 {{
@@ -479,11 +521,14 @@ def main(argv=None):
     p.add_argument('--loadscreen', type=Path, help='1920x1080 image for the loading screen')
     p.add_argument('--title')
     p.add_argument('--minimap', action='store_true', help='draw and pack the minimap (needs --materials)')
+    p.add_argument('--irradiance-volume', action='store_true',
+                   help='add the volume of baked light for models (27 MiB); the client reads it only with mod_irradiance_volume_quality above 0')
     args = p.parse_args(argv)
     if args.materials and args.map_rpak:
         p.error('--materials replaces --map-rpak')
     print(json.dumps(build_mod(args.bsp, args.mod_id, args.name, args.output, args.map_rpak, args.starpak, args.server_rpak, args.title,
-                               materials=args.materials, loadscreen=args.loadscreen, minimap=args.minimap), indent=2))
+                               materials=args.materials, loadscreen=args.loadscreen, minimap=args.minimap,
+                               irradiance_volume=args.irradiance_volume), indent=2))
     return 0
 
 

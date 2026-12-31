@@ -49,6 +49,11 @@ void LoadR2BSPFile( rbspHeader_t *header, const char *filename ) {
    writes a titanfall2 bsp file and it's .ent files
 */
 void WriteR2BSPFile(const char *filename) {
+    // Engine loader limits documented in docs/guide/engine-limits.md.
+    if (Titanfall2::Bsp::gameLumpProps.size() > 57343) Error("Titanfall2::Bsp::gameLumpProps count %zu exceeds engine limit 57343", Titanfall2::Bsp::gameLumpProps.size());
+    if (Titanfall::Bsp::textureData.size() > 2048) Error("Titanfall::Bsp::textureData count %zu exceeds engine limit 2048", Titanfall::Bsp::textureData.size());
+    if (Titanfall2::Bsp::worldLights.size() > 16352) Error("Titanfall2::Bsp::worldLights count %zu exceeds engine limit 16352", Titanfall2::Bsp::worldLights.size());
+    if (Titanfall::Bsp::models.size() > 1024) Error("Titanfall::Bsp::models count %zu exceeds engine limit 1024", Titanfall::Bsp::models.size());
     rbspHeader_t header = ZeroedRecord<rbspHeader_t>();
 
     /* set up header */
@@ -94,6 +99,9 @@ void WriteR2BSPFile(const char *filename) {
 
     /* Write lumps */
 
+    // Retail entity text ends with exactly one NUL.
+    if (Titanfall::Bsp::entities.empty() || Titanfall::Bsp::entities.back() != char(0))
+        Titanfall::Bsp::entities.push_back(char(0));
     AddLump(file, header.lumps[R2_LUMP_ENTITIES],          Titanfall::Bsp::entities);
     AddLump(file, header.lumps[R2_LUMP_PLANES],            Titanfall::Bsp::planes);
     AddLump(file, header.lumps[R2_LUMP_TEXTURE_DATA],      Titanfall::Bsp::textureData);
@@ -274,6 +282,7 @@ void CompileR2BSPFile() {
     }
 
     Shared::sideCubemap = Titanfall2::SideCubemapLookup();
+    Shared::volumeCubemap = Titanfall2::AuthoredVolumeLookup();
     REMAP_STAGE("CompileR2BSPFile (total)");
     for (entity_t &entity : entities) {
         const char *pszClassname = entity.classname();

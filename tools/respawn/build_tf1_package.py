@@ -391,6 +391,7 @@ def navigation_graph(level_root, map_name, supplied, generate, strict, model_roo
         data, report = build(bsp, model_roots, flight_profile, traverse_profile=traverse_profile)
     except ValueError as exc:
         if 'no info_node' in str(exc):
+            print('warning: navigation: the map has no info_node entities, so no AI graph: soldiers, spectres and Marvins cannot walk', file=sys.stderr)
             return {'data': None, 'source': None, 'report': None}
         raise
     for warning in report['warnings']:

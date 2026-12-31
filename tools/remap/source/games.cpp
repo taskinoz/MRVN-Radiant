@@ -250,8 +250,8 @@ struct game_titanfall2 : game_t {
 /* apex legends */
 struct game_apexlegends : game_t {
     /* most of this is copied over, just want to get vis tree injected first */
-    game_apexlegends() : game_t {
-        "apexlegends",          /* -game x */
+    explicit game_apexlegends(bool season31 = false) : game_t {
+        season31 ? "apexlegends_s31" : "apexlegends", /* -game x */
         "assets",               /* default base game data dir */
         ".assets",              /* unix home sub-dir */
         "soldier",              /* magic path word */
@@ -277,7 +277,7 @@ struct game_apexlegends : game_t {
         8,                      /* default patchMeta subdivisions tolerance */
         false,                  /* patch casting enabled */
         "rBSP",                 /* bsp file prefix */
-        47,                     /* bsp file version */
+        season31 ? 54 : 47,     /* bsp file version */
         LoadR5BSPFile,          /* bsp load function */
         WriteR5BSPFile,         /* bsp write function */
         CompileR5BSPFile,
@@ -344,6 +344,7 @@ struct game_apexlegends : game_t {
             {"decal",       C_DECAL,          0},
             {"trans", C_TRANSLUCENT,          0},
             {"alphashadow", C_ALPHASHADOW,    0},  /* alpha-tested: casts alpha shadows, hides no faces */
+            {"noshadow",   C_NOSHADOW,        0},  /* opaque, but blocks no baked light and casts no sun shadow */
         }
     }{}
 };
@@ -351,6 +352,7 @@ struct game_apexlegends : game_t {
 
 const std::vector<game_t> g_games = { game_titanfallonline(),
                                       game_titanfall2(),
-                                      game_apexlegends()
+                                      game_apexlegends(),
+                                      game_apexlegends(true)
                                     };
 const game_t *g_game = &g_games[0];

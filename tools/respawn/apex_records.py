@@ -475,6 +475,14 @@ def check(path, inventory):
     prop_count = check_props(l)
     check_meshes(l)
     check_models(l, prop_count)
+    if len(l[0x0E]):
+        world = l[0x0E][0]
+        first, count = int(world['mesh']), int(world['meshes'])
+        if first >= 0 and 0 <= count <= len(l[0x50]) - first:
+            indices = 3 * int(l[0x50]['triangles'][first:first + count].sum(dtype=np.uint64))
+            if indices > 9437184:
+                l.issue('warning', 0x50, None,
+                        f'World has {indices} indices. Check portal culling against the Season 3 per-view limit of 9437184.')
     check_collision(l)
     check_tree(l, 0x77, 0x78, 0x25)
     check_tree(l, 0x63, 0x64, 0x26)

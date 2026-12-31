@@ -1,5 +1,6 @@
 """R5Flowstate map packaging tests on a synthetic BSP."""
 import io
+import json
 import struct
 import tempfile
 import unittest
@@ -129,6 +130,17 @@ class FlowstateMapTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<4I', header, 16), (2064, 5, 0, 0))
         self.assertEqual(struct.unpack_from('<4I', header, 16 + 32), (2072, 8, 0, 0))
 
+    def test_client_wrap_checks_names_lengths_and_lifetime(self):
+        perm, temp = fs.client_paks('mp_check', {0: b'world', fs.RTL: bytes(13)}, {})
+        fs.validate_client_files('mp_check', perm, temp, {})
+        for other in (temp[:-1], temp + temp, [(temp[0][0], b'bad')] + temp[1:]):
+            with self.assertRaises(FormatError):
+                fs.validate_client_files('mp_check', perm, other, {})
+        with self.assertRaises(FormatError):
+            fs.validate_client_files('mp_check', perm + temp, [], {})
+        with self.assertRaises(FormatError):
+            fs.validate_client_files('mp_other', perm, temp, {})
+
     def test_server_bsp_preserves_payloads_and_aligns_repacked_lumps(self):
         # Odd sizes force every following directory offset to move.
         payloads = {i: bytes([i]) * (i % 7 + 1) for i in range(128)}
@@ -173,9 +185,15 @@ class FlowstateMapTests(unittest.TestCase):
             (root / 'box_env.ent').write_bytes(b'ENTITIES02 num_models=1\n\0')
             (root / 'navmesh').mkdir()
             (root / 'navmesh/box_small.nm').write_bytes(b'nav')
-            report = fs.build_mod(bsp, 'Me.Map', 'box', root / 'out')
+            report = fs.build_mod(bsp, 'Me.Map', 'box', root / 'out', version='2.1.3',
+                                  description='Practice yard', dependencies=['Me-Core-1.0.0'])
             self.assertEqual((report['level'], report['playlist']), ('mp_me_map__box', 'me_map'))
             mod = root / 'out/Me-Map'
+            manifest = json.loads((mod / 'manifest.json').read_text())
+            self.assertEqual(manifest['version_number'], '2.1.3')
+            self.assertIn('"2.1.3"', (mod / 'mod.vdf').read_text())
+            self.assertEqual(manifest['description'], 'Practice yard')
+            self.assertEqual(manifest['dependencies'], ['Me-Core-1.0.0'])
             permanent = unwrap((mod / 'paks/Win64/mp_me_map__box_client_perm.rpak').read_bytes())
             temporary = unwrap((mod / 'paks/Win64/mp_me_map__box_client_temp.rpak').read_bytes())
             self.assertEqual(sorted(permanent), ['maps\\mp_me_map__box.bsp', 'maps\\mp_me_map__box.bsp.0050.bsp_lump.client'])

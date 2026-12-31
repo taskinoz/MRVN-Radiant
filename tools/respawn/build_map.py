@@ -47,7 +47,8 @@ MARKER, MANIFEST = 'mrvn_build.json', 'build.json'
 STANDARD, WARNING, ERROR = 1, 2, 3  # message levels of remap's stream
 SETTINGS = {'name': str, 'version': str, 'title': str, 'description': str, 'basepath': str, 'remap_args': list, 'strict': bool,
             'allow_leak': bool, 'ship': str, 'models': list, 'own_models': list, 'asset_source': str, 'level_pak': str, 'dependencies': list,
-            'loadscreen': str, 'paks': list, 'materials': str, 'stream': bool, 'profile': str}
+            'loadscreen': str, 'paks': list, 'materials': str, 'stream': bool, 'profile': str,
+            'minimap': bool, 'irradiance_volume': bool, 'play_area': str, 'required_hulls': list}
 TOOLS = {  # name: (what it is for, places to look relative to a checkout)
     'remap': ('compiler', ('install/Release/remap.exe', 'install/remap.exe', 'install/remap')),
     'tf2vpk': ('models inside VPKs in the asset check', ('.local/respawn/tf2vpk.exe',)),
@@ -311,6 +312,8 @@ class Build:
         if finish:
             finish()
         errors, warnings = compile_errors(log.read_text('utf-8', 'replace'), code, self.settings.get('allow_leak', False))
+        if self.settings.get('strict'):
+            errors.extend(w for w in warnings if 'bevels dropped' in w or 'collision bevels dropped' in w)
         self.warnings += warnings
         self.bsp = folder / f'{self.level}.bsp'
         if not errors and not self.bsp.is_file():
@@ -321,10 +324,17 @@ class Build:
     def validate(self):
         from validate_records import validate
         report = validate(self.bsp)
+        self.validation = {k: report.get(k, []) for k in ('warnings', 'unchecked')}
+        if 'all_visible_indices' in report:
+            self.validation['all_visible_indices'] = report['all_visible_indices']
+        for item in self.validation['warnings']:
+            self.warn(f"BSP lump {item.get('lump')}: {item['message']}")
+        if self.validation['unchecked']:
+            self.warn(f"Unchecked BSP records: {self.validation['unchecked']}")
         if report['version'] != GAMES[self.target][1]:
             raise BuildError(f'the BSP has version {report["version"]}; is remap the one of this checkout?')
         if report['issues']:
-            raise BuildError(f'the BSP has {len(report["issues"])} bad records, which is a fault in remap, not in the map. '
+            raise BuildError(f'the BSP has {len(report["issues"])} validation errors. '
                              f'The first: {report["issues"][0].get("message")}')
 
     def entities(self):
@@ -339,9 +349,15 @@ class Build:
 
     def check_spawns(self):
         entities = self.entities()
+        if GAMES[self.target][1] == 47:
+            from build_navmesh import seeds
+            from inspect_bsp import inspect
+            if not seeds(self.bsp, inspect(self.bsp)):
+                self.warn('no Apex spawn origins found. Verify that the playlist supplies spawns')
+            return
         for team, side in (('2', 'IMC'), ('3', 'Militia')) if GAMES[self.target][1] == 29 else (('2', 'team 2'), ('3', 'team 3')):
             for name in ('info_spawnpoint_human_start', 'info_spawnpoint_human'):
-                if GAMES[self.target][1] != 47 and not any(e.get('classname') == name and team in (
+                if not any(e.get('classname') == name and team in (
                         e.get('teamnum'), e.get('teamnumber')) for e in entities):
                     self.warn(f'no {name} with teamnum {team}: {side} has nowhere to spawn')
 
@@ -349,26 +365,42 @@ class Build:
 
     def package_tf1(self, package):
         import build_tf1_package as tf1
-        base = self.games.get('r1delta') or self.games.get('tfo')
+        base = self.games.get(self.target)
         base = base / 'vpk' if base and (base / 'vpk').is_dir() else None
         if base is None:
-            self.warn('the retail VPKs are not known (games.r1delta in tools.json), so missing materials cannot be told')
+            self.warn(f'no VPK inventory for {self.target}. Retail assets remain unverified')
+        self.inventory_source = str(base) if base else None
         manifest = tf1.package(self.bsp.parent, self.level, self.name, self.version, package, self.description, self.path('ship'),
                                strict=self.settings.get('strict', False), base_vpk=base, asset_source=self.path('asset_source'),
                                **{key: read_json(self.tools[key]) for key in ('flight_profile', 'traverse_profile')
                                   if key in self.tools})
         for name in manifest['missing']:
             self.warn(f'missing: {name}')
+        for name in manifest.get('unverified', ()):
+            self.warn(f'unverified: {name}')
         self.root = package / self.target / self.name
+
+    @staticmethod
+    def fewest_ships(starts):
+        """The smaller team's number of dropship starts. Northstar uses two a team, with four seats each."""
+        teams = [e.get('teamnum') or e.get('teamnumber') for e in starts]
+        return min(teams.count('2'), teams.count('3'))
 
     def level_script(self, titans):
         """A Titanfall 2 level script: only what the map has entities for."""
         entities = self.entities()
         lines = []
-        ships = [e.get('teamnum') or e.get('teamnumber') for e in entities
-                 if e.get('classname') == 'info_spawnpoint_dropship_start']
-        if '2' not in ships or '3' not in ships:
+        starts = [e for e in entities if e.get('classname') == 'info_spawnpoint_dropship_start']
+        if self.fewest_ships(starts) < 2:
             lines.append('ClassicMP_SetLevelIntro( ClassicMP_DefaultNoIntro_Setup, ClassicMP_DefaultNoIntro_GetLength() )')
+        else:
+            for key in sorted({k for e in starts for k, v in e.items() if k.startswith('gamemode_') and v == '0'}):
+                # _classic_mp_dropship_intro.gnut: starts turned off for the mode are left out while two others remain
+                on = [e for e in starts if e.get(key) != '0']
+                ships = self.fewest_ships(on if len(on) >= 2 else starts)
+                if ships < 2:
+                    self.warn(f'{key[9:]}: a team has {ships} dropship starts left, so its intro '
+                              + ('ends in a script error' if not ships else 'seats only four players'))
         names = {e.get('targetname') for e in entities}
         if not {'escape_node1', 'spaceNode'} <= names:
             lines.append('ClassicMP_ForceDisableEpilogue( true )')
@@ -403,12 +435,14 @@ class Build:
         if 'navbake' in self.tools:
             import build_navmesh
             try:
-                build_navmesh.add_to_mod(root, self.tools['navbake'], self.models())
+                reports = build_navmesh.add_to_mod(root, self.tools['navbake'], self.models())
+                self.navigation = reports.get(level, [])
                 titans = (root / f'mod/maps/navmesh/{level}_large.nm').is_file()
             except (ValueError, OSError) as error:
                 self.warn(f'no navmesh, so no Titans or soldiers: {error}')
         else:
             self.warn('no navmesh, so no Titans or soldiers: the navmesh libraries were not found (navbake in tools.json)')
+        self.check_navigation()
         rpak = read_json(root / 'paks/rpak.json') if (root / 'paks/rpak.json').is_file() else {}
         aliases = rpak.setdefault('Aliases', {})
         retail = self.settings.get('level_pak', 'mp_coliseum')
@@ -444,6 +478,8 @@ class Build:
     def dependencies_tf2(self, root):
         game = self.games.get('northstar')
         if 'rsx' not in self.tools or game is None:
+            if self.settings.get('strict'):
+                raise BuildError('strict asset verification requires rsx and games.northstar in tools.json')
             self.warn('assets were not checked: that needs rsx and games.northstar in tools.json')
             return
         from tf2_dependencies import check_with_game
@@ -484,14 +520,29 @@ class Build:
             return None
 
     def navmesh_apex(self):
+        self.navigation = []
         if 'navbake' not in self.tools:
             self.warn('no navmesh, so nothing walks: the navmesh libraries were not found (navbake in tools.json)')
-            return
+            return self.check_navigation()
         import build_navmesh
         try:
-            build_navmesh.build(self.bsp, self.tools['navbake'], self.bsp.parent / 'navmesh', models=self.models())
+            self.navigation = build_navmesh.build(self.bsp, self.tools['navbake'], self.bsp.parent / 'navmesh', models=self.models())
         except (ValueError, OSError) as error:
             self.warn(f'no navmesh: {error}')
+        self.check_navigation()
+
+    def check_navigation(self):
+        required = set(self.settings.get('required_hulls', ()))
+        reports = getattr(self, 'navigation', [])
+        for item in reports:
+            if 'error' in item:
+                self.warn(f"navmesh {item['hull']}: {item['error']}")
+            else:
+                required.discard(item['hull'])
+        for model in sorted({m for item in reports for m in item.get('missing_models', ())}):
+            self.warn(f'navmesh missing model: {model}')
+        if required:
+            raise BuildError('missing required navmesh hulls: ' + ', '.join(sorted(required)))
 
     def package_r5(self, package):
         import stage_r5_map
@@ -503,8 +554,30 @@ class Build:
         if screen and 'repak' not in self.tools:
             self.warn('no loading screen: RePak was not found (repak in tools.json)')
             screen = None
+        area = None
+        if 'play_area' in self.settings:
+            try:
+                numbers = [float(v) for v in self.settings['play_area'].split()]
+            except ValueError:
+                numbers = []
+            if len(numbers) != 6 or any(a >= b for a, b in zip(numbers, numbers[3:])):
+                raise BuildError('"play_area" must be "minX minY minZ maxX maxY maxZ"')
+            area = numbers[:3], numbers[3:]
         stage_r5_map.build_package(self.bsp, package, self.level, tuple(dict.fromkeys((*stage_r5_map.DEFAULT_PAKS, *self.settings.get('paks', ())))),
-                                   self.minimap_folder(), screen, self.tools.get('repak'), self.materials_apex())
+                                   self.minimap_folder(), screen, self.tools.get('repak'), self.materials_apex(), play_area=area,
+                                   title=self.title)
+        game = self.games.get('r5reloaded')
+        if game and self.tools.get('rsx'):
+            from r5_dependencies import check_with_game
+            report = check_with_game(self.level, game, self.tools['rsx'], bsp=self.bsp, package=package)
+            for warning in report['warnings']:
+                self.warn(warning)
+            self.missing(report['wrong'] + [f"{m['kind']} {m['name']}, needed by {m['needed_by']}"
+                                            for m in report['missing']])
+        elif self.settings.get('strict'):
+            raise BuildError('strict asset verification requires rsx and games.r5reloaded in tools.json')
+        else:
+            self.warn('R5Reloaded assets unchecked: configure rsx and games.r5reloaded')
         self.root = package
 
     def materials_apex(self):
@@ -526,6 +599,8 @@ class Build:
         self.navmesh_apex()
         materials = self.path('materials')
         if materials is None:
+            if self.settings.get('strict'):
+                raise BuildError('strict Flowstate builds need a materials manifest to verify world materials')
             self.warn('no "materials" (a flowstate_materials.py manifest): the client crashes on a material that no loaded pak has')
         name = re.sub('[^a-z0-9]', '', re.sub('^mp_(mrvn_)?', '', self.level)) or 'map'
         # The server is Season 3's: it loads the models as r5studiomdl wrote them, for collision.
@@ -537,11 +612,31 @@ class Build:
             server = apex_materials.build({}, self.map.parent, f'{self.level}_server', self.out / 'server', self.tools['repak'], False, own)
         result = build_flowstate_map.build_mod(self.bsp, self.name, name, package, server_rpak=server, title=self.title, materials=materials,
                                                loadscreen=self.path('loadscreen'), own_models=own,
-                                               minimap=bool(materials) and self.settings.get('minimap', True))
+                                               minimap=self.settings.get('minimap', bool(materials)), version=self.version,
+                                               description=self.description, dependencies=self.settings.get('dependencies', []),
+                                               irradiance_volume=self.settings.get('irradiance_volume', False))
         self.root = Path(result['mod'])
         self.level_in_game = result['level']
-        mod = self.root / 'mod.vdf'
-        mod.write_text(mod.read_text('utf-8').replace('"version"\t\t"1.0.0"', f'"version"\t\t"{self.version}"'), 'utf-8')
+        if self.settings.get('strict'):
+            self.verify_flowstate_assets()
+
+    def verify_flowstate_assets(self):
+        """Strict builds must cover their draw materials and both copies of each model."""
+        from r5_dependencies import CustomPak, drawn_materials, entity_models, prop_models, string_to_guid
+        models = set(entity_models(self.bsp)) | set(prop_models(self.bsp))
+        missing = []
+        for folder in ('Win64', 'Win64_server'):
+            path = self.root / 'paks' / folder / f'{self.level_in_game}.rpak'
+            pak = CustomPak.open(path)
+            if pak is None or pak.version != 8:
+                raise BuildError(f'cannot verify {path}')
+            required = {name: 'mdl_' for name in models}
+            if folder == 'Win64':
+                required.update({f'material/{name}_wldc.rpak': 'matl' for name in drawn_materials(self.bsp)})
+            for name, kind in sorted(required.items()):
+                if pak.assets.get(string_to_guid(name), {}).get('kind') != kind:
+                    missing.append(f'{folder}: {name}')
+        self.missing(missing)
 
     @staticmethod
     def put(path, data):
@@ -586,6 +681,8 @@ class Build:
         finally:
             settings = self.map.with_name(self.level + '.build.json')
             manifest.update(level=self.level_in_game, settings=self.settings, steps=self.steps, warnings=self.warnings,
+                            validation=getattr(self, 'validation', {}), navigation=getattr(self, 'navigation', []),
+                            inventory_source=getattr(self, 'inventory_source', None),
                             command=getattr(self, 'command', None),
                             inputs={str(p): sha256(p) for p in (self.map, settings) if p.is_file()},
                             tools={k: {'path': str(v), **({'sha256': sha256(v)} if v.is_file() else {})} for k, v in self.tools.items()},

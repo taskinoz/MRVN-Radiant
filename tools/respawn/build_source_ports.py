@@ -15,6 +15,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import zipfile
 
 import numpy as np
@@ -156,8 +157,11 @@ def choose_spawns(bsp, middle):
             teams[CS_SPAWNS[e['classname']]].append(tuple(map(float, e['origin'].split())))
     if all(teams.values()):
         return {t: spread(p, p[0]) for t, p in teams.items()}
-    nodes = np.array([tuple(map(float, e['origin'].split())) for e in bsp.entities if e.get('classname') in NODE_CLASSES])
-    if len(nodes) < 8:
+    deathmatch = [tuple(map(float, e['origin'].split())) for e in bsp.entities
+                  if e.get('classname') == 'info_player_deathmatch']
+    nodes = np.array(deathmatch if deathmatch else
+                     [tuple(map(float, e['origin'].split())) for e in bsp.entities if e.get('classname') in NODE_CLASSES])
+    if len(nodes) < 8 and not deathmatch:
         nodes = np.array([tuple(map(float, e['origin'].split())) for e in bsp.entities if e.get('classname') == 'info_player_start'])
     if not len(nodes): raise ValueError('no spawn candidates; pass --spawns')
     flat = nodes[:, :2]-flat_mean(nodes)
@@ -251,8 +255,10 @@ class Materials:
                 # Without templates, alpha-tested fences and decals become opaque.
                 backing = Image.new('RGBA', image.size, (60, 60, 60, 255)); backing.alpha_composite(image); image = backing
             images[name] = (image, width, height)
-        for name in ('_nodraw', '_skyhole', '_clip'):
-            shader.append(f'textures/{self.prefix}{name}\n{{\n $compileflag nodraw\n'+(' $contentflag playerclip\n' if name == '_clip' else '')+'}\n')
+        for name in ('_nodraw', '_detail_nodraw', '_skyhole', '_clip'):
+            shader.append(f'textures/{self.prefix}{name}\n{{\n $compileflag nodraw\n'+
+                          (' $contentflag detail\n' if name=='_detail_nodraw' else '')+
+                          (' $contentflag playerclip\n' if name == '_clip' else '')+'}\n')
         for name, entry in sorted(images.items()):
             image, width, height = entry if isinstance(entry, tuple) else (entry, entry.width, entry.height)
             # Remap divides texinfo texels by this image's size, so it keeps the BSP's texture size.
@@ -299,7 +305,12 @@ class Materials:
                 shutil.copyfile(png, assets/('textures/'+self.prefix+name+NONSOLID+'.png'))
                 shader.append(f'textures/{self.prefix}{name}{NONSOLID}\n{{\n $shadertype LitBumpGeneric\n $contentflag nonsolid\n{flags}}}\n')
         shaders = assets/'shaders'; shaders.mkdir(parents=True, exist_ok=True)
-        (shaders/'source_ports.shader').write_text('\n'.join(shader))
+        shader_text='\n'.join(shader)
+        if getattr(args,'coarse_visibility',False):
+            shader_text=shader_text.replace('\n{\n','\n{\n $contentflag detail\n')
+            shader_text+=f'\ntextures/{self.prefix}_vis_occluder\n{{\n $compileflag nodraw\n}}\n'
+            shader_text+=f'\ntextures/{self.prefix}_vis_shell\n{{\n $compileflag sky\n}}\n'
+        (shaders/'source_ports.shader').write_text(shader_text)
         pak = 'source_'+args.name
         manifest = {'version': 7, 'name': pak, 'keepDevOnly': True, 'assetsDir': str(assets), 'outputDir': str(out/'pak-build'),
                     'compressLevel': 0, 'hasDynamicLibrary': False, 'files': files}
@@ -349,6 +360,12 @@ def prop_charts(positions, normals, uvs, triangles):
     """Split triangles into lightmap charts: connected faces sharing a dominant axis, projected along it."""
     a, b, c = (positions[triangles[:, k]] for k in range(3))
     face = np.cross(b-a, c-a)
+    # Some retail debris meshes include collapsed triangles whose vertices also
+    # have zero normals. They draw no surface and must not enter the RSM charts.
+    valid = np.linalg.norm(face, axis=1) > 1e-12
+    triangles, face = triangles[valid], face[valid]
+    if not len(triangles):
+        return []
     axis = np.abs(face).argmax(1); label = axis*2+(face[np.arange(len(face)), axis] < 0)
     parent = {}
     def find(x):
@@ -421,6 +438,10 @@ def write_props(path, charts):
             name = ('textures/'+material).encode('ascii')
             f.write(struct.pack('<I', len(name))+name+struct.pack('<2I', len(verts), len(tris)))
             for p, n, uv, lm in verts:
+                n=np.asarray(n,dtype=float)
+                length=np.linalg.norm(n)
+                if not np.isfinite(length) or length<1e-12:raise ValueError('Invalid recovered prop normal')
+                n=n/length
                 f.write(struct.pack('<8f', *p, *n, *uv)+b'\xff\xff\xff\xff'+struct.pack('<2f', *lm))
             f.write(struct.pack(f'<{len(tris)}I', *tris))
 
@@ -450,7 +471,7 @@ def convert_props(bsp, materials, skybox_box):
             for hull in model.hulls:
                 faces = []
                 for n, d in hull:
-                    n = rotation@n; faces.append(valve_face(n, d+n@offset, materials.prefix+'_nodraw', (1, 0, 0, 0), (0, 1, 0, 0)))
+                    n = rotation@n; faces.append(valve_face(n, d+n@offset, materials.prefix+'_detail_nodraw', (1, 0, 0, 0), (0, 1, 0, 0)))
                 brushes.append('{\n'+'\n'.join(faces)+'\n}')
     return charts, brushes, skipped
 
@@ -462,6 +483,8 @@ def brush_text(bsp, brush, materials, offset=(0, 0, 0), clip=False, nonsolid=Fal
         dist = side.dist+sum(n*o for n, o in zip(side.normal, offset))
         if clip: material = materials.prefix+'_clip'
         else: material = materials.name(side.texinfo)
+        if brush.contents & 0x08000000 and material==materials.prefix+'_nodraw':
+            material=materials.prefix+'_detail_nodraw'
         if nonsolid: material = materials.render_only(material)
         if side.texinfo >= 0:
             info = bsp.texinfo[side.texinfo]
@@ -694,7 +717,7 @@ def build(args):
     skipped.update(prop_skipped); brushes += prop_brushes; charts += render_only_charts
     patches = []; collision = []; contents_keys = []
     for d in bsp.displacements():
-        coarse = displacement_collision(d, prefix+'_nodraw')
+        coarse = displacement_collision(d, prefix+'_detail_nodraw')
         if coarse:
             # Primitives are numbered brushes first, then patches, in map order.
             contents_keys.append(f'"_remap_contents_{len(brushes)+len(patches)}" "0"'); collision.append(coarse)
@@ -725,17 +748,27 @@ doors, breakables, decals, overlays and normal maps are not.
     metadata = {'brushes': len(brushes), 'displacements': displacement_count, 'textures': len(materials.textures),
                 'skipped': dict(skipped), 'invisible_glass': sorted(materials.invisible), 'missing_materials': dict(materials.missing),
                 'geometry_repairs': len(threshold_repairs), 'static_props': len(bsp.static_props()), 'prop_charts': len(charts), 'prop_collision_brushes': len(prop_brushes)}
-    return assemble(args, out, materials, dict(brushes=brushes, patches=patches, keys=contents_keys, charts=charts, boxes=boxes),
+    occluders=[]
+    if getattr(args,'coarse_visibility',False):
+        if not args.viewportals:raise ValueError('--coarse-visibility requires --viewportals')
+        for index in world:
+            q=bsp.brushes[index]
+            if index in skybox or not q.contents&CONTENTS_SOLID or q.contents&0x08000000:continue
+            low,high=bsp.brush_bounds(q)
+            if sorted(high[a]-low[a] for a in range(3))[1]<512:continue
+            faces=[valve_face(s.normal,s.dist,prefix+'_vis_occluder',(1,0,0,0),(0,1,0,0)) for s in q.sides if not s.bevel]
+            occluders.append('{\n'+'\n'.join(faces)+'\n}')
+    return assemble(args, out, materials, dict(brushes=brushes, patches=patches, keys=contents_keys, charts=charts, boxes=boxes,occluders=occluders),
                     lo, hi, sky_image, void, teams, light_entities(bsp), args.bsp, converted, metadata, teleports(bsp, (args.surf_config_data or {}).get('teleportTargetOverrides')), pushes(bsp))
 
 
-def fit_dome(boxes, centre, base, lo, hi, margin=1000):
+def fit_dome(boxes, centre, base, lo, hi, margin=1000, minimum_radius=16000):
     """Radius and height of the half-ellipsoid sky dome that clears every brush box by `margin`.
 
     A hemisphere sized by the map's width alone cut through surf_utopia, which fills the
     Source world's corners and is as tall as it is wide. Of the widths that clear it, the one
     with the smallest larger semi-axis is kept, so the dome stays as near the map as it can."""
-    width = max(16000, math.hypot(hi[0]-lo[0], hi[1]-lo[1])/2+4000)
+    width = max(minimum_radius, math.hypot(hi[0]-lo[0], hi[1]-lo[1])/2+4000)
     if boxes is None or not len(boxes): return width, width
     boxes = np.asarray(boxes, float)
     corners = np.array([(boxes[:, 3*i], boxes[:, 1+3*j], boxes[:, 2+3*k]) for i in (0, 1) for j in (0, 1) for k in (0, 1)])
@@ -783,14 +816,30 @@ def assemble(args, out, materials, world, lo, hi, sky_image, void, teams, lights
     prefix = materials.prefix; brushes = world['brushes']
     centre = ((lo[0]+hi[0])/2, (lo[1]+hi[1])/2)
     sky_base = lo[2]-2000
-    radius, height = fit_dome(world.get('boxes'), centre, sky_base, lo, hi)
+    radius, height = fit_dome(world.get('boxes'), centre, sky_base, lo, hi,minimum_radius=getattr(args,'sky_radius_min',16000))
     sky = sky_dome(prefix+'_sky', prefix+'_sky_void', centre, radius, sky_base, floor=False, height=height)
     sky.append(valve_box((centre[0]-radius, centre[1]-radius, sky_base-64), (centre[0]+radius, centre[1]+radius, sky_base), prefix+'_sky_void'))
+    if 'sky_geometry' in world:
+        sky = world['sky_geometry']
     floor = (Counter(m for b in brushes for m in re.findall(r' (\S+) \[ [^\]]*\] \[ [^\]]*\]', b)
                      if not m.endswith(('_nodraw', '_clip', '_skyhole'))).most_common(1) or [(prefix+'_black', 0)])[0][0].removeprefix(prefix)
     menu_z = sky_base+height+2000
     stage = menu_stage(prefix, menu_z, floor)
+    shell=[]
+    if getattr(args,'coarse_visibility',False):
+        low=(min(centre[0]-radius,-2200)-128,min(centre[1]-radius,-2200)-128,sky_base-128)
+        high=(max(centre[0]+radius,2200)+128,max(centre[1]+radius,2200)+128,max(sky_base+height,menu_z+2200)+128)
+        for axis in range(3):
+            for side in (0,1):
+                a=list(low);b=list(high)
+                if side:a[axis]=high[axis]
+                else:b[axis]=low[axis]
+                if side:b[axis]+=64
+                else:a[axis]-=64
+                shell.append(valve_box(a,b,prefix+'_vis_shell'))
     middle = ((lo[0]+hi[0])/2, (lo[1]+hi[1])/2)
+    if 'visibility_shells' in world:
+        shell = world['visibility_shells']
     pak = materials.build(out, args, sky_image, void)
     kill_z = args.kill_z if args.kill_z is not None else lo[2]-256
     text = lights
@@ -809,10 +858,14 @@ def assemble(args, out, materials, world, lo, hi, sky_image, void, teams, lights
     (out/'spawns.json').write_text(json.dumps(spawninfo, indent=2))
     def world_entity(cluster, luxel):
         return '\n'.join(['{', '"classname" "worldspawn"', '"_lightmapscale" "16"', f'"_remap_luxelsize" "{luxel:g}"',
+                          *([f'"_viewportals" "1"', f'"_vis_detail" "{args.vis_detail:g}"'] if getattr(args,'viewportals',False) else []),
+                          *(['"_vis_nosplit" "1"'] if getattr(args,'coarse_visibility',False) and not getattr(args,'split_visibility',False) else []),
+                          *([f'"_vis_structural_prefix" "textures/{prefix}_vis_"'] if getattr(args,'explicit_visibility',False) else []),
+                          *([f'"_blocksize" "{args.vis_blocksize}"'] if getattr(args,'vis_blocksize',None) is not None else []),
                           '"_remap_lightmap_by_material" "1"', f'"_remap_lightmap_pagesize" "{LIGHTMAP_PAGE}"', '"_bouncescale" "1"',
                           '"_skyocclusion" "1"', '"_skyminvisibility" "0.2"', '"_skysamples" "256"', '"_skyfixedpattern" "1"', f'"_meshcluster" "{cluster}"',
                           *(['"_remap_props" "models/source_props.rsm"'] if world['charts'] else []), *world['keys'], *brushes,
-                          *world['patches'], *sky, *stage, '}'])+'\n'
+                          *world['patches'], *sky, *stage, *world.get('occluders',[]), *shell, '}'])+'\n'
     cluster = args.mesh_cluster; luxel = args.luxel_size
     while True:
         path.write_text(world_entity(cluster, luxel)+text)
@@ -1372,6 +1425,14 @@ def teleports(bsp, target_overrides=None):
     out = []
     for e in bsp.entities:
         if e.get('classname') != 'trigger_teleport' or not e.get('model', '').startswith('*'): continue
+        # Source campaign maps also teleport NPCs during scripted sequences.
+        # Their destinations need not have player clearance. Disabled triggers
+        # require campaign I/O that this static port does not reproduce.
+        if not int(e.get('spawnflags', '0')) & 1 or e.get('StartDisabled', '0') == '1':
+            continue
+        if e.get('filtername'):
+            print(f"warning: teleport {e['model']} to {e.get('target')} is limited by filter {e['filtername']}; "
+                  'the port lets every player use it', file=sys.stderr)
         dests = chosen.get(e.get('targetname'), [])
         target = target_overrides.get(e.get('target'), e.get('target'))
         if not dests and target in targets: dests = [targets[target]]
@@ -1399,7 +1460,7 @@ def pushes(bsp):
 
 
 def nodes_or_all(bsp):
-    return [origin(e) for e in bsp.entities if e.get('classname') in NODE_CLASSES | {'info_player_start', 'info_player_teamspawn'}]
+    return [origin(e) for e in bsp.entities if e.get('classname') in NODE_CLASSES | {'info_player_start', 'info_player_teamspawn', 'info_player_deathmatch'}]
 
 
 if __name__ == '__main__':
@@ -1419,6 +1480,10 @@ if __name__ == '__main__':
     p.add_argument('--kill-z', type=float)
     p.add_argument('--mesh-cluster', type=int, default=MESH_CLUSTER)
     p.add_argument('--luxel-size', type=float, default=LUXEL_SIZE, help='World units per lightmap texel to start from')
+    p.add_argument('--viewportals', action='store_true', help='Build portal visibility cells')
+    p.add_argument('--vis-detail', type=float, default=192, help='Portal compiler detail threshold in world units')
+    p.add_argument('--coarse-visibility', action='store_true', help='Use large original structural brushes as conservative visibility occluders; keep full render/collision detail')
+    p.add_argument('--sky-radius-min', type=float, default=16000, help='Minimum textured sky dome radius; reduce for compact maps and TF1 world bounds')
     p.add_argument('--surf', action=argparse.BooleanOptionalAction, default=None,
                    help='No ground friction on slopes steeper than Source allows standing on, so surf ramps work (default: on for surf_ maps)')
     p.add_argument('--surf-config', type=Path, help='JSON with explicit Surf start/finish zones, checkpoint destinations and optional spawns')

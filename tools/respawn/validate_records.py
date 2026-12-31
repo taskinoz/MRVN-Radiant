@@ -337,17 +337,26 @@ def load_raw_payload(path, inventory, index):
     return data
 
 
-def check_tf1_entities(path, inventory, models=None):
+def check_tf1_entities(path, inventory, models=None, brush_models=None):
     """Validate embedded text and required 01* partition syntax, not gameplay."""
     issues, counts = [], {}
     def error(message):
         issues.append({'severity': 'error', 'lump': 24, 'record': None, 'message': message})
     def entity_issue(message, severity='error'):
         issues.append({'severity': severity, 'lump': 0, 'record': None, 'message': message})
+    def references(entries, source):
+        if brush_models is None:
+            return
+        for number, pairs in enumerate(entries):
+            for key, value in pairs:
+                if key == 'model' and value.startswith('*') and (
+                        not re.fullmatch(r'\*[0-9]{1,10}', value) or int(value[1:]) >= brush_models):
+                    entity_issue(f'{source} entity {number}: invalid brush model {value}')
     text = load_raw_payload(path, inventory, 0)
     try:
         entities = parse_entities(text.decode('utf-8', errors='surrogateescape'))
         counts['embedded'] = len(entities)
+        references(entities, 'embedded')
         classnames = [[value for key, value in pairs if key == 'classname'] for pairs in entities]
         # Every retail map embeds worldspawn first, then brush entities.
         if not entities or classnames[0] != ['worldspawn']:
@@ -356,7 +365,7 @@ def check_tf1_entities(path, inventory, models=None):
             entity_issue('embedded entities contain more than one worldspawn')
         if any(len(names) != 1 or not names[0] for names in classnames):
             entity_issue('embedded entity lacks exactly one nonempty classname')
-        # Retail ends with one NUL; remap omits it and still loads, so warn only.
+        # Retail ends with one NUL; older remap builds omitted it and still load, so warn only.
         if not text.endswith(b'\0'):
             entity_issue('embedded entity text is not NUL-terminated like retail', 'warning')
     except FormatError as exc:
@@ -384,7 +393,9 @@ def check_tf1_entities(path, inventory, models=None):
                 error(f'missing, empty, linked or oversized entity partition: {sidecar.name}')
                 continue
             try:
-                counts[name] = len(parse_partition(sidecar.read_bytes(), models))
+                entries = parse_partition(sidecar.read_bytes(), models)
+                counts[name] = len(entries)
+                references(entries, sidecar.name)
             except FormatError as exc:
                 error(f'{sidecar.name}: {exc}')
     except (UnicodeError, ValueError) as exc:
@@ -980,7 +991,22 @@ def validate(path):
         report['issues'].extend(check_tf1_pakfile(load_raw_payload(path, inventory, 40)))
         report['issues'].extend(check_tf1_rtl(load_raw_payload(path, inventory, 105), records[54]))
     if inventory["version_raw"] == 37:
+        if inventory['lumps'][0]['length'] or inventory['lumps'][24]['length']:
+            entity_issues, report['entity_counts'] = check_tf1_entities(path, inventory, brush_models=len(records[14]))
+            report['issues'].extend(entity_issues)
+            if sum(report['entity_counts'].values()) > 80000:
+                report['issues'].append(dict(severity='error', lump=0, record=None,
+                                             message='TF2 entity count exceeds 80000'))
         report["game_lump"] = inspect_game_lump(path, inventory=inventory)
+        if records[14] and not any(item['severity'] == 'error' for item in report['issues']):
+            from audit_tf2_budget import budget, INDEX_CAPACITY
+            first, count = records[14][0][6:8]
+            estimate = budget(records[80][first:first + count], len(records[82]), '')
+            padded = estimate['all_visible_padded_index_estimate']
+            report['all_visible_indices'] = padded
+            if padded > INDEX_CAPACITY:
+                report['issues'].append(dict(severity='warning', lump=80, record=None,
+                    message=f'All-visible world cost {padded} exceeds {INDEX_CAPACITY} indices. Verify per-view portal culling.'))
         # Minimal synthetic fixtures may have no visibility data at all.
         if records[123] or records[120]:
             prop_count = sum(e.get('placement_count',0) for e in report['game_lump']['entries'])

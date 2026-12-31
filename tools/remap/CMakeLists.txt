@@ -32,6 +32,7 @@ add_executable(remap
                source/hiprt_trace.cpp
                source/hiprt_trace.h
                source/apex_legends/apex_legends_bsp.cpp
+               source/apex_legends/apex_legends_s31.cpp
                source/apex_legends/apex_legends_collisions.cpp
                source/apex_legends/apex_legends_entities.cpp
                source/apex_legends/apex_legends_lighting.cpp

@@ -2296,8 +2296,8 @@ Goals:
     ([notes](RESPAWN_FLOWSTATE.md#animated-models-27-december-2026)).
   - Not made for Flowstate, 28 December 2026: two-layer materials (Season 3 has them; here the map's pixel shader is the game's
     one-layer sticker shader, so it needs a lit shader of our own), a minimap (the playlist turns it off) and the irradiance volume for models.
-- [ ] **FS-05 Mod packaging** `[partial]` (automated clean installation and
-  removal pass; human installation remains open): a Flowstate mod (`mods.vdf`, playlist
+- [ ] **FS-05 Mod packaging** `[partial]` (installation by hand and removal pass;
+  only signed catalog publishing is open, the user's decision): a Flowstate mod (`mods.vdf`, playlist
   and level registration) that installs and uninstalls cleanly. Evaluate
   `r5f-modtool.exe`.
   - 1 December 2026: fixed the generated map token's namespace refusal with an
@@ -2311,6 +2311,9 @@ Goals:
     signed catalog staging/publishing was not exercised. Evidence:
     `.local/respawn/four-gates-20261201/modtool-review-stored.json` and
     `flowstate-clean-native2/report.json`.
+  - 31 December 2026: Coliseum installed by hand from its ZIP in the user's Flowstate, played and removed
+    ([notes](RESPAWN_FLOWSTATE.md#installing-by-hand-31-december-2026)). It showed two faults of ours, both fixed: unlit
+    surfaces with `UnlitGeneric` vertices were not drawn, and a dome cast a live shadow.
 - [x] **FS-06 Navmesh** `[partial]`: the `.nm` files per hull; shares work with
   APEX-28.
   - 1 December 2026: baked from the staging server BSP, ours and the shipped small
@@ -2371,7 +2374,7 @@ otherwise.
 | Genesis S31 | Season 31 development client and server with custom level loading | Native rendering, gameplay and reload checks for the experimental 54.1 client |
 | TF1-24 | Several people to play a session on a custom TF1/TFO map together | TF1-24 |
 | APEX-26 | The same on a custom map in Apex itself (R5Reloaded or Flowstate), each player with their own account | APEX-26 |
-| FS-05 | Install a Flowstate map package by hand from its ZIP, play it and remove it; decide whether to try signed catalog publishing | FS-05 |
+| FS-05 | Decide whether to try signed catalog publishing (installing by hand is done) | FS-05 |
 | SURF-RIDE | Ride Surf Beginner, Me and Utopia from start to finish in Northstar, with the Surf mode | Whether every ramp can be ridden; teleports and pushes are checked |
 | TF2-INTRO | Eight players on one team in a map with two dropship starts per team | The full-team dropship intro in game; the script seats eight |
 | FS-07 | Not you: a Flowstate runtime whose server survives a level change (stock maps crash it too) | FS-07 |

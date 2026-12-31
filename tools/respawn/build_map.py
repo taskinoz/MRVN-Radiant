@@ -48,7 +48,7 @@ STANDARD, WARNING, ERROR = 1, 2, 3  # message levels of remap's stream
 SETTINGS = {'name': str, 'version': str, 'title': str, 'description': str, 'basepath': str, 'remap_args': list, 'strict': bool,
             'allow_leak': bool, 'ship': str, 'models': list, 'own_models': list, 'asset_source': str, 'level_pak': str, 'dependencies': list,
             'loadscreen': str, 'paks': list, 'materials': str, 'stream': bool, 'profile': str,
-            'minimap': bool, 'irradiance_volume': bool, 'required_hulls': list}
+            'minimap': bool, 'irradiance_volume': bool, 'play_area': str, 'required_hulls': list}
 TOOLS = {  # name: (what it is for, places to look relative to a checkout)
     'remap': ('compiler', ('install/Release/remap.exe', 'install/remap.exe', 'install/remap')),
     'tf2vpk': ('models inside VPKs in the asset check', ('.local/respawn/tf2vpk.exe',)),
@@ -554,8 +554,17 @@ class Build:
         if screen and 'repak' not in self.tools:
             self.warn('no loading screen: RePak was not found (repak in tools.json)')
             screen = None
+        area = None
+        if 'play_area' in self.settings:
+            try:
+                numbers = [float(v) for v in self.settings['play_area'].split()]
+            except ValueError:
+                numbers = []
+            if len(numbers) != 6 or any(a >= b for a, b in zip(numbers, numbers[3:])):
+                raise BuildError('"play_area" must be "minX minY minZ maxX maxY maxZ"')
+            area = numbers[:3], numbers[3:]
         stage_r5_map.build_package(self.bsp, package, self.level, tuple(dict.fromkeys((*stage_r5_map.DEFAULT_PAKS, *self.settings.get('paks', ())))),
-                                   self.minimap_folder(), screen, self.tools.get('repak'), self.materials_apex())
+                                   self.minimap_folder(), screen, self.tools.get('repak'), self.materials_apex(), play_area=area)
         game = self.games.get('r5reloaded')
         if game and self.tools.get('rsx'):
             from r5_dependencies import check_with_game

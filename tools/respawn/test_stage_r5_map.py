@@ -47,6 +47,24 @@ class StageR5MapTests(unittest.TestCase):
         self.assertLess(script.index("player.GetParent()"), script.index("player.SetOrigin"))
         self.assertEqual(script.count("{"), script.count("}"))
         self.assertNotIn("SURVIVAL_", stage_r5_map.level_script("mp_x", (0, 0, 0), (1, 1, 1), (0, 0, 0), survival=False))
+        self.assertNotIn("MRVN_SpawnPlayers", script)
+        self.assertIn("p.x < -612.0", script)
+        self.assertIn("p.x < -100.0", stage_r5_map.level_script("mp_x", (-100, -200, -10), (300, 200, 990), (1, 2, 16), pad=0))
+
+    def test_level_script_spawns_players_where_tdm_does_not(self):
+        with tempfile.TemporaryDirectory() as folder:
+            spawn, script = (Path(folder) / f"m_{p}.ent" for p in ("spawn", "script"))
+            point = '{\n"origin" "%s"\n"classname" "%s"\n"angles" "0 90 0"\n}\n'
+            script.write_text(point % ("0 0 8", "info_player_start"))
+            self.assertEqual(stage_r5_map.player_spawns(spawn, script), [((0, 0, 8), 90)])
+            spawn.write_text("".join(point % p for p in (("1 2 3", "info_spawnpoint_human_start"), ("1 2 3", "info_spawnpoint_human"),
+                                                         ("4 5 6", "info_spawnpoint_human"), ("7 8 9", "info_spawnpoint_titan"))))
+            places = stage_r5_map.player_spawns(spawn, script)
+            self.assertEqual(places, [((1, 2, 3), 90), ((4, 5, 6), 90)])
+        text = stage_r5_map.level_script("mp_x", (0, 0, 0), (1, 1, 1), (0, 0, 0), spawns=places)
+        self.assertIn("places = [ <1.0,2.0,3.0>, <4.0,5.0,6.0> ]", text)
+        self.assertIn("thread MRVN_SpawnPlayers()", text)
+        self.assertEqual(text.count("{"), text.count("}"))
 
 
 if __name__ == "__main__":

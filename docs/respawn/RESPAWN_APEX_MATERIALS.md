@@ -6,7 +6,9 @@
 
 1. Convert the textures to DDS with mips:
    `texconv -f BC7_UNORM_SRGB -m 0 brick_col.png` (albedo, spec, emissive), `-f BC5_UNORM` (normal), `-f BC4_UNORM`
-   (gloss, ambient occlusion, cavity). Sizes are multiples of 4, at most 4096.
+   (gloss, ambient occlusion, cavity, mask). Add `--ignore-srgb` to the BC5 and BC4 ones: `texconv` obeys an `sRGB` mark in
+   a PNG (RSX writes one in every file) and turns the flat 128 of a normal map into 55. The surface then reflects sky on one
+   side and floor on the other, with a hard edge along a diagonal of the map. Both material tools warn about it. Sizes are multiples of 4, at most 4096.
 2. Describe the materials in `materials.json`. Paths are relative to that file:
 
    ```json
@@ -30,6 +32,9 @@
    Without `build_map.py`: run `apex_materials.py`, then `stage_r5_map.py --own-pak <map>_materials.rpak`.
 
 It is the manifest of `flowstate_materials.py`, so a map can use one file for both games. Season 3's model materials are opaque only; Season 30 also takes masked and translucent ones.
+`"shadows": false` keeps an opaque or unlit map material out of the live sun shadow. Use it for a sky dome, with
+`$compileflag noshadow` in its shader: remap then draws it opaque but lets the baked sun and sky light through (Apex and
+Flowstate only).
 The editor needs its own copies: `assets/textures/<name>.png` and a shader with the compile flags (`$compileflag trans`
 for glass, `$contentflag grate` for a fence).
 

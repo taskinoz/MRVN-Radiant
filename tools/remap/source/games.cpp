@@ -344,6 +344,7 @@ struct game_apexlegends : game_t {
             {"decal",       C_DECAL,          0},
             {"trans", C_TRANSLUCENT,          0},
             {"alphashadow", C_ALPHASHADOW,    0},  /* alpha-tested: casts alpha shadows, hides no faces */
+            {"noshadow",   C_NOSHADOW,        0},  /* opaque, but blocks no baked light and casts no sun shadow */
         }
     }{}
 };

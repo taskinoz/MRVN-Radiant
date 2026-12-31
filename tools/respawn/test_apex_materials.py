@@ -56,6 +56,10 @@ class ApexMaterials(unittest.TestCase):
         self.assertEqual(set(got), {'world/x/a'})
         self.assertEqual((got['world/x/a'][1]['blendStateMask'], got['world/x/a'][1]['$depthShadowMaterial']), ('0x5', '0x0'))
 
+    def test_a_dome_can_stay_out_of_the_live_shadow(self):
+        spec = records(kind='unlit', shadows=False)['world/x/a'][1]
+        self.assertEqual([spec[f] == '0x0' for f in am.DEPTH_FIELDS], [True, False, True, True])
+
     def test_two_layers(self):
         got = records(albedo2='b.dds', mask='m.dds', mask_scale=4)
         path, spec, buffer = got['world/x/a']

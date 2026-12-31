@@ -1,4 +1,45 @@
-# Experimental Titanfall 2 to Apex S3 geometry port
+# Coliseum for Apex
+
+## Current build: remap (31 December 2026)
+
+`build_apex_coliseum.py` makes a project that remap compiles for R5Reloaded and Flowstate. It replaces the October prototype
+(`port_tf2_to_apex.py`, below), which spliced data into a retail BSP: its client crashed on every load and `validate_records.py`
+finds errors in it.
+
+```powershell
+python tools/respawn/build_apex_coliseum.py --recovered RECOVERED_SCENE --props PROP_MESHES.json --exported RSX_MATERIALS --panorama DOME.png --texconv texconv.exe --output NEW
+python tools/respawn/build_map.py NEW/maps/mp_mrvn_coliseum.map --target r5reloaded   # or flowstate
+```
+
+The inputs come from the user's own Titanfall 2, and the result holds its geometry and textures: for local play, never to publish.
+
+What was wrong with the prototype in play, and what the new build does:
+
+| Symptom | Cause | Now |
+| --- | --- | --- |
+| Player outside or under the arena | Likely: R5Reloaded's `tdm` mode never spawns anyone, so the camera stays at 0 0 0, under the floor | The level script spawns and respawns players at the map's spawn points ([below](#spawning-in-r5reloaded)) |
+| Smeared old frames (HOM) all around | Apex draws nothing on sky, and the big dome that surrounds the arena was not drawn | The dome is world geometry with an unlit panorama, and there is a lit room with a `sky_camera` |
+| Nothing kept players in | No clip outside the dome | Collision of the dome plus a player clip shell; `play_area` in the build settings puts anyone outside it back |
+
+Two faults of the new build's first versions, both fixed: the floor was grey on one side and sky-coloured on the other because
+its normal maps had been converted from sRGB to linear ([notes](RESPAWN_APEX_MATERIALS.md#use)), and the dome's live sun shadow
+put dashed bands on the floor (`$compileflag noshadow` and `"shadows": false`).
+
+Differences from the original: the dome is a still picture (no scrolling scanlines or Fresnel), and there is no loading screen.
+
+Checked in R5Reloaded (isolated copy; same executables as the user's): the player spawns about 8 s after the load, respawns
+after a death on either side, comes back from below the map, and traces hit floor, dome (1024 units out) and roof (960).
+Coliseum loads twice and the Firing Range after it. Flowstate:
+[installed by hand](RESPAWN_FLOWSTATE.md#installing-by-hand-31-december-2026). Evidence: `.local/respawn/coliseum-apex/`
+(`shots4` to `shots9`, `nine.jpg`, `fs5`, `fs9`).
+
+### Spawning in R5Reloaded
+
+`stage_r5_map.py` writes `MRVN_SpawnPlayers()` into the level script. In mode `tdm` it brings every dead player back within
+3 seconds, at the `info_spawnpoint_human_start` or `info_spawnpoint_human` farthest from the others, with a P2020 if they have
+no weapon. Other modes spawn players themselves.
+
+# The October prototype: geometry spliced into a retail BSP
 
 `tools/respawn/port_tf2_to_apex.py` reconstructs Coliseum's world render mesh
 and active world collision as an Apex BSP v47. It creates new files and refuses

@@ -2168,7 +2168,7 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
             if (side.bevel || !side.shaderInfo) continue;
             const int flags = side.shaderInfo->compileFlags;
             sky |= (flags & C_SKY) != 0;
-            translucent |= (flags & (C_TRANSLUCENT | C_ALPHASHADOW)) != 0;
+            translucent |= (flags & (C_TRANSLUCENT | C_ALPHASHADOW | C_NOSHADOW)) != 0;
             visible |= (flags & C_NODRAW) == 0;
         }
         if (!visible && !sky) continue;
@@ -2194,7 +2194,7 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
     const std::size_t propTriangles = g_propPrisms.size();
     for (const parseMesh_t *patch = world.patches; patch; patch = patch->next) {
         const bool sky = patch->shaderInfo->compileFlags & C_SKY;
-        if (!sky && (patch->shaderInfo->compileFlags & (C_NODRAW | C_TRANSLUCENT | C_ALPHASHADOW))) continue;
+        if (!sky && (patch->shaderInfo->compileFlags & (C_NODRAW | C_TRANSLUCENT | C_ALPHASHADOW | C_NOSHADOW))) continue;
         const mesh_t &grid = patch->mesh;
         for (int y = 0; y + 1 < grid.height; y++) {
             for (int x = 0; x + 1 < grid.width; x++) {
@@ -2215,7 +2215,7 @@ void ApexLegends::BuildLightOccluders(const entity_t &world) {
     if (world.valueForKey("_remap_mesh")[0]) {
         for (const Shared::Mesh_t &mesh : Shared::meshes) {
             const bool sky = mesh.shaderInfo->compileFlags & C_SKY;
-            if (!sky && (mesh.shaderInfo->compileFlags & (C_NODRAW | C_TRANSLUCENT | C_ALPHASHADOW))) continue;
+            if (!sky && (mesh.shaderInfo->compileFlags & (C_NODRAW | C_TRANSLUCENT | C_ALPHASHADOW | C_NOSHADOW))) continue;
             for (std::size_t t = 0; t + 2 < mesh.triangles.size(); t += 3) {
                 const Vector3 &a = mesh.vertices[mesh.triangles[t]].xyz, &b = mesh.vertices[mesh.triangles[t + 1]].xyz;
                 const Vector3 &c = mesh.vertices[mesh.triangles[t + 2]].xyz;

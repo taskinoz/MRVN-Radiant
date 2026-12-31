@@ -333,7 +333,9 @@ Kinds other than plain opaque ones (`kind` in the manifest):
   cascaded shadows), cubemap reflection with Fresnel, fog, premultiplied alpha. Needs
   `$compileflag trans`.
 - **unlit:** our pixel shader, albedo times `intensity` (uber 356) plus fog. It emits no light;
-  add a `light` beside it.
+  add a `light` beside it. Its surfaces need `$shadertype LitBumpGeneric`: with `UnlitGeneric` vertices (mesh flag 0x400) the client
+  draws nothing (31 December 2026, with `trans` or without). `build_flowstate_map.py` warns about it.
+- **`"shadows": false`** (opaque and unlit): only the prepass depth material is left, so a dome puts no live shadow on the map.
 - **two_sided:** flag 0x80, raster state 2 instead of 6.
 
 A pixel shader must declare all ten inputs in the vertex shader's order and write seven targets:
@@ -539,6 +541,20 @@ Checked in `F:/mrvn-light-ab/flowgaps/blendmaskmini2/run/`. In views 0 and 1 the
 relief is about 45 pixels across and shifts 16 pixels left as the player moves 1400 units east.
 The same views show a BC4 stripe mask selecting the red and blue ground layers. Three captures,
 no harness errors. This checks the HUD, not the fullscreen map.
+
+## Installing by hand (31 December 2026)
+
+Done with Coliseum as a player would, in the user's own Flowstate folder:
+
+1. Unzip the package into `mods/`, so that `mods/<Author>-<Mod>/mod.vdf` exists.
+2. Add the id to `mods/mods.vdf` as an enabled mod.
+3. Start the dedicated server and then the client with the map's playlist. Windows asks once to let the server through the firewall.
+4. To remove it, delete the folder and the line.
+
+Two sessions loaded, the player spawned in the arena, and the dome and the floor drew. After removal `mods.vdf` was the old one
+and no file of the user was gone. Closing the client ends in an access violation (client executable + 0xCB003D)
+and the server's `quit` in exit code 100. The stock Firing Range does the same, so it is not the map.
+Evidence: `.local/respawn/coliseum-apex/fs5`, `fs9`, `fsctl` (stock).
 
 ## Loading screen
 

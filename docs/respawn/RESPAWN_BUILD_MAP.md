@@ -66,6 +66,7 @@ from the gamepack's `default_build_menu.xml`.
 | `required_hulls` | Navmesh hull names that must bake successfully on Northstar or Apex, for example `["small","large"]`. Other failed hulls produce warnings |
 | `minimap` | Flowstate draws the HUD map when materials are configured. Set this to false to omit it. Explicit true requires materials |
 | `irradiance_volume` | Flowstate: true adds the volume of baked light for models (27 MiB). The client skips it at its default settings, and models use the light probes either way ([notes](RESPAWN_FLOWSTATE.md#irradiance-volume-and-terrain-27-december-2026)) |
+| `play_area` | R5Reloaded: `"minX minY minZ maxX maxY maxZ"`. A player outside is put back at the first spawn. Without it the whole world counts, sky rooms and menu stages included |
 | `ship` | Folder with your own files to add: materials, paks, scripts. A file you ship is not generated |
 | `asset_source` | TF1: folder to look for the map's own materials and models in |
 | `models` | Folders with collision of the map's props, for the navmesh and minimap |

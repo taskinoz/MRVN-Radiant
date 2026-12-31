@@ -323,6 +323,11 @@ first survey. Most of the waste came from how the work was run, not from failed 
   checkout needed the untracked `windeps/` folder linked in, and a tools-only configure
   (Glib2 is missing). Compare `remap.exe`'s date with `git log -1 -- tools/remap` before
   a test.
+- **A floor reflects sky on one side and ground on the other**, with a hard edge along a diagonal of the map wherever you stand: its
+  normal map was converted from sRGB to linear, so flat is 55, not 128. PNGs from RSX carry an `sRGB` mark that `texconv` obeys. Add
+  `--ignore-srgb` for BC4 and BC5. Cubemap layout, live shadows and the bake were checked first; look at the raw texture bytes sooner.
+- **R5Reloaded loads the map but the player hangs at 0 0 0:** mode `tdm` spawns nobody. The script of `stage_r5_map.py` does it.
+- **An unlit surface is not there in Flowstate:** `$shadertype UnlitGeneric`. Use `LitBumpGeneric` for it as well.
 - **Bare metal is black in Apex:** the map has no cubemaps under its level name (`materials/maps/<level>/cubemaps.hdr.vtf`
   in the BSP's PAKFILE), for example because the BSP was renamed by hand. `stage_r5_map.py` renames them.
 - **Two Apex pictures differ in brightness:** automatic exposure. Set `mat_autoexposure_force_value 1` for both, and 0 afterwards.

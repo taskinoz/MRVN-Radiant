@@ -107,7 +107,8 @@ Evidence under `.local/respawn/compat31/` unless given.
     range. That these cause the null entry is inferred.
   * The remap-built map, Survival Games and the remap-built map again held 20 seconds each in three
     launches (nine loads, no crash; `aba/`). Survival Games alone: 0 crashes in 4.
-  * Rebuild a Coliseum for Apex with remap before using one as a test map.
+  * Done on 31 December: `build_apex_coliseum.py` rebuilds Coliseum with remap; no load of it has crashed
+    ([notes](RESPAWN_TF2_TO_APEX.md)).
 * **Flowstate's full map draws** (`flow-full/f31_full0.tga`): the whole overview fills the screen with the
   player's arrow in the right place.
 * **Irradiance volume: not needed, and now opt-in.** The client's quality setting is 0 at the settings

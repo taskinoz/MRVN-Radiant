@@ -124,6 +124,23 @@ class BuildMapTest(unittest.TestCase):
             build.settings['required_hulls'] = ['large']
             build.navmesh_apex()
 
+    def test_play_area(self):
+        import stage_r5_map
+        for area, ok in (('-9 -9 0 9 9 99', True), ('9 -9 0 -9 9 99', False), ('1 2 3', False), ('a b c d e f', False)):
+            self.settings(play_area=area)
+            build = self.build('r5reloaded')
+            build.bsp = self.root / 'test.bsp'
+            build.games.clear()
+            build.level = 'mp_mrvn_test'
+            build.minimap_folder, build.materials_apex = lambda: None, lambda: ()
+            with unittest.mock.patch.object(stage_r5_map, 'build_package') as package:
+                if ok:
+                    build.package_r5(self.root)
+                    self.assertEqual(package.call_args.kwargs['play_area'], ([-9, -9, 0], [9, 9, 99]))
+                else:
+                    with self.assertRaisesRegex(b.BuildError, 'play_area'):
+                        build.package_r5(self.root)
+
     def test_settings(self):
         self.settings(name='Me.Yard', version='1.2.3', targets={'northstar': {'title': 'Titans'}, 'tfo': {'title': 'Online'}})
         build = self.build()

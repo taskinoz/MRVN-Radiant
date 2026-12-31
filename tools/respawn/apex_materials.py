@@ -32,7 +32,7 @@ import struct
 import subprocess
 
 from build_flowstate_map import string_to_guid
-from flowstate_materials import SLOTS, SRGB, check_manifest, read_dds, uber_constants
+from flowstate_materials import SLOTS, SRGB, check_manifest, check_normal, read_dds, uber_constants
 from flowstate_props import pack_vertices
 from inspect_bsp import FormatError
 from rpak_apex import ApexRPak
@@ -87,9 +87,10 @@ def record(name, size, surface, shaders, textures, slots, flags, flags2=0x100000
     return spec
 
 
-def code_depth(kind, two_sided):
-    """The game's own depth materials for solid surfaces, by GUID: RePak would look for a named one in our files."""
-    return [hex(string_to_guid(f'material/code_private/depth_{"prepass_twosided" if two_sided and n == "prepass" else n}_{kind}.rpak')) for n in PASSES]
+def code_depth(kind, two_sided, shadows=True):
+    """The game's own depth materials for solid surfaces, by GUID: RePak would look for a named one in our files.
+    Without shadows only the prepass is left."""
+    return ['0x0' if n != 'prepass' and not shadows else hex(string_to_guid(f'material/code_private/depth_{"prepass_twosided" if two_sided and n == "prepass" else n}_{kind}.rpak')) for n in PASSES]
 
 
 def materials(manifest):
@@ -120,7 +121,7 @@ def materials(manifest):
             add(name, GLASS, plain, 4, base | 2 | two, depth_state=7, raster=raster, blend=BLEND)
             continue
         if kind == 'unlit':
-            depth = code_depth(kind_of, two)
+            depth = code_depth(kind_of, two, entry.get('shadows', True))
             for suffix, state in (('_colpass', 5), ('', 0x17)):
                 add(name + suffix, UNLIT, {0: 'albedo'}, 1, 0x10000000 | two, 0x100020, state, raster, depth=depth,
                     colpass='0x0' if suffix else path(name + '_colpass'))
@@ -135,7 +136,7 @@ def materials(manifest):
                     raster=rasters & ~NO_CULL if two else rasters, blend=ALL if label == 'vsm' else NONE, depth_only=True)
                 depth.append(path(depth_name))
         else:
-            depth = code_depth(kind_of, two)
+            depth = code_depth(kind_of, two, entry.get('shadows', True))
         while extra not in OPAQUE[kind_of]:  # no shader set reads them all: lamps matter most, cavity least
             extra = tuple(s for s in extra if s != ('cavity' if 'cavity' in extra else 'ao'))
         sets = OPAQUE[kind_of][extra]
@@ -160,7 +161,10 @@ def build(manifest, root, name, output, repak, starpak=False, models=()):
         key = (path.resolve(), slot.rstrip('2') in SRGB or slot == 'emissive')
         if key not in seen:
             asset = f'texture/{name}/{len(seen)}.rpak'
-            data, width, height, sizes = dds(path.read_bytes(), key[1])
+            data = path.read_bytes()
+            if slot.rstrip('2') == 'normal':
+                check_normal(data, path)
+            data, width, height, sizes = dds(data, key[1])
             target = (assets / asset).with_suffix('.dds')
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)

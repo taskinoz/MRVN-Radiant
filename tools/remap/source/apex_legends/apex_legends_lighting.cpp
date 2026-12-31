@@ -655,7 +655,7 @@ void ApexLegends::EmitShadowMeshes() {
         const int sharedIdx = meshIdx - worldModel.meshIndex;
         const bool known = sharedIdx >= 0 && sharedIdx < static_cast<int>(Shared::meshes.size());
         const uint32_t flags = known ? Shared::meshes[sharedIdx].shaderInfo->compileFlags : 0;
-        if (flags & C_SKY) continue;
+        if (flags & (C_SKY | C_NOSHADOW)) continue;
         // Glass, water and decals cast no shadow unless they ask for an alpha one.
         if ((flags & (C_TRANSLUCENT | C_DECAL)) && !(flags & C_ALPHASHADOW)) continue;
         // Alpha-tested casters ("$compileflag alphashadow") go to the alpha stream.

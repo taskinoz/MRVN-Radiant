@@ -30,7 +30,8 @@ These produce a Northstar mod folder and ZIP, an editable `.map`, and JSON repor
 | `source2_engine.py` | KV3, physics and glTF readers | |
 | `build_northstar_test_mod.py` | Quake `.map` (E1M1 test) | [RESPAWN_NORTHSTAR_TEST.md](../../docs/respawn/RESPAWN_NORTHSTAR_TEST.md) |
 | `build_quake_materials.py` | Quake textures to a TF2 material RPak | |
-| `port_tf2_to_apex.py` | TF2 world to Apex (R5Reloaded) geometry | [RESPAWN_TF2_TO_APEX.md](../../docs/respawn/RESPAWN_TF2_TO_APEX.md) |
+| `build_apex_coliseum.py` | Coliseum for R5Reloaded and Flowstate as a remap project | [RESPAWN_TF2_TO_APEX.md](../../docs/respawn/RESPAWN_TF2_TO_APEX.md) |
+| `port_tf2_to_apex.py` | Superseded prototype: TF2 world spliced into an Apex BSP | [RESPAWN_TF2_TO_APEX.md](../../docs/respawn/RESPAWN_TF2_TO_APEX.md) |
 | `repair_tf1_port.py` | Repairs a manual Titanfall 1 to TF2 port | |
 | `build_box_genesis.py` | Authored `mp_box`-style test yard | [RESPAWN_BOX_GENESIS.md](../../docs/respawn/RESPAWN_BOX_GENESIS.md) |
 | `build_collision_portal_test.py` | Patch and doorway collision test mod | [RESPAWN_TRICOLL_PORTALS.md](../../docs/respawn/RESPAWN_TRICOLL_PORTALS.md) |

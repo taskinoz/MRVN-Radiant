@@ -356,7 +356,7 @@ void ApexLegends::EmitStaticProp(entity_t &e, int kind) {
                     if (shader) material = shader->shader.c_str();
                     else if (const std::size_t at = material.rfind('@'); at != std::string::npos) material.resize(at);
                     shader = ShaderInfoForShader(material.c_str());  // loads its image
-                    if (shader->compileFlags & (C_TRANSLUCENT | C_ALPHASHADOW | C_NODRAW)) continue;
+                    if (shader->compileFlags & (C_TRANSLUCENT | C_ALPHASHADOW | C_NODRAW | C_NOSHADOW)) continue;
                     mesh->forEachFace([&](const Vector3 (&xyz)[3], const Vector2 (&)[3]) {
                         triangles.push_back({toWorld(xyz[0]), toWorld(xyz[1]), toWorld(xyz[2]), shader});
                     });

@@ -52,7 +52,7 @@ See [path setup](../../tools/remap/source/path_init.cpp),
 | --- | --- |
 | `$shadertype` | Selects a preset that can set surface, contents and compile flags. For example, `LitBumpGeneric` selects the bump-lit mesh format. |
 | `$surfaceflag` | Sets a surface flag on the rendered geometry. For example, `sky` sets the sky surface flag. |
-| `$compileflag` | Changes how remap processes the surface. For example, `nodraw` hides it from the rendered mesh and `trans` marks it as translucent for compilation. |
+| `$compileflag` | Changes how remap processes the surface. For example, `nodraw` hides it from the rendered mesh and `trans` marks it as translucent for compilation. For Apex, `noshadow` draws the surface but lets sun and sky light through, for a sky dome. |
 | `$contentflag` | Changes what collision queries see. For example, `playerclip` sets player-clip contents and clears ordinary solid contents. |
 | `$surfaceprop` | Names a physical surface such as `concrete`. Apex writes the property in its collision data. Titanfall 1's physics writer can use the shader value to override the VMT. |
 

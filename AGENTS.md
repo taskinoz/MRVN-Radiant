@@ -161,7 +161,8 @@ which refuses a mod that ships files outside its own id.
 
 ### Textures and materials
 
-- **Source art:** PNG/TGA in the editor; DDS for paks (`texconv`). The editor's
+- **Source art:** PNG/TGA in the editor; DDS for paks (`texconv`, with `--ignore-srgb` for normal, gloss, mask and AO: RSX marks
+  its PNGs as sRGB). The editor's
   `assets/shaders/*.shader` gives each material its compile flags (`$shadertype`,
   `$surfaceflag`, `$compileflag`, `$contentflag`, `$surfaceprop`); it is not what the game
   draws. remap writes only the material *name* into the BSP. For Apex, `$surfaceprop concrete`

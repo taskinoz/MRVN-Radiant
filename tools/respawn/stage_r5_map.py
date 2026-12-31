@@ -61,11 +61,12 @@ def bsp_bounds(bsp):
     return values[:3], values[3:]
 
 
-def level_script(level, mins, maxs, spawn, survival=True):
+def level_script(level, mins, maxs, spawn, survival=True, pad=512, spawns=()):
     """The level's server script. survival: put the drop ship under the sky above the spawn (its height is
     0 otherwise; its path ends where the ground does, a drop of more than the map's height), and place the
     ground loot, which the game only does itself on maps with a zone data table."""
-    pad = 512
+    places = ", ".join("<%.1f,%.1f,%.1f>" % tuple(o) for o, _ in spawns)
+    yaws = ", ".join("%.1f" % y for _, y in spawns)
     lo = [m - pad for m in mins]
     hi = [m + pad for m in maxs]
     ship = f"""
@@ -86,12 +87,68 @@ void function MRVN_SetUpSurvival()
         SURVIVAL_PlaceGroundItems()
 }}
 """ if survival else ""
+    if spawns:
+        # tdm is a stub in R5Reloaded: nobody is ever spawned and the camera stays at 0 0 0. The first wait
+        # lets a map's own script (genesis_range.nut) go first.
+        ship += f"""
+void function MRVN_SpawnPlayers()
+{{
+    FlagWait( "EntitiesDidLoad" )
+    if ( GameRules_GetGameMode() != "tdm" )
+        return
+    array<vector> places = [ {places} ]
+    array<float> yaws = [ {yaws} ]
+    while ( GetGameState() != eGameState.Playing )
+        wait 0.25
+    while ( true )
+    {{
+        wait 3
+        foreach ( entity player in GetPlayerArray() )
+        {{
+            if ( !IsValid( player ) || IsAlive( player ) || player.p.isSpectating )
+                continue
+            // the place farthest from living players, any of them when there are none
+            int best = RandomInt( places.len() )
+            float bestSpace = -1.0
+            foreach ( int i, vector place in places )
+            {{
+                float space = -1.0
+                foreach ( entity other in GetPlayerArray() )
+                {{
+                    if ( !IsAlive( other ) )
+                        continue
+                    float away = Distance( other.GetOrigin(), place )
+                    if ( space < 0.0 || away < space )
+                        space = away
+                }}
+                if ( space > bestSpace )
+                {{
+                    best = i
+                    bestSpace = space
+                }}
+            }}
+            DecideRespawnPlayer( player, true )
+            player.SetOrigin( places[best] )
+            player.SnapEyeAngles( <0,yaws[best],0> )
+            player.UnfreezeControlsOnServer()
+            if ( !IsValid( player.GetNormalWeapon( WEAPON_INVENTORY_SLOT_PRIMARY_0 ) ) )
+            {{
+                entity pistol = player.GiveWeapon( "mp_weapon_semipistol", WEAPON_INVENTORY_SLOT_PRIMARY_0, [] )
+                pistol.SetWeaponPrimaryClipCount( pistol.GetWeaponPrimaryClipCountMax() )
+                SURVIVAL_AddToPlayerInventory( player, SURVIVAL_Loot_GetLootDataByRef( "mp_weapon_semipistol" ).ammoType, 60 )
+                player.SetActiveWeaponByName( eActiveInventorySlot.mainHand, "mp_weapon_semipistol" )
+            }}
+            print( "MRVN_LEVEL_PLAYER_SPAWNED" )
+        }}
+    }}
+}}
+"""
     return f"""global function CodeCallback_MapInit
 
 void function CodeCallback_MapInit()
 {{
     print( "MRVN_LEVEL_INIT {level}" )
-    thread MRVN_KeepPlayersInBounds(){chr(10) + '    thread MRVN_SetUpSurvival()' if survival else ''}
+    thread MRVN_KeepPlayersInBounds(){chr(10) + '    thread MRVN_SetUpSurvival()' if survival else ''}{chr(10) + '    thread MRVN_SpawnPlayers()' if spawns else ''}
 }}
 {ship}
 void function MRVN_KeepPlayersInBounds()
@@ -131,6 +188,22 @@ def first_spawn(*partitions):
     return None
 
 
+def player_spawns(*partitions):
+    """[(origin, yaw)] of the human spawns, each place once; the start if a map has no others."""
+    text = "".join(p.read_text(errors="replace") for p in partitions if p.is_file())
+    for wanted in (("info_spawnpoint_human", "info_spawnpoint_human_start"), ("info_player_start",)):
+        found = {}
+        for block in re.findall(r"\{[^{}]*\}", text):
+            keys = dict(re.findall(r'"([^"]+)"\s+"([^"]*)"', block))
+            origin = [float(v) for v in keys.get("origin", "").split()]
+            if keys.get("classname") in wanted and len(origin) == 3:
+                angles = [float(v) for v in keys.get("angles", "").split()]
+                found.setdefault(tuple(origin), angles[1] if len(angles) == 3 else 0.0)
+        if found:
+            return list(found.items())
+    return []
+
+
 def rename_cubemaps(bsp, level):
     """Name the cubemaps in the BSP's embedded archive after LEVEL. The game looks for them under the
     map's own name; without them everything that only reflects (bare metal) is black."""
@@ -157,8 +230,10 @@ def rename_cubemaps(bsp, level):
     return renamed
 
 
-def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscreen=None, repak=None, own_paks=()):
-    """own_paks: RPaks of apex_materials.py; a .starpak beside one is shipped with it."""
+def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscreen=None, repak=None, own_paks=(), play_area=None):
+    """own_paks: RPaks of apex_materials.py; a .starpak beside one is shipped with it.
+    play_area: (mins, maxs) outside which players are put back at the first spawn. Without it that is the
+    world model's box and 512 units more, which takes in sky rooms and menu stages."""
     level = level_name(level)
     bsp = bsp.resolve()
     if minimap and not (Path(minimap) / f"{level}_minimap.rpak").is_file():
@@ -226,7 +301,7 @@ def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscree
     pack_files(client, output / "vpk", f"client_{level}.bsp.pak000")
     pack_files(files, output / "vpk", f"server_{level}.bsp.pak000")
 
-    mins, maxs = bsp_bounds(maps / f"{level}.bsp")
+    mins, maxs = play_area or bsp_bounds(maps / f"{level}.bsp")
     spawn = first_spawn(maps / f"{level}_spawn.ent", maps / f"{level}_script.ent") or [(a + b) / 2 for a, b in zip(mins, maxs)]
     levels = output / "platform/scripts/levels"
     (levels / "settings").mkdir(parents=True)
@@ -238,7 +313,8 @@ def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscree
     (levels / "settings" / f"{level}.kv").write_text(f'"LevelSet"\n{{\n "PakList" {{ {pak_list} }}\n}}\n')
     vscripts = output / "platform/scripts/vscripts" / script
     vscripts.parent.mkdir(parents=True)
-    vscripts.write_text(level_script(level, mins, maxs, spawn))
+    vscripts.write_text(level_script(level, mins, maxs, spawn, pad=0 if play_area else 512,
+                                     spawns=player_spawns(maps / f"{level}_spawn.ent", maps / f"{level}_script.ent")))
 
     manifest = dict(level=level, source_bsp=str(bsp),
                     source_sha256=hashlib.sha256(bsp.read_bytes()).hexdigest(),

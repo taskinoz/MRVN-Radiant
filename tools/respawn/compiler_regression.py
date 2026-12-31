@@ -2641,7 +2641,8 @@ def apex_alpha_shadow_fixture(folder, command, reports, game):
     path = folder / 'apex-alpha-shadow.map'
     caster = box((992, -32, 256), (1056, 32, 288), 'alpha_caster')
     glass = box((1200, -32, 301), (1264, 32, 311), 'glass_pane')
-    path.write_text(TF2_ALPHA_SHADOW_FIXTURE.replace(caster, caster + '\n' + glass), encoding='utf-8')
+    dome = box((1400, -32, 341), (1464, 32, 351), 'dome_panel')
+    path.write_text(TF2_ALPHA_SHADOW_FIXTURE.replace(caster, '\n'.join((caster, glass, dome))), encoding='utf-8')
     with path.with_suffix('.log').open('wb') as log:
         subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
     bsp = path.with_suffix('.bsp')
@@ -2672,6 +2673,9 @@ def apex_alpha_shadow_fixture(folder, command, reports, game):
     # Glass is drawn in the transparent range and casts no shadow.
     if any(abs(z - 306) < 6 for _, _, z in opaque_vertices + [v[:3] for v in alpha_vertices]):
         raise RuntimeError('Apex translucent brush casts a shadow')
+    # Neither does an opaque one with $compileflag noshadow.
+    if any(abs(z - 346) < 6 for _, _, z in opaque_vertices + [v[:3] for v in alpha_vertices]):
+        raise RuntimeError('Apex noshadow brush casts a shadow')
     if not first_decal == first_transparent < count:
         raise RuntimeError(f'Apex translucent mesh not in the transparent range: {first_decal, first_transparent, count}')
     reports.append({'game': game, 'fixture': 'apex-alpha-shadow', 'alpha_meshes': len(alpha), 'issues': []})
@@ -3025,6 +3029,7 @@ textures/compat/trigger
         stream.write('\ntextures/compat/sky_shell\n{\n $shadertype LitBumpGeneric\n $compileflag sky\n}\n')
         stream.write('\ntextures/compat/alpha_caster\n{\n $shadertype LitBumpGeneric\n $compileflag alphashadow\n}\n')
         stream.write('\ntextures/compat/glass_pane\n{\n $shadertype LitBumpGeneric\n $compileflag trans\n}\n')
+        stream.write('\ntextures/compat/dome_panel\n{\n $shadertype LitBumpGeneric\n $compileflag noshadow\n}\n')
         stream.write('\ntextures/compat/sky_alpha\n{\n $shadertype LitBumpGeneric\n $compileflag sky\n $compileflag alphashadow\n}\n')
         for name, line in (('concrete', '$surfaceprop concrete'), ('metal', '$surfaceprop Metal'), ('by_id', '$surfaceprop 48'),
                            ('none', ''), ('unknown', '$surfaceprop no_such_surface'),

@@ -375,6 +375,10 @@ def material_pak(manifest_path, level, lumps, own_models=(), minimap=None, *, st
     missing = sorted(n for n in names if n not in manifest and n not in layers.values())
     if missing:  # the client crashes on a material it cannot find
         raise FormatError(f'{manifest_path.name} has no entry for {", ".join(missing)}')
+    unlit = {i for i in range(len(lumps.get(0x50, b'')) // 28) if struct.unpack_from('<I', lumps[0x50], 28 * i + 24)[0] & 0x600 == 0x400}
+    if unlit:  # nothing is drawn, and with nothing behind it old frames stay
+        print(f'warning: {len(unlit)} meshes have UnlitGeneric vertices, which the Season 30 client does not draw with these materials: '
+              'use "$shadertype LitBumpGeneric" in the shader, also for "kind": "unlit"', file=sys.stderr)
     dark = sorted(n for n in names if n in layers and layers[n] not in names)
     if dark:
         print(f'warning: {", ".join(dark)} will not glow: compile the map with remap -overlays (build_map.py does), one line '

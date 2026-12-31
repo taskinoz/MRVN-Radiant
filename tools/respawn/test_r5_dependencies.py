@@ -59,6 +59,21 @@ class Dependencies(unittest.TestCase):
 
     texture = (b'txtr', 8, 56, TEXTURE, [])
 
+    def test_package_inventory_precedes_installed_copy(self):
+        game, package = self.folder / 'game', self.folder / 'package'
+        for root in game, package:
+            (root / 'paks/Win64').mkdir(parents=True)
+        settings = package / f'platform/scripts/levels/settings/{LEVEL}.kv'
+        settings.parent.mkdir(parents=True)
+        settings.write_text('"PakList" { "wall" "1" }')
+        write_pak(game / f'paks/Win64/{LEVEL}.rpak', [self.material(uses=())])
+        write_pak(package / 'paks/Win64/wall.rpak', [self.texture])
+        def report():
+            return deps.check_with_game(LEVEL, game, None, bsp=self.bsp, package=package)
+        self.assertTrue(report()['missing'])
+        write_pak(package / 'paks/Win64/wall.rpak', [self.material(uses=())])
+        self.assertFalse(report()['missing'])
+
     def test_complete_level(self):
         report = self.check([self.texture, self.material()])
         self.assertEqual((report['missing'], report['wrong'], report['warnings']), ([], [], []))

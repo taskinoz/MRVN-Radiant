@@ -206,15 +206,21 @@ def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscree
     if minimap:
         text = f"resource/overviews/{level}.txt"
         client[text] = (Path(minimap) / text).read_bytes()
-        shutil.copyfile(Path(minimap) / f"{level}_minimap.rpak", ui / f"{level}_minimap.rpak")
-        paks = (*paks, f"{level}_minimap")
+        source = Path(minimap) / f"{level}_minimap.rpak"
+        # Pair the loading screen with the automatically loaded level pak.
+        # Preserve a level pak supplied by the author or requested in PakList.
+        if loadscreen and level.casefold() not in {p.casefold() for p in paks} and not (ui / f"{level}.rpak").exists():
+            shutil.copyfile(source, ui / f"{level}.rpak")
+        else:
+            shutil.copyfile(source, ui / source.name)
+            paks = (*paks, source.stem)
     if loadscreen:
         from PIL import Image
         from build_minimap import image_pak
-        image = Image.open(loadscreen)
-        if image.size != (1920, 1080):
-            raise ValueError("the loading screen must be 1920x1080 pixels")
-        image_pak(image, f"loadscreens/{level}_widescreen", f"{level}_loadscreen", 8, repak, output)
+        with Image.open(loadscreen) as image:
+            if image.size != (1920, 1080):
+                raise ValueError("the loading screen must be 1920x1080 pixels")
+            image_pak(image, f"loadscreens/{level}_widescreen", f"{level}_loadscreen", 8, repak, output)
         shutil.move(output / f"{level}_loadscreen.rpak", ui)
         shutil.rmtree(output / f"{level}_loadscreen-source")
     pack_files(client, output / "vpk", f"client_{level}.bsp.pak000")

@@ -151,7 +151,8 @@ geometry headlessly in both native TDM and Flowstate deathmatch. A fresh-VM
 reload and all eight source-matched floor/dome rays passed. Dedicated R5
 requires its own `server_` VPK; the writer now emits both server and client
 archives. This establishes server-side loading and collision. The rendered
-client still crashes during non-BR sign-on at RVA `0x5c93f6`; neither that
+client still crashes during non-BR sign-on at RVA `0x5c93f6` (31 December 2026: on every
+load of this prototype and on no map built by remap, so build Apex maps with remap); neither that
 failure nor the missing dome/sky visuals is resolved by the headless result.
 
 Successful loading, visible geometry and native movement/trace tests must each

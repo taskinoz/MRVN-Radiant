@@ -82,6 +82,48 @@ class BuildMapTest(unittest.TestCase):
         args = type('Args', (), dict(map=self.map, target=target, tools=self.tools, output=None, basepath=None, fs_game=None))
         return b.Build(args, b.Monitor(connect))
 
+    def test_strict_requires_inventory(self):
+        self.settings(strict=True)
+        build = self.build()
+        build.games.clear()
+        with self.assertRaisesRegex(b.BuildError, 'strict asset verification'):
+            build.dependencies_tf2(self.root)
+
+    def test_validation_keeps_warnings_and_unchecked_lumps(self):
+        build = self.build()
+        build.bsp = self.root / 'test.bsp'
+        warning = {'lump': 24, 'message': 'unusual declaration'}
+        with unittest.mock.patch('validate_records.validate', return_value=dict(
+                version=37, issues=[], warnings=[warning], unchecked=[51])):
+            build.validate()
+        self.assertEqual(build.validation, {'warnings': [warning], 'unchecked': [51]})
+        self.assertEqual(len(build.warnings), 2)
+
+    def test_tfo_does_not_assume_r1delta_inventory(self):
+        build = self.build('tfo')
+        build.bsp = self.root / 'test.bsp'
+        (self.root / 'vpk').mkdir()
+        build.games = {'r1delta': self.root}
+        with unittest.mock.patch('build_tf1_package.package', return_value=dict(
+                missing=[], unverified=['custom/wall'])) as package:
+            build.package_tf1(self.root)
+        self.assertIsNone(package.call_args.kwargs['base_vpk'])
+        self.assertIn('unverified: custom/wall', build.warnings)
+
+    def test_report_failed_hulls(self):
+        self.settings(minimap=False, required_hulls=['small'])
+        build = self.build('flowstate')
+        self.assertFalse(build.settings['minimap'])
+        build.tools['navbake'] = self.root
+        build.bsp = self.root / 'test.bsp'
+        with unittest.mock.patch('build_navmesh.build', return_value=[
+                {'hull': 'large', 'reachable': 12}, {'hull': 'small', 'error': 'failed'}]):
+            with self.assertRaisesRegex(b.BuildError, 'small'):
+                build.navmesh_apex()
+            self.assertIn('navmesh small: failed', build.warnings)
+            build.settings['required_hulls'] = ['large']
+            build.navmesh_apex()
+
     def test_settings(self):
         self.settings(name='Me.Yard', version='1.2.3', targets={'northstar': {'title': 'Titans'}, 'tfo': {'title': 'Online'}})
         build = self.build()
@@ -201,9 +243,25 @@ class BuildMapTest(unittest.TestCase):
         self.assertIn('NoIntro', build.level_script(True))
         self.assertIn('TitanAvailability.Never', build.level_script(True))
         found += [{'classname': 'info_spawnpoint_dropship_start', 'teamnum': t} for t in '23']
+        self.assertIn('NoIntro', build.level_script(True))
+        found += [{'classname': 'info_spawnpoint_dropship_start', 'teamnum': t} for t in '23']
         found += [{'classname': 'info_spawnpoint_titan'}, {'targetname': 'escape_node1'}, {'targetname': 'spaceNode'}]
         self.assertNotIn('\t', build.level_script(True))
         self.assertIn('TitanAvailability.Never', build.level_script(False))  # no navmesh
+
+    def test_modes_that_lose_a_teams_dropships(self):
+        def warnings(*off):
+            build = self.build('northstar')
+            build.entities = lambda: [dict({'classname': 'info_spawnpoint_dropship_start', 'teamnum': t},
+                                           **({'gamemode_ctf': '0'} if i in off else {'gamemode_ctf': '1'}))
+                                      for i, t in enumerate('2233')]
+            script = build.level_script(True)
+            self.assertNotIn('NoIntro', script)
+            return [w for w in build.warnings if 'dropship' in w]
+        self.assertEqual(warnings(), [])
+        self.assertIn('script error', warnings(0, 1)[0])
+        self.assertIn('only four', warnings(0, 2)[0])
+        self.assertEqual(warnings(0, 1, 2), [])  # fewer than two left: Northstar uses them all
 
     def test_vdf_list(self):
         text = '"AddonList"\n{\n\t"Other.Mod"\t\t"1"\n}\n'

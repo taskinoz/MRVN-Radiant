@@ -101,6 +101,12 @@ first table.
 
 ## When you hit a limit
 
+remap now stops at export when the map exceeds the static prop, texture data
+or world light limits, or the brush model limit on Titanfall. It also rejects
+an Apex collision table that would reuse the wrong contents or surface.
+The one-step build warns about an over-budget all-visible index count.
+Check the busiest view in game before cutting geometry from a map with portals.
+
 | Message or symptom | Likely limit | What to do |
 | --- | --- | --- |
 | `Map coordinate extents are too large!!` | Map edge | Move everything closer to the centre, including the sky room and menu stage. |

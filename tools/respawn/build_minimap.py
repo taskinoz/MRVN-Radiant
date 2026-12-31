@@ -10,7 +10,9 @@ the image's upper left corner (north is up) and `scale` the units one of 1,024 p
 (one of 4,096 in Apex). The image it names is
 
 * Titanfall 1 and Online: materials/overviews/LEVEL.vtf, through two materials in vgui/minimaps;
-* Titanfall 2 and Apex: a UI image `overviews/LEVEL` in LEVEL_minimap.rpak (needs RePak).
+* Titanfall 2 and Apex Season 3: a UI image `overviews/LEVEL` in LEVEL_minimap.rpak (needs RePak).
+* Flowstate: build_flowstate_map.py --minimap embeds the image in the map pak and wraps the
+  overview in the client permanent pak. build_map.py enables it with a materials manifest.
 
 The picture is a relief of the drawn world seen from above: brighter is higher. Only the part
 around the spawn points counts, so a sky room or menu stage does not shrink it. Use --image for
@@ -311,6 +313,12 @@ def minimap(bsp, image=None, area=None, ceiling=None, pixels=None, models=()):
     if image:
         return Image.open(image).convert('RGB').resize((pixels, pixels), Image.Resampling.LANCZOS), area, missing
     return draw(triangles, area, pixels), area, missing
+
+
+def flowstate_overview(bsp, level, models=()):
+    """The map pak's UI image and the client BSP pak's overview, under the mod's level name."""
+    picture, area, _ = minimap(bsp, pixels=1024, models=models)
+    return picture, overview(level, area, 47).encode()
 
 
 def build(bsp, output, level=None, repak=None, **options):

@@ -40,6 +40,16 @@ because a retail-complete map needs AI and titan navigation.
 
 ## 0. Shared work (all targets)
 
+- [x] [Map compatibility follow-up, 30 December 2026](MAP_COMPATIBILITY_REVIEW_2026-12-30.md).
+  Navigation reporting, stricter asset checks, collision limits, stock sky
+  fallback and packaging checks landed locally on 30 December.
+  - Closed 31 December 2026 ([results](MAP_COMPATIBILITY_REVIEW_2026-12-30.md#follow-up-31-december-2026),
+    evidence in `.local/respawn/compat31/`). The Apex map-change crash was a harness probe on a freed server VM
+    (fixed in ARES) and an October prototype BSP that remap did not write; remap's map held 20 seconds on both
+    sides of a map change in three launches. Flowstate's full map draws. The irradiance volume is opt-in, as the
+    client skips it. All 216 teleports and 6 pushes of the surf maps go where the original maps say.
+  - What only people can check is in "Blocked on you": SURF-RIDE and TF2-INTRO.
+
 ### Build, process and release
 
 - [x] **ALL-01 Commit the outstanding work** `[missing]`: the slot-margin
@@ -1709,6 +1719,22 @@ Four installed gameplay maps passed structural checks. All 57 wrapped files
 and four cube streams round-tripped. Evidence and the developer archive
 are under .local/respawn/genesis/ in s31-checks.json and packages/.
 
+21 December 2026 — [Genesis developer range](RESPAWN_GENESIS_RANGE.md).
+Three archives are under `.local/respawn/genesis/packages/`. The R5Reloaded
+payload matches the earlier TDM test. The Flowstate mod and a temporary
+Flowstate build of the standalone developer MAP passed pad and four-way
+ride checks (`fs2/`, `dev1/`). Two installed Season 31 gameplay maps use
+client rBSP 54. The developer ZIP contains cook inputs and an offline preview.
+
+The isolated S3 client verified single and linked doors, inventory pickup
+and restock, a supply bin, loot ticks and damageable, respawning dummies.
+The traversal build adds a reusable jump pad and two rooftop ziplines. The
+client verified launches, a double jump and four rides with grounded landings.
+All 28 dedicated traces passed, followed by a second load and a stock map.
+See `.local/respawn/genesis/traversal/{client,dedicated}/` and the earlier
+`playable/{client,weapons}/` under the same Genesis directory. The outer yards
+are estimates. Physical input devices and multiplayer remain untested.
+
 Working today: the S3 backend is in the compiler. The fixture room and a
 recovered `mp_box` render in the S3 client, with 14/14 native trace checks.
 Per-face lightmaps, realtime spots with smooth edges and aimed targets, prop sun
@@ -2346,6 +2372,8 @@ otherwise.
 | TF1-24 | Several people to play a session on a custom TF1/TFO map together | TF1-24 |
 | APEX-26 | The same on a custom map in Apex itself (R5Reloaded or Flowstate), each player with their own account | APEX-26 |
 | FS-05 | Install a Flowstate map package by hand from its ZIP, play it and remove it; decide whether to try signed catalog publishing | FS-05 |
+| SURF-RIDE | Ride Surf Beginner, Me and Utopia from start to finish in Northstar, with the Surf mode | Whether every ramp can be ridden; teleports and pushes are checked |
+| TF2-INTRO | Eight players on one team in a map with two dropship starts per team | The full-team dropship intro in game; the script seats eight |
 | FS-07 | Not you: a Flowstate runtime whose server survives a level change (stock maps crash it too) | FS-07 |
 
 Agents: add new rows here when work waits on the user, and remove them when

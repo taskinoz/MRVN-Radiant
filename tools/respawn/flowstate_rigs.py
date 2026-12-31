@@ -13,6 +13,7 @@ Not converted: IK, autolayers, root motion, transition nodes, activity modifiers
 """
 import re
 import struct
+import warnings
 
 from build_flowstate_map import string_to_guid
 from flowstate_props import S3Model, Writer, write_bones, write_hitboxes, write_linear, write_names
@@ -101,7 +102,13 @@ def convert_sequence(path, data, bones, poses):
     w.text(2, 0, text(data, get(data, 'i', 8)[0]))
     w.data += bytes(2 * width * height)
     uses, assets, done = [], [], {}
-    for n, clip in enumerate(get(data, f'{width * height}i', table)):
+    clips = get(data, f'{width * height}i', table)
+    # r5studiomdl may resolve every inline SMD in a blend to the same
+    # implied @sequence name. The other clips are then absent from the RSEQ.
+    if len(clips) > 1 and len(set(clips)) == 1 and any(p >= 0 for p in params):
+        warnings.warn(f'{path}: every pose points to the same clip. Give each SMD a distinct $animation name '
+                      'and use those names in $sequence before recompiling.', stacklevel=2)
+    for n, clip in enumerate(clips):
         if clip not in done:
             done[clip] = at = w.align(8)
             fps, clip_flags, count = get(data, 'f2i', clip + 8)

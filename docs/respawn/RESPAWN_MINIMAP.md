@@ -2,8 +2,8 @@
 
 `tools/respawn/build_minimap.py` draws a map's minimap from its BSP and writes the files each
 game loads for it. Checked in game on 26 December 2026 in Titanfall Online, Northstar and
-R5Reloaded. Flowstate has no check: its generated playlist turns the minimap off
-(`disable_minimap 1`).
+R5Reloaded. Flowstate's HUD relief and movement were checked on 30 December
+2026. Its fullscreen view is still unverified.
 
 ```
 python tools/respawn/build_minimap.py maps/mp_x.bsp --output NEW_FOLDER --repak repak.exe
@@ -14,6 +14,7 @@ python tools/respawn/build_minimap.py maps/mp_x.bsp --output NEW_FOLDER --repak 
 | TF1 / TFO | nothing: `build_tf1_package.py` draws and ships it. `--no-minimap` turns it off, and your own `resource/overviews/<map>.txt` in `--assets` wins |
 | TF2 | copy `resource/` to `mod/resource/`, the pak to `paks/`, and add `"<map>_minimap.rpak": "<map>"` to `paks/rpak.json` |
 | Apex S3 | `stage_r5_map.py --minimap NEW_FOLDER`; `--loadscreen IMAGE` adds a loading screen |
+| Flowstate | Use `build_flowstate_map.py --materials MANIFEST --minimap`. The one-step builder enables it by default with a materials manifest. Set `"minimap": false` to omit it |
 
 Use `--image` for your own picture, `--area LEFT TOP SIZE` for its place in the world,
 `--ceiling` to leave out a roof and `--models` for a folder of props to draw.
@@ -72,7 +73,11 @@ the level uses and no loaded pak has (materials, models, the minimap image). Ret
 3,389 materials, 3,913 textures, 1,656 models, 535 shaders, 547 shader sets, 66 animation
 sequences and 4 rigs, and one datatable, rson, `texture_anim` and UI image atlas (the overview).
 
-R5Reloaded loads `<map>_loadscreen.rpak` by name. Other paks must be in the level's `PakList`.
+R5Reloaded loads `<map>_loadscreen.rpak` by name. When staging both images,
+`stage_r5_map.py` uses the automatic `<map>.rpak` slot for the minimap unless
+the author supplies or lists that pak. Otherwise it lists `<map>_minimap`
+in `PakList`. The [transition test](MAP_COMPATIBILITY_REVIEW_2026-12-30.md)
+verified sign-on only. Fullscreen rendering still needs a visual check.
 The loading screen shows the raw `#MP_...` token as the map name, because the translation files are
 shared game files that a level cannot extend.
 
@@ -85,5 +90,6 @@ coloured grid whose squares show where the player must be, then the relief.
 | --- | --- | --- |
 | TFO | `tfo-run-grid`, `tfo-run-rel` | HUD minimap has the right place, scale and rotation, looking along +Y and +X from one spot |
 | Northstar | `t2hud-grid`, `t2hud-rel` | right at three positions; both zips pass `tf2_cold_load.py` (`ns-grid`, `ns-rel`) |
+| Flowstate | `.local/respawn/compat31/flow-full` (31 December) | `ShowFullmap()`: the overview fills the screen and the player's arrow is in the right place |
 | R5Reloaded | `r5-c`, `r5-d` | minimap, full map and loading screen are right. In the tdm test mode the script hides the minimap until `Minimap_EnableDraw_Internal()` |
 | Retail TF1 image | `cmp-airbase.png` | relief lines up with Respawn's image |

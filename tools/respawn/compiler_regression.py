@@ -124,7 +124,8 @@ def collision_portal_fixtures(folder, command, reports, game):
     for name, source in [('patch', '{\n"classname" "worldspawn"\n' + PATCH + '\n}\n'),
                          ('portal-open', portal_fixture()),
                          ('portal-closed', portal_fixture(True)),
-                         ('portal-sky', portal_fixture(sky=True))]:
+                         ('portal-sky', portal_fixture(sky=True)),
+                         ('portal-sky-stock', portal_fixture(sky=True).replace('compat/sky ', 'tools/toolsskybox '))]:
         path = folder / (name + '.map')
         path.write_text(source, encoding='utf-8')
         with path.with_suffix('.log').open('wb') as log:
@@ -174,7 +175,7 @@ def collision_portal_fixtures(folder, command, reports, game):
             a, b = (locate_cell(r, point) for point in ((-128, 0, 64), (128, 0, 64)))
             if a == b or connected(r, a, b) != (name != 'portal-closed'):
                 raise RuntimeError(f'{name}: room separation/connectivity incorrect ({a}, {b})')
-            if name == 'portal-sky' and not any(p[1] == 1 for p in r[108]):
+            if name.startswith('portal-sky') and not any(p[1] == 1 for p in r[108]):
                 raise RuntimeError('authored sky aperture has no sky portal')
             for cell, (count, first, _, _) in enumerate(r[107]):
                 for p in r[108][first:first+count]:

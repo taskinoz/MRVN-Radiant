@@ -1066,6 +1066,12 @@ retail is 0.049-0.175 and luminance 0.84-1.35 times. The rest is lighting: the s
 hardpoint room is too blue (view 0), the floor of view 3 is much darker than retail's, and
 the back wall in view 4 is lighter. TF2-13 stays open for these.
 
+The fixed-exposure crop from view 4 confirms the floor fix independently
+of the later prop and tree changes. Mean linear luminance is 0.789 before
+the fix, 0.179 on both captures with batch grouping alone, and 0.182 in
+retail. The full fix also measures 0.179. See `kodai-r21-batch-metrics.json`
+and `kodai-r23-tree-metrics.json` in `.local/respawn/patch-contents-index/`.
+
 Township (0.034-0.057) and Stacks (0.028-0.042) did not change, as neither lost geometry.
 
 **TF1 format, in Titanfall Online.** The UMA Minecraft port without `_meshcluster` has 8,944

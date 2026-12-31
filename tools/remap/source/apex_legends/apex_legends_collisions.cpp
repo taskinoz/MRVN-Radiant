@@ -220,10 +220,6 @@ namespace {
     int EmitSurfaceProperty(int surfaceFlags, int contentFlags, const char* surfaceName, int surfaceType) {
         // Get or create contents mask index
         int contentsIdx = ApexLegends::EmitContentsMask(contentFlags);
-        if (contentsIdx > 255) {
-            Sys_Warning("Contents mask index %d exceeds uint8_t max, clamping\n", contentsIdx);
-            contentsIdx = 255;
-        }
 
         // Sanitize surface name for the BSP (strip 'textures/' prefix, convert slashes)
         std::string name = surfaceName ? surfaceName : "concrete";
@@ -291,8 +287,7 @@ namespace {
         
         // Check if we exceed the 12-bit limit (0-4095, but bit 11 is a flag so 0-2047 safe)
         if (propIdx >= 2048) {
-            Sys_Warning("Surface property index %d exceeds 11-bit limit, clamping\n", propIdx);
-            return 2047;
+            Error("Surface property index %d for %s exceeds 11-bit limit", propIdx, name.c_str());
         }
 
         ApexLegends::Bsp::surfaceProperties.push_back(prop);
@@ -1721,6 +1716,9 @@ int ApexLegends::EmitContentsMask(int mask) {
         }
     }
 
+    // Both surface properties and internal BVH nodes store an 8-bit index.
+    if (ApexLegends::Bsp::contentsMasks.size() >= 256)
+        Error("Cannot add contents mask 0x%08x: all 256 entries are used", static_cast<unsigned>(mask));
     ApexLegends::Bsp::contentsMasks.emplace_back(mask);
     return static_cast<int>(ApexLegends::Bsp::contentsMasks.size() - 1);
 }

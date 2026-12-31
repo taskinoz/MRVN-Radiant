@@ -59,6 +59,10 @@ void LoadR5BSPFile(rbspHeader_t *header, const char *filename) {
     The data packing must be exact to match the game's expectations.
 */
 void WriteR5BSPFile(const char *filename) {
+    // Engine loader limits documented in docs/guide/engine-limits.md.
+    if (ApexLegends::Bsp::gameLumpProps.size() > 500000) Error("ApexLegends::Bsp::gameLumpProps count %zu exceeds engine limit 500000", ApexLegends::Bsp::gameLumpProps.size());
+    if (ApexLegends::Bsp::textureData.size() > 2048) Error("ApexLegends::Bsp::textureData count %zu exceeds engine limit 2048", ApexLegends::Bsp::textureData.size());
+    if (ApexLegends::Bsp::worldLights.size() > 16352) Error("ApexLegends::Bsp::worldLights count %zu exceeds engine limit 16352", ApexLegends::Bsp::worldLights.size());
     rbspHeader_t header = ZeroedRecord<rbspHeader_t>();
 
     /* Set up header */

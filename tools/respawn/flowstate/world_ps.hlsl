@@ -8,10 +8,13 @@
 //   dxc -T ps_6_0 -E ps_main -O3 -Qstrip_debug -Qstrip_reflect -Fo world_unlit_ps.dxil world_ps.hlsl
 //   dxc -T ps_6_0 -E ps_main -O3 -Qstrip_debug -Qstrip_reflect -DGLASS -Fo world_glass_ps.dxil world_ps.hlsl
 //   dxc -T ps_6_0 -E ps_main -O3 -Qstrip_debug -Qstrip_reflect -DGLOW -Fo world_glow_ps.dxil world_ps.hlsl
+//   dxc -T ps_6_0 -E ps_main -O3 -Qstrip_debug -Qstrip_reflect -DLAYERS -Fo world_layers_ps.dxil world_ps.hlsl
 cbuffer CBufUberStatic : register(b0)
 {
     float4 c_uv1RotScale : packoffset(c0);
     float2 c_uv1Translate : packoffset(c1);
+    float c_maskScale : packoffset(c8.w);
+    float c_hasMask : packoffset(c9.y);
     float c_opacity : packoffset(c9.x);
     float c_tsaaMotionAlphaThreshold : packoffset(c13.y);
     uint c_tsaaResponsiveFlag : packoffset(c13.w);
@@ -52,6 +55,14 @@ SamplerState allSamplers[8] : register(s0);
 Texture2D albedoTexture : register(t0);
 Texture2D normalTexture : register(t1);
 Texture2D glossTexture : register(t2);
+#ifdef LAYERS
+Texture2D specTexture : register(t3);
+Texture2D albedo2 : register(t4);
+Texture2D normal2 : register(t5);
+Texture2D gloss2 : register(t6);
+Texture2D spec2 : register(t7);
+Texture2D blendMask : register(t8);
+#endif
 TextureCubeArray cubemaps : register(t40);
 Texture2D lightmapTexture0 : register(t41);
 Texture2D lightmapTexture1 : register(t42);
@@ -108,7 +119,7 @@ float CircleOfConfusion(float clipZ)
     return near > far ? -near : far;
 }
 
-#ifdef GLASS
+#if defined(GLASS) || defined(LAYERS)
 float3 Lightmap(float2 at, float3 n, float3 geometric, out float3 irradiance, out float3 skyDir)
 {
     float2 size;
@@ -132,21 +143,35 @@ Output ps_main(Input i)
     const float4 fog = Fog(i.position);
     float3 colour = albedo.rgb * c_albedoTint;
     float alpha = 1;
-#ifdef GLASS
+#if defined(GLASS) || defined(LAYERS)
+    float2 bump = normalTexture.Sample(allSamplers[2], uv).xy;
+    float gloss = glossTexture.Sample(allSamplers[2], uv).r;
+    float3 spec = 0.04;
+#ifdef LAYERS
+    // Keep the endpoints pure. A brighter texel favours layer two in the transition.
+    const float a = saturate(i.uvDetail.x);
+    const float mask = blendMask.Sample(allSamplers[2], uv).r;
+    const float weight = saturate(0.5 + c_maskScale * (a - 0.5 + c_hasMask * (mask - 0.5) * 4 * a * (1 - a)));
+    colour = lerp(colour, albedo2.Sample(allSamplers[2], uv).rgb, weight);
+    bump = lerp(bump, normal2.Sample(allSamplers[2], uv).xy, weight);
+    gloss = lerp(gloss, gloss2.Sample(allSamplers[2], uv).r, weight);
+    spec = lerp(specTexture.Sample(allSamplers[2], uv).rgb, spec2.Sample(allSamplers[2], uv).rgb, weight);
+#else
     alpha = saturate(albedo.a * c_opacity);
-    const float2 nm = normalTexture.Sample(allSamplers[2], uv).xy * 2.8675690 - 1.4394531;
+#endif
+    const float2 nm = bump * 2.8675690 - 1.4394531;
     const float3 n = normalize(i.normal + nm.x * i.tangent + nm.y * i.binormal);
     const float3 geometric = normalize(i.normal), view = -normalize(i.position);
     const float nv = clamp(dot(n, view), 1e-4, 1);
     float3 irradiance, skyDir;
     const float3 light = Lightmap(i.lightmap, n, geometric, irradiance, skyDir);
-    const float rough = max(1 - glossTexture.Sample(allSamplers[2], uv).r, 0.04), r2 = rough * rough;
+    const float rough = max(1 - gloss, 0.04), r2 = rough * rough;
     const float mip = clamp(22.6 * r2 * r2 - 44.4 * rough * r2 + 26.8 * r2 + 3.72 * rough - 0.185, 0, 8) - c_tuaaMipMapBias;
     const uint cube = i.cubemap & 63;
     const float3 mirror = 2 * nv * n - view;
     const float occlusion = saturate((length(skyDir) * c_skyIntensityFactor + dot(irradiance, LUMA)) * c_cubemapAmbient[cube].w)
         * saturate(1 + 1.3 * dot(mirror, geometric));
-    const float fresnel = 0.04 + 0.96 * pow(1 - nv, 5);
+    const float3 fresnel = spec + (1 - spec) * pow(1 - nv, 5);
     const float3 reflection = cubemaps.SampleLevel(allSamplers[1], float4(mirror, cube), mip).rgb * (c_envMapLightScale * occlusion * fresnel);
     colour = colour * light * alpha + reflection;
 #endif

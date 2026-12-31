@@ -1,5 +1,6 @@
 """R5Flowstate map packaging tests on a synthetic BSP."""
 import io
+import json
 import struct
 import tempfile
 import unittest
@@ -129,6 +130,17 @@ class FlowstateMapTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<4I', header, 16), (2064, 5, 0, 0))
         self.assertEqual(struct.unpack_from('<4I', header, 16 + 32), (2072, 8, 0, 0))
 
+    def test_client_wrap_checks_names_lengths_and_lifetime(self):
+        perm, temp = fs.client_paks('mp_check', {0: b'world', fs.RTL: bytes(13)}, {})
+        fs.validate_client_files('mp_check', perm, temp, {})
+        for other in (temp[:-1], temp + temp, [(temp[0][0], b'bad')] + temp[1:]):
+            with self.assertRaises(FormatError):
+                fs.validate_client_files('mp_check', perm, other, {})
+        with self.assertRaises(FormatError):
+            fs.validate_client_files('mp_check', perm + temp, [], {})
+        with self.assertRaises(FormatError):
+            fs.validate_client_files('mp_other', perm, temp, {})
+
     def test_server_bsp_preserves_payloads_and_aligns_repacked_lumps(self):
         # Odd sizes force every following directory offset to move.
         payloads = {i: bytes([i]) * (i % 7 + 1) for i in range(128)}
@@ -173,9 +185,15 @@ class FlowstateMapTests(unittest.TestCase):
             (root / 'box_env.ent').write_bytes(b'ENTITIES02 num_models=1\n\0')
             (root / 'navmesh').mkdir()
             (root / 'navmesh/box_small.nm').write_bytes(b'nav')
-            report = fs.build_mod(bsp, 'Me.Map', 'box', root / 'out')
+            report = fs.build_mod(bsp, 'Me.Map', 'box', root / 'out', version='2.1.3',
+                                  description='Practice yard', dependencies=['Me-Core-1.0.0'])
             self.assertEqual((report['level'], report['playlist']), ('mp_me_map__box', 'me_map'))
             mod = root / 'out/Me-Map'
+            manifest = json.loads((mod / 'manifest.json').read_text())
+            self.assertEqual(manifest['version_number'], '2.1.3')
+            self.assertIn('"2.1.3"', (mod / 'mod.vdf').read_text())
+            self.assertEqual(manifest['description'], 'Practice yard')
+            self.assertEqual(manifest['dependencies'], ['Me-Core-1.0.0'])
             permanent = unwrap((mod / 'paks/Win64/mp_me_map__box_client_perm.rpak').read_bytes())
             temporary = unwrap((mod / 'paks/Win64/mp_me_map__box_client_temp.rpak').read_bytes())
             self.assertEqual(sorted(permanent), ['maps\\mp_me_map__box.bsp', 'maps\\mp_me_map__box.bsp.0050.bsp_lump.client'])
@@ -188,6 +206,26 @@ class FlowstateMapTests(unittest.TestCase):
             for bad in (('NoDot', 'box'), ('Me.Map', 'Box'), ('Me."x', 'box')):
                 with self.assertRaises(FormatError):
                     fs.build_mod(bsp, *bad, root / 'b')
+
+    def test_minimap_uses_mod_level(self):
+        from unittest.mock import patch
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            bsp = root / 'box.bsp'
+            bsp.write_bytes(bsp_bytes({0: b'{}\0'}))
+            manifest = root / 'materials.json'
+            manifest.write_text('{}')
+            with self.assertRaisesRegex(FormatError, 'manifest'):
+                fs.build_mod(bsp, 'Me.Map', 'box', root / 'a', minimap=True)
+            with patch('build_minimap.minimap', return_value=(Image.new('RGB', (32, 32)), (-2048, 2048, 4096), [])):
+                fs.build_mod(bsp, 'Me.Map', 'box', root / 'out', materials=manifest, minimap=True)
+            mod = root / 'out/Me-Map'
+            permanent = unwrap((mod / 'paks/Win64/mp_me_map__box_client_perm.rpak').read_bytes())
+            text = permanent[r'resource\overviews\mp_me_map__box.txt'].decode()
+            self.assertIn(r'minimap overviews\mp_me_map__box', text)
+            self.assertIn('scale 1\n', text)
+            self.assertRegex((mod / 'playlists_r5_patch.txt').read_text(), r'disable_minimap\s+0')
 
     def test_other_bsps_are_rejected(self):
         with tempfile.TemporaryDirectory() as folder:

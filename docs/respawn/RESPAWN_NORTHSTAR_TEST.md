@@ -236,7 +236,8 @@ python tools/respawn/tf2_dependencies.py MOD_FOLDER mp_name --game C:/Games/Tita
 26 December 2026, checked in Northstar on a test map with nothing but remap's entities, a navmesh and a level script.
 
 - **Dropship intro:** Northstar's default for team modes. Place two `info_spawnpoint_dropship_start` per team
-  with `teamnum` 2 or 3; the point's angle turns the ship. Each ship carries four players.
+  with `teamnum` 2 or 3; the point's angle turns the ship. Each ship carries four players,
+  and the script uses at most two ships per team, so two points seat a full team of eight.
   - For points 16 units above the floor, the ships came in at about 1,750 units and stopped at about 1,100, some
     480 units behind the point. Keep that space clear, and keep the floor in front of it clear, as players drop
     straight down (from about 820 units, unhurt).

@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <numeric>
 #include <queue>
@@ -712,6 +713,8 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
     std::vector<node_t *> leaves;
     std::unordered_map<const node_t *, std::size_t> ids, leafIds;
     const float requested = world.floatForKey("_vis_detail");
+    if (world.valueForKey("_vis_structural_prefix")[0])
+        Sys_Printf("Visibility structural prefix: %s\n", world.valueForKey("_vis_structural_prefix"));
     std::vector<float> thresholds{requested};
     for (float step : {16.f, 24.f, 32.f, 48.f, 64.f, 96.f, 128.f, 192.f, 256.f, 384.f, 512.f})
         if (step > requested) thresholds.push_back(step);
@@ -733,6 +736,15 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
             structural.brushes.clear(); leaves.clear(); ids.clear();
         }
         for (const auto &source : world.brushes) {
+            // A recovered scene may supply a separate conservative set of
+            // visibility walls. Render/collision brushes remain in their native
+            // lumps, but must not subdivide the structural portal tree.
+            const char *visibilityPrefix = world.valueForKey("_vis_structural_prefix");
+            if (visibilityPrefix[0] && std::none_of(source.sides.begin(), source.sides.end(),
+                [&](const auto &side) {
+                    return side.shaderInfo && std::strncmp(side.shaderInfo->shader.c_str(),
+                        visibilityPrefix, std::strlen(visibilityPrefix)) == 0;
+                })) continue;
             auto &brush = structural.brushes.emplace_back(source);
             int contents = 0, flags = 0;
             for (const auto &side : brush.sides) {
@@ -753,6 +765,8 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
             brush.opaque = (flags & C_SKY) || (!(flags & C_TRANSLUCENT) && (contents & CONTENTS_SOLID));
             brush.compileFlags = flags;
         }
+        if (world.valueForKey("_vis_structural_prefix")[0])
+            Sys_Printf("%9zu explicit visibility brushes\n", structural.brushes.size());
         facelist_t faces = MakeStructuralBSPFaceList(structural.brushes);
         if (faces.empty()) CellError("_viewportals requires structural world brushes");
         // Cells never span a water surface, so split along those first: a surface split
@@ -765,6 +779,19 @@ void Titanfall2::BuildVisibilityCells(const entity_t &world, const std::vector<M
         for (face_t &face : faces) if (surfaces.count(face.planenum)) face.priority += 1000;
         const std::array<int, 3> grid{blockSize[0], blockSize[1], blockSize[2]};
         std::fill(blockSize, blockSize + 3, VisibilityGrid);
+        // Respawn bypasses ProcessWorldModel, which normally applies this key.
+        // Leaving the default 1024 grid forces thousands of artificial regions
+        // in large recovered scenes, even with very few structural walls.
+        if (world.valueForKey("_blocksize")[0]) {
+            int sizes[3]{};
+            const int count = std::sscanf(world.valueForKey("_blocksize"), "%d %d %d", &sizes[0], &sizes[1], &sizes[2]);
+            if (count < 1) Error("Invalid visibility _blocksize");
+            for (int axis = 0; axis < 3; ++axis) {
+                const int size = count == 3 ? sizes[axis] : sizes[0];
+                if (size < 0) Error("Visibility _blocksize must be nonnegative");
+                blockSize[axis] = size;
+            }
+        }
         tree = FaceBSP(faces);
         std::copy(grid.begin(), grid.end(), blockSize);
         brushBounds = tree.minmax;

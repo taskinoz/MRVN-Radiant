@@ -47,6 +47,11 @@ void LoadR1BSPFile(rbspHeader_t *header, const char *filename) {
    writes a r1 bsp file
 */
 void WriteR1BSPFile(const char *filename) {
+    // Engine loader limits documented in docs/guide/engine-limits.md.
+    if (Titanfall::Bsp::gameLumpProps.size() > 40960) Error("Titanfall::Bsp::gameLumpProps count %zu exceeds engine limit 40960", Titanfall::Bsp::gameLumpProps.size());
+    if (Titanfall::Bsp::textureData.size() > 2048) Error("Titanfall::Bsp::textureData count %zu exceeds engine limit 2048", Titanfall::Bsp::textureData.size());
+    if (Titanfall2::Bsp::worldLights.size() > 4064) Error("Titanfall2::Bsp::worldLights count %zu exceeds engine limit 4064", Titanfall2::Bsp::worldLights.size());
+    if (Titanfall::Bsp::models.size() > 1024) Error("Titanfall::Bsp::models count %zu exceeds engine limit 1024", Titanfall::Bsp::models.size());
     rbspHeader_t  header {};
 
     // Set up header

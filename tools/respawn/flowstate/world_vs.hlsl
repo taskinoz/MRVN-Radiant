@@ -6,6 +6,7 @@
 // texture coordinate that world vertices do not have.
 //
 //   dxc -T vs_6_0 -E vs_main -O3 -Qstrip_debug -Qstrip_reflect -Fo world_vs.dxil world_vs.hlsl
+//   Repeat with -DLAYERS for world_layers_vs.dxil.
 cbuffer CBufCommonPerCamera : register(b3)
 {
     float3 c_cameraOrigin;
@@ -26,6 +27,9 @@ struct Input
 {
     float3 position : POSITION;
     uint normal : NORMAL;
+#ifdef LAYERS
+    float4 colour : COLOR0;
+#endif
     uint2 uv : TEXCOORD0;
     uint2 lightmap : TEXCOORD1;
 };
@@ -81,6 +85,9 @@ Output vs_main(Input i)
     o.binormal = normalize(cross(o.normal, o.tangent) * s);
     // 29-bit fixed point with 14 fractional bits; the low three bits of each are the cubemap.
     o.uv = o.uvDetail = (float2)((int2)(i.uv >> 3) - 268435456) / 16384.0;
+#ifdef LAYERS
+    o.uvDetail.x = i.colour.a;
+#endif
     o.cubemap = (i.uv.y & 7) << 3 | (i.uv.x & 7);
     o.lightmap = i.lightmap / 64.0;
     return o;

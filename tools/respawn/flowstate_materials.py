@@ -4,7 +4,7 @@
 Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
 
 The pak holds only our own data: textures, material records, pipeline states and the shaders in
-flowstate/. The pixel shader of lit materials is the game's own lightmapped sticker shader; the
+flowstate/. The pixel shader of single-layer lit materials is the game's lightmapped sticker shader; the
 materials name it, and the depth shaders, by GUID. They live in common.rpak and startup.rpak,
 which the client always has loaded (docs/respawn/RESPAWN_FLOWSTATE.md).
 
@@ -15,6 +15,9 @@ The manifest maps each material of the map to its DDS files (BC1-BC7, with mips)
                          "ao": "brick_ao.dds", "cavity": "brick_cav.dds", "surface": "concrete"}}
 
 Only albedo is required. Other keys:
+
+  "albedo2"    blend two opaque world layers by vertex alpha. Optional normal2, gloss2,
+               spec2, mask (BC4), mask_scale (transition sharpness, at least 1)
 
   "emissive"   a texture added to the lighting of an opaque material, times "emissive_intensity"
                (1, or three numbers). On the map it is a second layer that remap makes
@@ -82,6 +85,8 @@ DXGI = {71: (0, 8), 72: (1, 8), 77: (4, 16), 78: (5, 16), 80: (6, 8), 81: (7, 8)
 FOURCC = {b'DXT1': 71, b'DXT5': 77, b'ATI1': 80, b'BC4U': 80, b'ATI2': 83, b'BC5U': 83}
 SRGB = {'albedo', 'spec', 'emissive'}
 TEXTURE_TYPES = {'albedo': 4, 'emissive': 4, 'normal': 12, 'gloss': 17, 'spec': 13, 'ao': 25, 'cavity': 26}
+LAYER_SLOTS = ('albedo', 'normal', 'gloss', 'spec')
+SECOND_LAYER = {s + '2': SLOTS[s] for s in LAYER_SLOTS}
 STREAM_MIN, STREAM_PAGE, STREAM_MIPS = 16384, 4096, 7  # mips of at least this size are streamed
 HEAD, CPU, STREAM = 0, 1, 2  # slabs: records, what the CPU keeps, what is uploaded to the GPU
 SLABS = ((0, 16), (1, 64), (3, 16))
@@ -218,12 +223,13 @@ def uber_constants(opacity=1, alpha_test=0, tint=(1, 1, 1), emissive=(0, 0, 0)):
     return bytes(data)
 
 
-def add_vertex_shader(pak, guid, code):
+def add_vertex_shader(pak, guid, code, layers=False):
     code_page = pak.page(CPU, code)
-    layout = pak.page(CPU, INPUT_LAYOUT)
-    table = pak.page(CPU, struct.pack('<6I', code_page, 0, len(code), len(INPUT_LAYOUT), layout, 0))
+    inputs = INPUT_LAYOUT.replace(b'\x08\0TEXCOORD', b'\x05\0COLOR\x08\0TEXCOORD') if layers else INPUT_LAYOUT
+    layout = pak.page(CPU, inputs)
+    table = pak.page(CPU, struct.pack('<6I', code_page, 0, len(code), len(inputs), layout, 0))
     reserved = pak.page(CPU, bytes(24))
-    flags = pak.page(CPU, struct.pack('<2Q', VERTEX_FLAGS, INTERPOLANTS))
+    flags = pak.page(CPU, struct.pack('<2Q', VERTEX_FLAGS | (0x10 if layers else 0), INTERPOLANTS))
     last = pak.page(CPU, bytes(4))
     header = pak.page(HEAD, struct.pack('<8x8B2I2I2I2I', 1, 0xff, 0, 0, 0, 0, 0, 0, reserved, 0, flags, 0, 0, 0, last, 0))
     pak.asset(b'shdr', 21, guid, header, table, [(table, 0), (table, 16), (header, 16), (header, 24), (header, 40)])
@@ -239,8 +245,8 @@ def add_pixel_shader(pak, guid, code, opaque):
     pak.asset(b'shdr', 21, guid, header, table, [(table, 0), (header, 16), (header, 24), (header, 40)])
 
 
-def add_shader_set(pak, guid, vertex, pixel):
-    header = pak.page(HEAD, struct.pack('<16x3H42x2Q', len(SLOTS), len(SLOTS), 3, vertex, pixel))
+def add_shader_set(pak, guid, vertex, pixel, count=len(SLOTS)):
+    header = pak.page(HEAD, struct.pack('<16x3H42x2Q', count, count, 3, vertex, pixel))
     pak.asset(b'shds', 15, guid, header, uses=[(header, 64), (header, 72)])
 
 
@@ -281,7 +287,15 @@ def check_manifest(manifest, model_kinds=('opaque', 'masked', 'translucent')):
     for name, entry in manifest.items():
         if not isinstance(entry, dict) or name != name.lower() or not name.isascii() or '\\' in name or not name:
             raise FormatError(f'bad material entry {name!r}')
-        unknown = set(entry) - set(SLOTS) - {'surface', 'model', 'kind', 'two_sided', 'alpha_test', 'opacity', 'intensity', 'emissive', 'emissive_intensity'}
+        if set(entry) & {*SECOND_LAYER, 'mask', 'mask_scale'}:
+            if ('albedo2' not in entry or entry.get('model') or entry.get('kind', 'opaque') != 'opaque'
+                    or set(entry) & {'ao', 'cavity', 'emissive'}):
+                raise FormatError(f'{name}: two layers need albedo2 and an opaque world material without ao, cavity or emissive')
+            scale = entry.get('mask_scale', 1)
+            if type(scale) not in (int, float) or not 1 <= scale <= 3.4e38:
+                raise FormatError(f'{name}: mask_scale must be a finite float of at least 1')
+        unknown = set(entry) - set(SLOTS) - set(SECOND_LAYER) - {'mask', 'mask_scale', 'surface', 'model', 'kind', 'two_sided',
+                                                                 'alpha_test', 'opacity', 'intensity', 'emissive', 'emissive_intensity'}
         if unknown or 'albedo' not in entry:
             raise FormatError(f'{name}: albedo is missing or {sorted(unknown)} is unknown')
         kind = entry.get('kind', 'opaque')
@@ -299,7 +313,7 @@ def check_manifest(manifest, model_kinds=('opaque', 'masked', 'translucent')):
                 raise FormatError(f'{name}: {key} is only for {owner} materials')
 
 
-def build_pak(manifest, root, namespace, models=None, star='', *, stream_assets=()):
+def build_pak(manifest, root, namespace, models=None, star='', minimap=None, *, stream_assets=()):
     """(pak, starpak) of manifest: {material: {slot: DDS path}}; namespace makes our shader GUIDs unique.
 
     models: {name: (RMDL, VG) or (RMDL, VG, rig)}. star is the game path of the starpak; without it nothing is streamed."""
@@ -310,7 +324,7 @@ def build_pak(manifest, root, namespace, models=None, star='', *, stream_assets=
     vertex = own('shader/world_vs')
     add_vertex_shader(pak, vertex, (SHADERS / 'world_vs.dxil').read_bytes())
 
-    def pipeline(label, pixel, depth_state, raster=6, blend=OPAQUE_BLEND):
+    def pipeline(label, pixel, depth_state, raster=6, blend=OPAQUE_BLEND, vs=vertex, count=len(SLOTS)):
         """(shader set, snapshot) of our vertex shader and a pixel shader: a GUID or a file in flowstate/."""
         if isinstance(pixel, str):
             guid = own(f'shader/{pixel}')
@@ -319,7 +333,7 @@ def build_pak(manifest, root, namespace, models=None, star='', *, stream_assets=
             pixel = guid
         shaders = own(f'shaderset/{label}')
         if shaders not in pak.index:
-            add_shader_set(pak, shaders, vertex, pixel)
+            add_shader_set(pak, shaders, vs, pixel, count)
         snapshot = own(f'material_snapshot/{label}_{depth_state:x}_{raster:x}')
         if snapshot not in pak.index:
             add_snapshot(pak, snapshot, shaders, depth_state, raster, blend)
@@ -342,15 +356,16 @@ def build_pak(manifest, root, namespace, models=None, star='', *, stream_assets=
         return guids
     for name, entry in sorted(manifest.items()):
         guids, size = {}, None
-        for slot, default in {**SLOTS, 'emissive': None}.items():
+        for slot, default in {**SLOTS, 'emissive': None, **SECOND_LAYER, 'mask': SLOTS['ao']}.items():
             if slot not in entry:
                 guids[slot] = default
                 continue
             path = (root / entry[slot]).resolve()
-            key = (path, slot)
+            usage = 'ao' if slot == 'mask' else slot.removesuffix('2')
+            key = (path, usage)
             if key not in textures:
                 guid = own(f'texture/{len(textures)}')
-                textures[key] = guid, add_texture(pak, guid, path.read_bytes(), slot in SRGB, slot)
+                textures[key] = guid, add_texture(pak, guid, path.read_bytes(), usage in SRGB, usage)
             guids[slot] = textures[key][0]
             size = size or textures[key][1]
         emissive, layer = guids['emissive'], list(guids.values())[:len(SLOTS)]
@@ -401,16 +416,31 @@ def build_pak(manifest, root, namespace, models=None, star='', *, stream_assets=
             depth[1] = PREPASS_TWO_SIDED
         labels = ('unlit', 'unlit') if kind == 'unlit' else ('world', 'world_colpass')
         pixels = ('world_unlit_ps',) * 2 if kind == 'unlit' else PIXEL_SHADERS
+        vs = vertex
+        if 'albedo2' in entry:
+            vs = own('shader/world_layers_vs')
+            if vs not in pak.index:
+                add_vertex_shader(pak, vs, (SHADERS / 'world_layers_vs.dxil').read_bytes(), layers=True)
+            labels, pixels = ('layers',) * 2, ('world_layers_ps',) * 2
+            layer = [guids[s] for s in (*LAYER_SLOTS, *SECOND_LAYER, 'mask')]
+            constants = bytearray(constants)
+            struct.pack_into('<f4xf', constants, 140, entry.get('mask_scale', 1), 'mask' in entry)
         colour = string_to_guid(f'material/{name}_colpass_wldc.rpak')
-        add_material(pak, colour, f'{name}_colpass', surface, layer, size, *pipeline(labels[1], pixels[1], 0x05, raster), 0,
+        add_material(pak, colour, f'{name}_colpass', surface, layer, size, *pipeline(labels[1], pixels[1], 0x05, raster, vs=vs, count=len(layer)), 0,
                      flags & ~MASKED, depth, constants)
-        add_material(pak, guid, name, surface, layer, size, *pipeline(labels[0], pixels[0], 0x17, raster), colour, flags, depth, constants)
+        add_material(pak, guid, name, surface, layer, size, *pipeline(labels[0], pixels[0], 0x17, raster, vs=vs, count=len(layer)), colour, flags, depth, constants)
     if models:
         import flowstate_props
         if not star:
             raise FormatError('models need a starpak')
         for name, files in sorted(models.items()):
             flowstate_props.add_model(pak, name, *files)
+    if minimap is not None:
+        from flowstate_loadscreen import add_image
+        pak.slabs += ((64, 16), (67, 16))
+        add_image(pak, minimap, f'overviews/{namespace}', (3, 4))
+    if not pak.streams:
+        pak.star = ''
     for kind, version, guid, header, payload in stream_assets:
         if not star:
             raise FormatError('streamed assets need a starpak path')

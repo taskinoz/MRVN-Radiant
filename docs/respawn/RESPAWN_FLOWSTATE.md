@@ -244,6 +244,52 @@ is all zeros on 8 of the 11 maps read; World's Edge, Broken Moon and Storm Point
 
 Scripts: `F:/mrvn-light-ab/fs01` (`x.py` writes every client lump, `bc.py`, `pb.py`).
 
+**Volume writer, 30 December 2026.** `build_flowstate_map.py` emits all three temporary lumps
+when the BSP has light probes with references. `flowstate_irradiance.py` uses the converted
+44-byte probes, including their baked static lights. It puts a 128-unit margin around the reference
+positions, keeps the closest probe to each occupied cell's centre and fills empty cells from the
+nearest occupied cell in world units. This is an approximation, with no new visibility rays.
+It adds 27 MiB plus the header to the client temp pak.
+
+The model shader `14957e34bd6f67d9` checks both the camera's volume mode (byte 988) and the
+instance flag (byte 116) before sampling. Its bounds start at camera byte 976. The compressed
+path reads two textures, the high quality path four. Repacking the probe sets from Lobby,
+Quicklighting and Thunderdome and decoding with texconv gave BC6H versus half-float mean-light
+correlations 0.999, 0.990 and 0.997. Both qualities have the same BC7 sky bytes.
+Evidence in `F:/mrvn-light-ab/flowgaps/volume-comparison.txt` and `verify_volume.py`.
+
+The client loader at r5apex_dx12.exe +0x286CE0 (SHA-256
+`e9ec136e3e87f6535f2acf2d4be2ae56e847f471c5865a89e7bf9d6c1f29b87a`) reads
+`mod_irradiance_volume_quality` via +0x28D59C. At 0 or below it skips the volume, at 1
+it takes 0x1a, and at 2 or more it takes 0x1b. The two 16-byte descriptors begin at
+header offset 40. The first word selects one BC6H or three half-float textures, the
+third word is the stride to the next texture. BC7 follows the last one.
+
+In `F:/mrvn-light-ab/flowgaps/vol2/run` and `volgreen/run`, the packaged volume and a
+control with only its light replaced by bright green both loaded and captured six views.
+The harness flagged the deliberately unlit room (view 1) as black both times. Neither the
+player nor the animated post turned green. The writer is checked for loading. The game's
+per-instance selection of the volume for moving objects is still unproven.
+
+**Quality controls.** Setting `+mod_irradiance_volume_quality 2` at client startup alongside
+`+mat_force_irradiance_volume 1` crashed before map load. The quality callback at +0x286F50
+called a null pointer at +0x286F54 (return address +0x286F5A, 1.109 seconds into
+`F:/mrvn-light-ab/flowgaps/volforcegreen/run/logs.txt`). Change quality **after spawn**.
+
+In `F:/mrvn-light-ab/flowgaps/vollategreen/`, the client script read back quality 0 before
+and 2 after the change, but force stayed 0. Starting with just the force setting and changing
+quality after spawn gave both values (`volforcelategreen/flowgaps_iv_before0_after2_force1.tga`,
+named by the script from the client cvars). Both runs captured four views, with only the
+unlit room flagged black. Even with force 1, the green-only volume left the player orange
+under the lamp and the post grey (view 2 mean RGB 117, 115, 110 against 117, 115, 110 in
+`vol2`, rounded, see `means.txt`). The force setting affects camera state. These runs do
+not establish what sets the model's `useIrradianceVolume` flag.
+
+**Opt-in since 31 December 2026.** `setting.mod_irradiance_volume_quality "2"` in `videoconfig.txt` is not
+read: the client still reported 0 and the post stayed grey (`.local/respawn/compat31/flow-vol/`). So the volume
+is 27 MiB that the client skips at the settings tested, and `build_flowstate_map.py` writes it only with
+`--irradiance-volume` (`"irradiance_volume": true` in a map's settings). Models use the light probes either way.
+
 ## Materials
 
 `flowstate_materials.py` writes `matl`, `txtr`, `msnp`, `shds` and one `shdr` into an
@@ -312,8 +358,16 @@ blended with `flowstate/world_glow_ps.dxil` (premultiplied blending with alpha 0
 it from `-overlays FILE` (a line `material overlay` each); `build_map.py` writes that file from the
 manifest. The glow does not light the room: add a `light`.
 
-Not written yet: vertex colour blends, sun
-shadows on glass.
+**Two opaque layers** (29 December 2026). Use the [Season 3 manifest and vertex alpha rules](RESPAWN_APEX_MATERIALS.md#two-layers-28-december-2026).
+The new world vertex shader reads COLOR0 (flag 0x10 in the common shader layouts) and passes alpha
+in the unused detail UV. The pixel shader blends albedo, tangent normal, gloss and specular at the
+same UV, with an optional BC4 mask. The transition curve is our own. It preserves the endpoints
+and sharpens around the midpoint with `mask_scale` (at least 1). Lighting uses the glass shader's
+baked light, sky, sun, fog and reflections. It lacks cascaded shadows and realtime local lights.
+
+Checked on the Season 30 client in `F:/mrvn-light-ab/flowgaps/blend1/run/`. Views 0 to 2 show
+red, intermediate purple and blue across the yard, with the wall shading the floor. The fixture
+sets vertex alpha by X in the compiled BSP. View 3 is above the shell and excluded.
 
 ## Models
 
@@ -423,8 +477,32 @@ stops the server's script VM. A prop with `DefaultAnim` goes back to it when ano
   depth materials `code_private/depth_*_sknp`.
 - **Not converted, and refused with an error:** IK, autolayers, root motion, transition nodes, activity modifiers and jiggle
   bones. Materials are opaque and one-sided, without an emissive map.
-- **Blends by pose parameter are unproven.** The two-pose blend of the compiler's own example is converted, but stays
-  in its first pose here and on the Season 3 server, so the client conversion can't be judged.
+- **Blends by pose parameter** need distinct clip names. The local r5studiomdl compiler
+  gives inline SMDs the same implied name (`Parser::ImpliedAnimation` in `qc_parser.cpp`).
+  Its example's two slots both pointed at offset 512 in the source sequence. The converter
+  now warns when every pose names one clip. Define the clips first and recompile:
+
+```text
+$animation "lean_a" "upright.smd" fps 30 loop
+$animation "lean_b" "bent.smd" fps 30 loop
+$sequence "lean" {
+    "lean_a" "lean_b"
+    blend "lean_amount" 0 1
+    loop
+}
+```
+
+Start `Anim_PlayOnly("lean")` and call `SetPoseParameter(LookupPoseParameterIndex("lean_amount"), value)`
+on the prop. The named clips give source offsets 512 and 564 and converted offsets 120 and 168,
+each with its own frame asset (`F:/mrvn-light-ab/flowgaps/named.txt`).
+
+Checked 30 December 2026 in `F:/mrvn-light-ab/flowgaps/pose2/`. With the same sequence
+(index 3) playing, the server reported `lean_amount` 0, 0.5, 1, 0 and attachment X
+160.002, 165.144, 170.047, 160.002 (`console.txt`). In `run/view0.png` through
+`run/view3.png` the centre post stands straight, leans partway, leans fully, then
+stands straight again. The camera moves one unit between shots. The harness flagged
+similar views, with no errors. The inline-SMD control stayed at X 160.002 at all
+three parameter values (`../vol2/console.txt`). This covers a one-axis, two-clip blend.
 
 **Checked** (`F:/mrvn-light-ab/fs04b/`): RSX reads model, rig and sequences, and decodes the same frames from our Season 30
 pak as from the Season 3 one, byte for byte, for all five animations. In the Season 30 client the post bends and its shadow
@@ -444,6 +522,23 @@ origin, was drawn black. remap now drops probes inside closed static props (odd 
 prop's triangles on most axis rays, independent of winding) and picks each prop's probe nearest
 the middle of its bounds. The compiler regression's probe fixture covers it. Same compiler for
 Apex Season 3.
+
+## Minimap (29 December 2026)
+
+`build_map.py --target flowstate` generates the minimap for maps with a materials manifest.
+Set `"minimap": false` in the build settings to disable it. With `build_flowstate_map.py` use
+`--materials ... --minimap`. No RePak step is needed for the image.
+
+The client loads `resource/overviews/<level>.txt` (r5apex_dx12.exe +0xC7A7F6, SHA-256
+`e9ec136e3e87f6535f2acf2d4be2ae56e847f471c5865a89e7bf9d6c1f29b87a`). A permanent
+`wrap` supplies it. The map pak contains the `uiia` image `ui_image/overviews/<level>.rpak`.
+The keys match the loose Aqueduct and District files. As in Season 3, scale counts 4096 units
+per full side at scale 1, regardless of image resolution. The playlist sets `disable_minimap 0`.
+
+Checked in `F:/mrvn-light-ab/flowgaps/blendmaskmini2/run/`. In views 0 and 1 the 4096-unit
+relief is about 45 pixels across and shifts 16 pixels left as the player moves 1400 units east.
+The same views show a BC4 stripe mask selecting the red and blue ground layers. Three captures,
+no harness errors. This checks the HUD, not the fullscreen map.
 
 ## Loading screen
 

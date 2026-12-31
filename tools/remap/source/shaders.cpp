@@ -884,6 +884,12 @@ shaderInfo_t *ShaderInfoForShader(const char *shaderName) {
     /* allocate a default shader */
     si = AllocShaderInfo();
     si->shader = shader;
+    // A bare project may reference the stock sky without an editor shader.
+    // Keep that ceiling open to light. Explicit shader definitions win above.
+    if (striEqual(shader, "textures/tools/toolsskybox")) {
+        ApplyShaderFlag("sky", nullptr, nullptr, &si->compileFlags);
+        ApplyShaderFlag("sky", &si->surfaceFlags, nullptr, nullptr);
+    }
     LoadShaderImages(si);
     FinishShader(si);
 

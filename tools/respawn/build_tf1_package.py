@@ -402,7 +402,13 @@ def navigation_graph(level_root, map_name, supplied, generate, strict, model_roo
 def package(maps, map_name, name, version, output, description='', assets=None, shader_vpk=None,
             strict=False, validator=None, base_vpk=None, asset_source=None, add_physics_triangles=True,
             mp_common_only=False, generate_graph=True, flight_profile=None, write_level_script=True, draw_minimap=True,
-            traverse_profile=None):
+            traverse_profile=None, includes=()):
+    includes = [Path(item) for item in includes]
+    for item in includes:
+        if linked(item) or not item.is_file() or item.name.lower() in ('mod.json', 'manifest.json'):
+            raise ValueError(f'--include must be a real file other than mod.json: {item}')
+    if len({item.name.lower() for item in includes}) != len(includes):
+        raise ValueError('--include file names must differ')
     if not MAP.fullmatch(map_name) or not NAME.fullmatch(name) or not VERSION.fullmatch(version):
         raise ValueError('expected an mp_ map name, a simple package name and an x.y.z version')
     if linked(maps) or not maps.is_dir():
@@ -536,6 +542,10 @@ def package(maps, map_name, name, version, output, description='', assets=None, 
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(text if isinstance(text, bytes) else text.encode('utf-8'))
+    # Licences and readmes go in each package's root, beside mod.json (TFO) or maps/ (R1Delta).
+    for item in includes:
+        for root in (tfo, r1):
+            shutil.copyfile(item, root / item.name)
     (tfo / 'mod.json').write_text(json.dumps({
         'Name': name, 'Description': description or f'Titanfall 1 map {map_name}', 'Version': version,
         'LoadPriority': 50, 'RequiredOnClient': True}, indent=1) + '\n', encoding='utf-8')
@@ -632,6 +642,8 @@ def main():
     p.add_argument('--traverse-profile', type=Path, metavar='JSON',
                    help='traverse profile from tf1_traverse_profile.py: lets soldiers climb and drop where the map has '
                         '`traverse` entities (game-derived; keep it local)')
+    p.add_argument('--include', type=Path, action='append', default=[], metavar='FILE',
+                   help="copy FILE (a licence or readme) into each package's root; repeatable")
     p.add_argument('--output', type=Path, required=True)
     args = p.parse_args()
     profile = json.loads(args.flight_profile.read_text(encoding='utf-8')) if args.flight_profile else None
@@ -641,7 +653,7 @@ def main():
                        asset_source=args.asset_source, add_physics_triangles=not args.no_physics_triangles,
                        mp_common_only=args.mp_common_only, generate_graph=not args.no_navigation_graph,
                        flight_profile=profile, write_level_script=not args.no_level_script, draw_minimap=not args.no_minimap,
-                       traverse_profile=traverses)
+                       traverse_profile=traverses, includes=args.include)
     print(json.dumps({k: manifest[k] for k in ('map', 'name', 'version', 'navigation_graph', 'missing', 'unverified',
                                                'collected_from_asset_source')}, indent=2))
 

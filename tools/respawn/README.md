@@ -22,6 +22,8 @@ These produce a Northstar mod folder and ZIP, an editable `.map`, and JSON repor
 | Tool | Converts | Notes |
 | --- | --- | --- |
 | `build_minecraft_ports.py` | Java Minecraft world ZIP | [RESPAWN_MINECRAFT_PORTS.md](../../docs/respawn/RESPAWN_MINECRAFT_PORTS.md) |
+| `build_tf1_quake.py` | Quake E1M1 to Titanfall Online and R1Delta | [RESPAWN_MINECRAFT_PORTS.md](../../docs/respawn/RESPAWN_MINECRAFT_PORTS.md#for-titanfall-1) |
+| `tf1_port_assets.py` | VMT/VTF writer, sky box and kill volumes of the TF1 ports | |
 | `minecraft_world.py` | Anvil/NBT reader used by the converter | |
 | `minecraft_scenery.py` | Sky dome and menu stage used by the converter | |
 | `build_source_ports.py` | Source 1 BSP (Half-Life 2, Team Fortress 2) | [RESPAWN_SOURCE_PORTS.md](../../docs/respawn/RESPAWN_SOURCE_PORTS.md) |

@@ -109,6 +109,21 @@ class PackageTests(unittest.TestCase):
         with zipfile.ZipFile(self.root / 'out/Author.Test-1.2.3-r1delta.zip') as archive:
             self.assertIn('Author.Test/addoninfo.txt', archive.namelist())
 
+    def test_included_files_go_to_the_root_of_both_packages(self):
+        licence = self.root / 'LICENSE.txt'
+        licence.write_text('terms')
+        self.build(validator=PASS, includes=[licence])
+        found = [p for p in (self.root / 'out').rglob('LICENSE.txt')]
+        self.assertEqual(len(found), 2)
+        self.assertTrue(any((p.parent / 'mod.json').is_file() for p in found))
+        self.assertTrue(any((p.parent / 'addoninfo.txt').is_file() for p in found))
+
+    def test_included_files_cannot_replace_the_manifest(self):
+        bad = self.root / 'mod.json'
+        bad.write_text('{}')
+        with self.assertRaises(ValueError):
+            self.build(validator=PASS, includes=[bad])
+
     def test_level_script_unless_the_map_has_its_own(self):
         name = 'scripts/vscripts/mp/mp_test.nut'
         manifest = self.build()

@@ -20,6 +20,7 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import zipfile
 
 from PIL import Image, ImageChops
@@ -36,6 +37,7 @@ import stbsp
 from minecraft_world import sections
 from minecraft_scenery import menu_stage, sky_dome, sky_texture, sky_void_texture
 import minecraft_redstone
+import tf1_port_assets as tf1
 
 SCALE = 48
 VERSION = '0.5.2'
@@ -648,8 +650,9 @@ def block_texture(models,name):
 
 
 def texture_kinds(models,names,args):
-    """{name: 'translucent' | 'cutout'} for textures drawn see-through; needs --material-templates."""
-    if not getattr(args,'material_templates',None): return {}
+    """{name: 'translucent' | 'cutout'} for textures drawn see-through; needs --material-templates
+    for Titanfall 2 (Titanfall 1 VMTs need no templates)."""
+    if not (getattr(args,'material_templates',None) or is_tf1(args)): return {}
     kinds={}
     for name in names:
         if name.startswith('_'): continue
@@ -734,6 +737,80 @@ def materials(models, names, out, args, prefix, kinds={}):
     return RPak(out/('pak-build/minecraft_'+args.name+'.rpak'))
 
 
+def is_tf1(args):
+    return getattr(args,'target','tf2')=='tf1'
+
+
+def block_image(models,name,kinds,substitutions):
+    """A block or torch texture at 16x its size, see-through ones keeping their alpha."""
+    if name.startswith('_torch'):
+        im=Image.open(io.BytesIO(models.jar.read('assets/minecraft/textures/block/torch.png'))).convert('RGBA')
+        im=im.crop((7,6,9,8) if name=='_torch_flame' else (7,8,9,16)).resize((16,16),Image.Resampling.NEAREST)
+    else:
+        im=block_texture(models,name)
+        if name in kinds:
+            substitutions[name]=kinds[name]
+        elif im.getextrema()[3][0]<255:
+            base=Image.new('RGBA',im.size,(105,145,100,255) if 'leaves' in name else (172,192,201,255))
+            base.alpha_composite(im);im=base
+            substitutions[name]='alpha composited onto opaque backing'
+    return im.resize((im.width*16,im.height*16),Image.Resampling.NEAREST)
+
+
+def tf1_materials(models,names,out,args,prefix,kinds={}):
+    """Titanfall 1 materials: VMT/VTF files under OUT/tf1-assets/materials (shipped with the
+    map) and the remap shader file. The sky dome uses TF1's tools/toolsskybox instead."""
+    materials=out/'tf1-assets/materials';substitutions={}
+    shader=[tf1.sky_shader(),tf1.trigger_shader()]
+    for name in sorted(names):
+        if name in ('_sky','_sky_void'):continue
+        if name in ('_nodraw',HIDDEN,'_clip'):  # never drawn, but the BSP names them
+            tf1.write_material(materials,prefix+name,Image.new('RGBA',(4,4),(255,255,255,255)))
+        if name=='_nodraw':
+            shader.append('textures/'+prefix+name+'\n{\n $compileflag nodraw\n}\n');continue
+        if name==HIDDEN:
+            shader.append('textures/'+prefix+name+'\n{\n $compileflag nodraw\n $contentflag nonsolid\n}\n');continue
+        if name=='_clip':
+            shader.append('textures/'+prefix+name+'\n{\n $compileflag nodraw\n $contentflag playerclip\n}\n');continue
+        im=block_image(models,name,kinds,substitutions)
+        dest=out/'assets'/('textures/'+prefix+name+'.png');dest.parent.mkdir(parents=True,exist_ok=True);im.save(dest)
+        tf1.write_material(materials,prefix+name,im,kinds.get(name),'glass' if 'glass' in name else 'default')
+        shader.append('textures/'+prefix+name+'\n{\n $shadertype LitBumpGeneric\n'+
+                      {'translucent':' $compileflag trans\n','cutout':' $compileflag alphashadow\n'}.get(kinds.get(name),'')+
+                      (' $contentflag nonsolid\n' if name.startswith('_torch') or name==WATER or (args.terrain and not name.startswith('_')) else '')+'}\n')
+    shaders=out/'assets/shaders';shaders.mkdir(parents=True);(shaders/'minecraft_ports.shader').write_text('\n'.join(shader))
+    (out/'material-substitutions.json').write_text(json.dumps(substitutions,indent=2))
+
+
+def package_tf1(out,level,args,modname,metadata):
+    """Package the compiled v29 map with build_tf1_package.py (TFO mod and R1Delta addon)."""
+    command=[sys.executable,str(Path(__file__).resolve().with_name('build_tf1_package.py')),'--maps',str(out),'--map',level,
+             '--name',modname,'--version',VERSION,'--assets',str(out/'tf1-assets'),'--output',str(out/'tf1-package'),
+             '--description',args.display_name+'. Original Minecraft build by '+args.author]
+    if getattr(args,'flight_profile',None):command+=['--flight-profile',str(args.flight_profile)]
+    readme=out/'README.md'
+    readme.write_text(f'''# {args.display_name} for Titanfall 1
+
+Original Minecraft map: {args.author}, {args.source_url}
+Minecraft assets: Mojang/Microsoft. Converted for Titanfall Online and R1Delta with
+MRVN-Radiant (tools/respawn/build_minecraft_ports.py --target tf1); parts of the
+conversion were written with AI assistance. Keep these credits with any derivative.
+
+Load it with `map {level}`. Pilot-only: no Titans, AI or objectives. 48 units per block.
+Water is see-through and not solid; deep water and the void below the build kill.
+Third-party game assets are for local use; no redistribution licence is granted.
+''',encoding='utf-8')
+    command+=['--include',str(readme)]
+    if getattr(args,'base_vpk',None):command+=['--base-vpk',str(args.base_vpk)]
+    with (out/'package.log').open('wb') as log:
+        subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True)
+    manifest=json.loads((out/'tf1-package/manifest.json').read_text(encoding='utf-8'))
+    metadata.update(target='tf1',package=str(out/'tf1-package'),missing=manifest.get('missing'),
+                    navigation_graph=manifest.get('navigation_graph'))
+    (out/'conversion.json').write_text(json.dumps(metadata,indent=2))
+    return metadata
+
+
 def build(args):
     out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
     args=resolve_settings(args)
@@ -771,7 +848,7 @@ def build(args):
     if panes:
         joined=join_panes(panes,cubes);small+=joined
         print(f'panes: {len(panes)} parts joined into {len(joined)}',flush=True)
-    water_slabs,water_kills=water_bodies(blocks) if args.material_templates else ([],[])
+    water_slabs,water_kills=water_bodies(blocks) if args.material_templates or is_tf1(args) else ([],[])
     if water_slabs:
         names.update((WATER,HIDDEN))
         print(f'water: {len(water_slabs)} surface brushes, {len(water_kills)} kill volumes',flush=True)
@@ -820,11 +897,12 @@ def build(args):
         parts,light=torch_parts(*site)
         small+=parts;lights.append(light);names.update(parts[0][2]+parts[1][2])
     names.add('_clip')
-    stage_brushes,stage_materials=menu_stage(prefix,MENU_Z)
+    # Titanfall 1 has no lobby menu scene (and the stage would sit outside its world bounds).
+    stage_brushes,stage_materials=([],[]) if is_tf1(args) else menu_stage(prefix,MENU_Z)
     names.update(stage_materials)
     # In terrain mode, cubes with every face hidden have nothing to draw; collision covers them.
     boxes=merge_cubes({p:m for p,m in cubes.items() if not args.terrain or any(f!=HIDDEN for f in m)})+small+water_slabs
-    pak=materials(models,names,out,args,prefix,kinds)
+    pak=tf1_materials(models,names,out,args,prefix,kinds) if is_tf1(args) else materials(models,names,out,args,prefix,kinds)
     brushes=[]; geometry=[]
     def textured(lo,hi,mat):
         a=transform(lo);b=transform(hi);low=tuple(min(v,w) for v,w in zip(a,b));high=tuple(max(v,w) for v,w in zip(a,b))
@@ -859,7 +937,11 @@ def build(args):
     lo=tuple(min(b[0][i] for b in geometry) for i in range(3));hi=tuple(max(b[1][i] for b in geometry) for i in range(3))
     # Sky dome around the build. The level script kills pilots before they reach its floor.
     sky_centre=((lo[0]+hi[0])//2,(lo[1]+hi[1])//2);sky_base=lo[2]-2000
-    brushes+=sky_dome(prefix+'_sky',prefix+'_sky_void',sky_centre,SKY_RADIUS,sky_base)
+    # Titanfall 1 draws its 2D sky on any tools/toolsskybox face, so a box does; the dome's patches would not
+    # seal the map. R1Delta refuses a world past +/-16384, so the box shrinks around an off-centre build.
+    tf1_radius=min(SKY_RADIUS,16384-64-max(abs(v) for v in sky_centre))
+    brushes+=(tf1.sky_box(sky_centre,tf1_radius,sky_base) if is_tf1(args) else
+              sky_dome(prefix+'_sky',prefix+'_sky_void',sky_centre,SKY_RADIUS,sky_base))
     brushes+=stage_brushes
     kill_z=args.kill_z if args.kill_z is not None else lo[2]-768
     for low,high in barrier_boxes(lo,hi,min(kill_z,lo[2])-128):
@@ -868,12 +950,16 @@ def build(args):
         a=transform(a);b=transform(b)
         brushes.append(box_brush(tuple(min(v,w) for v,w in zip(a,b)),tuple(max(v,w) for v,w in zip(a,b)),prefix+'_clip'))
     def world_entity(cluster):
-        return '\n'.join(['{','"classname" "worldspawn"','"skyname" "sky_day01_01"',
+        return '\n'.join(['{','"classname" "worldspawn"',f'"skyname" "{tf1.SKYNAME if is_tf1(args) else "sky_day01_01"}"',
             '"_lightmapscale" "16"',f'"_remap_luxelsize" "{args.luxel_size}"','"_bouncescale" "0"','"_skyocclusion" "1"','"_skysamples" "128"','"_skyfixedpattern" "1"',f'"_meshcluster" "{cluster}"',*(['"_viewportals" "1"'] if args.view_portals else []),*brushes,'}'])+'\n'
     text=''
-    text+=entity(classname='light_environment',origin='0 0 1024',angles='45 135 0',pitch='-45',
-                 _light='255 244 228 510',_ambient='232 247 255 170',lightEnvironmentIndex='*0',shadows='1')
-    text+=entity(classname='mrvn_mp_menu',origin=f'0 0 {MENU_Z}',angles='0 -90 0',lightEnvironmentIndex='1')
+    if is_tf1(args):
+        text+=entity(classname='light_environment',origin='0 0 1024',angles='45 135 0',pitch='-45',
+                     _light='255 244 228 510',_ambient='232 247 255 170',shadows='1')
+    else:
+        text+=entity(classname='light_environment',origin='0 0 1024',angles='45 135 0',pitch='-45',
+                     _light='255 244 228 510',_ambient='232 247 255 170',lightEnvironmentIndex='*0',shadows='1')
+        text+=entity(classname='mrvn_mp_menu',origin=f'0 0 {MENU_Z}',angles='0 -90 0',lightEnvironmentIndex='1')
     for x,y,z in lights:
         # Static: baked with shadows, so any number of torches costs no realtime slots.
         text+=entity(classname='light',origin=' '.join(f'{v:g}' for v in transform((x,y,z))),_light='255 224 176 300',
@@ -890,13 +976,19 @@ def build(args):
             yaw=math.degrees(math.atan2(-(middle[1]-z-.5),middle[0]-x-.5))
             spawninfo.append({'team':team,'origin':p,'yaw':round(yaw)})
             for cls in ('info_spawnpoint_human','info_spawnpoint_human_start'):
-                text+=entity(classname=cls,origin=' '.join(f'{v:g}' for v in p),angles=f'0 {round(yaw)} 0',teamnum=str(team))
+                keys=tf1.tf1_spawn_keys(team) if is_tf1(args) else {'teamnum':str(team)}
+                text+=entity(classname=cls,origin=' '.join(f'{v:g}' for v in p),angles=f'0 {round(yaw)} 0',**keys)
     text+=entity(classname='info_player_start',origin=' '.join(str(v) for v in spawninfo[0]['origin']))
     text+=movers
     kill_world=[]
     for a,b in water_kills:
         a,b=transform(a),transform(b)
         kill_world.append((tuple(min(v,w) for v,w in zip(a,b)),tuple(max(v,w) for v,w in zip(a,b))))
+    if is_tf1(args):
+        # Titanfall 1 kills with trigger_hurt volumes, as retail does, where the TF2 port uses a level script.
+        floor=min(kill_z,lo[2])-128
+        kills=kill_world+[((lo[0]-BARRIER_HEADROOM,lo[1]-BARRIER_HEADROOM,floor),(hi[0]+BARRIER_HEADROOM,hi[1]+BARRIER_HEADROOM,kill_z))]
+        text+=''.join(tf1.kill_trigger(a,b,i) for i,(a,b) in enumerate(kills))
     level='mp_minecraft_'+args.name;path=out/(level+'.map')
     (out/'geometry.json').write_text(json.dumps(geometry))
     (out/'spawns.json').write_text(json.dumps(spawninfo,indent=2))
@@ -905,14 +997,22 @@ def build(args):
     while True:
         path.write_text(world_entity(cluster)+text)
         with (out/'compile.log').open('wb') as log:
-            subprocess.run([str(args.remap.resolve()),'-game','titanfall2','-fs_basepath',str(out),'-bsp',str(path)],stdout=log,stderr=subprocess.STDOUT,check=True)
+            subprocess.run([str(args.remap.resolve()),'-game','titanfallonline' if is_tf1(args) else 'titanfall2','-fs_basepath',str(out),'-bsp',str(path)],stdout=log,stderr=subprocess.STDOUT,check=True)
         meshes=len(load_records(path.with_suffix('.bsp'),inspect(path.with_suffix('.bsp')))[80])
         print(f'{meshes} world meshes at cluster size {cluster}',flush=True)
-        if meshes<=MESH_BUDGET:break
+        if is_tf1(args) or meshes<=MESH_BUDGET:break  # retail TF1 maps have 4,000 to 13,000
         if cluster>=MAX_MESH_CLUSTER:raise ValueError(f'{meshes} meshes exceed the budget of {MESH_BUDGET}: too many textures or lightmap pages')
         cluster*=2
     report=validate(path.with_suffix('.bsp'));(out/'validation.json').write_text(json.dumps(report,indent=2))
     if report['issues']: raise ValueError(report['issues'])
+    if is_tf1(args):
+        modname='MRVN.Minecraft'+args.name.title().replace('_','')
+        metadata={'level':level,'author':args.author,'source':args.source_url,'scale':SCALE,'anchor_minecraft':anchor,
+                  'selected_blocks':len(blocks),'brushes':len(boxes),'textures':len(names),
+                  'input_sha256':hashlib.sha256((args.blocks or args.world).read_bytes()).hexdigest(),
+                  'world_meshes':meshes,'mesh_cluster':cluster,'torches':len(torches),'kill_z':kill_z,
+                  'kill_volumes':len(kill_world)+1,'engine_verified':False}
+        return package_tf1(out,level,args,modname,metadata)
     coverage=visibility_coverage(load_records(path.with_suffix('.bsp'),inspect(path.with_suffix('.bsp'))))
     (out/'visibility-coverage.json').write_text(json.dumps(coverage,indent=2))
     stbsp.ensure(out/(level+'.stbsp'),[(n,a['guid']) for a,n in pak.materials() if not n.endswith('_colpass') and not n.startswith('depth/')],lo[:2],hi[:2])
@@ -1037,7 +1137,12 @@ if __name__=='__main__':
     source=p.add_mutually_exclusive_group(required=True)
     source.add_argument('--blocks',type=Path)
     source.add_argument('--world',type=Path,help='Original downloaded world ZIP')
-    for name in ('jar','output','remap','repak','material-template'):p.add_argument('--'+name,type=Path,required=True)
+    for name in ('jar','output','remap'):p.add_argument('--'+name,type=Path,required=True)
+    p.add_argument('--target',choices=('tf2','tf1'),default='tf2',
+                   help='tf2: Northstar mod (RPak materials); tf1: Titanfall Online mod and R1Delta addon (VMT/VTF)')
+    p.add_argument('--repak',type=Path,help='RePak executable (tf2)');p.add_argument('--material-template',type=Path,help='Native TF2 world material base path (tf2)')
+    p.add_argument('--flight-profile',type=Path,help='tf1: tf1_flight_profile.py output from your own install, for the AI graph')
+    p.add_argument('--base-vpk',type=Path,help="tf1: the game's vpk/ folder, to check which materials the base game provides")
     p.add_argument('--display-name',help='Name shown in-game')
     p.add_argument('--author');p.add_argument('--source-url')
     p.add_argument('--bounds',type=int,nargs=6,metavar=('X1','Y1','Z1','X2','Y2','Z2'),help='Minecraft block bounds; detected if unset')
@@ -1059,5 +1164,7 @@ if __name__=='__main__':
     p.add_argument('--loadscreen-template',type=Path,help='Base path of a retail loadscreen _gen material .json/.uber pair')
     build_navmesh.add_arguments(p)
     parsed=p.parse_args()
+    if parsed.target=='tf2' and not (parsed.repak and parsed.material_template):
+        p.error('--target tf2 needs --repak and --material-template')
     if parsed.spawns:parsed.spawns=[parsed.spawns[:2],parsed.spawns[2:]]
     print(json.dumps(build(parsed),indent=2))

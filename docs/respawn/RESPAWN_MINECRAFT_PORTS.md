@@ -48,6 +48,25 @@ python -m unittest discover -s tools/respawn -p test_minecraft_ports.py -v
 The material template is a paired `_wld.json/.uber` and `_colpass_wld.json/.uber` native TF2
 world material, as used by the Box Genesis builder. Pass the base path before these suffixes.
 
+### For Titanfall 1
+
+`--target tf1` writes a Titanfall Online mod and an R1Delta addon instead. It needs no RePak and no template:
+
+```powershell
+python tools/respawn/build_minecraft_ports.py --name glitch --target tf1 --world WORLD.zip --jar OFFICIAL_CLIENT.jar --remap install/Release/remap.exe --output NEW_DIRECTORY
+```
+
+- Materials are loose VMT and VTF files (`tf1_port_assets.py`), shipped with the map.
+- The sky is a sealed box of `tools/toolsskybox` with a retail 2D sky. The TF2 port's dome is made of patches,
+  which do not seal: the compiler reported a leak. With the box, Glitch gets 255 visibility cells.
+- The 1,000-mesh budget is measured in Titanfall 2 and not applied: five retail TF1 maps have 4,487 to 12,930.
+- `trigger_hurt` volumes kill below the map and in deep water.
+
+`build_tf1_quake.py` does the same for Quake's E1M1, with the textures of `build_quake_materials.py`.
+Both are pilot-only maps without objectives, evac or an AI graph.
+
+### Options
+
 Unset options are worked out from the world, and printed:
 
 | Option | Default | Set it when |

@@ -47,7 +47,7 @@ isolated copy (`.local/respawn/flowstate-map`: `fixture.py`, `checks.py`).
 | The Apex 14-check fixture plus 4 static prop checks (`gate.py`) | 18 of 18, at the tolerance of `apex_native_regression.py` |
 | Static props, static and realtime local lights, `func_brush`, cubemap reflections, probe lighting | visible in screenshots (`probe2.png`, `cubes.png`, `final.png`) |
 
-Water, cells and a full map were checked on 27 December (below). Multiplayer sessions remain open.
+Water, cells and a full map were checked on 27 December (below). Several clients at once have not been tried.
 
 ### Client movement and large-map replay, 1 December 2026
 
@@ -634,7 +634,7 @@ confirmed with `IsSliding()`. The earlier interrupted soak is excluded.
 into a yaw-45 crate (client y=-661.317322) and a half-scale crate (client
 y=-632.03125, server y=-632.0625). The rotated trial starts at y=-760 on clear
 floor. Earlier y=-800 starts touched an unrelated slab and are excluded.
-Prop LOD switching remains untested.
+Prop LODs switch in the client (checked 3 December, FS-07).
 
 Same-map `changelevel` succeeds in the same process: a deliberately set player
 script name disappears and map time resets. A different map fails to finish

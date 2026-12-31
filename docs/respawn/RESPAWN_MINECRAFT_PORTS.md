@@ -64,6 +64,8 @@ python tools/respawn/build_minecraft_ports.py --name glitch --target tf1 --world
 
 `build_tf1_quake.py` does the same for Quake's E1M1, with the textures of `build_quake_materials.py`.
 Both are pilot-only maps without objectives, evac or an AI graph.
+Both load and draw in Titanfall Online and R1Delta with the same trace results (1 January 2027,
+`F:/mrvn-light-ab/ports-main/`).
 
 ### Options
 

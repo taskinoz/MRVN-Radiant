@@ -99,6 +99,9 @@ mod id.
   sky box, with space around it. Casting from every triangle does not help
   (TFO, `F:/mrvn-light-ab/sun02/variants.png`).
 - **A roof is lit from below in TF1:** the sun points up. See `light_environment` in AGENTS.md.
+- **R1Delta exits while loading a map that TFO loads:** look at the other addons in `r1/addonlist.txt`. An enabled
+  one can replace your textures by name. An addon built before December 2026 with invalid VTF headers did
+  that to the Quake port; with it off the map loaded (`F:/mrvn-light-ab/ports-main/r1-quake-noold/`).
 - **An R5Reloaded `script` line with several statements stops after the first:** the ARES harness sends each part between
   `;` as a console command of its own. Send one statement at a time and find the entity again
   (`GetNPCArray()[0]`).

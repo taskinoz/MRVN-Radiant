@@ -849,7 +849,7 @@ and on Township the sky factor too (0.195 against 0.252, `skyterm.py`).
 
 Township's worst view still showed a specular sheen on a trench retail draws dark.
 The world-light records gave every spot specular intensity 1; retail's carry the
-entity's `_specular_intensity` (see [World lights](#world-lights-from-envent-keys)).
+entity's `_specular_intensity` (see [World lights](#world-lights-from-_envent-keys)).
 With that fixed, the records equal retail's and Township's worst view drops from 1.40
 to 1.26.
 

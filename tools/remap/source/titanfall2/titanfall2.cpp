@@ -266,7 +266,6 @@ void CompileR2BSPFile() {
 
     // Cell/Portal planes
     Titanfall::Bsp::planes.emplace_back(Plane3f(0, 1, 0, 0));
-    // TODO: set cmGrid.brushSidePlaneOffset here
 
     // Multi-cell maps keep each world mesh inside one visibility cell, so cells
     // can cull them, as retail does (TF2 1.3 cells per mesh): build the cell

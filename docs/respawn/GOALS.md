@@ -59,6 +59,10 @@ because a retail-complete map needs AI and titan navigation.
     the first audit called untracked are already tracked.
 - [x] **ALL-02 One compiler build, all runtimes** `[partial]`: one hash must
   pass the native fixture set for every target.
+  - Repeated 1 January 2027 with `main` at `4d8ea06` (remap `19006f8f...`) and ARES `main`: 14 of 14 again in
+    each game, server and client for R5Reloaded (`F:/mrvn-light-ab/all02-main/`). The harness calls the views in
+    Northstar and Flowstate black, as in December: the room has two lamps and no sunlight. The bright ceiling in
+    TF1 and TFO is the fixture's sun, which points up; with a correct one it is dark (`run-tfo-sundown/`).
   - Closed 26 December 2026: CI's Windows build of `da93b90` (remap `c9d81e1f...`), with
     `build_map.py`, built one room for all five games. The 14 line and hull checks of
     `apex_native_regression.py` pass in each: R1Delta, TFO, Northstar, R5Reloaded (server and client)
@@ -476,7 +480,6 @@ edges.
       bounds.
     - A single-cell map cannot split there: its one cell is wet as a whole or not at all.
       No retail map has water in one cell. remap now warns and points to `_viewportals`.
-  - Still open: sloped water, submerged props and buoyancy breadth.
 - [x] **TF1-12 R1Delta underwater black band** `[research]`: classify it as a
   compiler or runtime defect. Retail controls show a similar horizon artefact.
   - Fixed 25 December 2026: a compiler defect, in both games. Looking up from under water was black,
@@ -1832,9 +1835,6 @@ shadows and trigger touch also work.
       cells per mesh).
     - With `_viewportals` the writer clips faces down the cell BSP; the
       fixture is now 1.00 cells per mesh and renders correctly.
-  - Still open: measuring culling in game. `cl_updatevisibility 0` freezes
-    nothing visible in the S3 client, so this needs a draw-call capture
-    (see HV-04).
   - **Closed 26 December 2026** in R5Reloaded. The client's own count of submitted world indices can be read from its
     memory, so no capture is needed. On the test town (214 cells) the median view submits 34% of the world, against 26% on
     World's Edge and 28% on Kings Canyon. Against one cell, 12 of 60 views submit less than half

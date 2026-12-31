@@ -1,0 +1,43 @@
+Genesis Range | Season 31 developer source
+
+Level  mp_mrvn_genesis_range
+
+Open Genesis.html locally to explore the range without an engine. The viewer
+simulates interactions. The GLB is a separate visual reference in metres.
+
+Open project/mp_mrvn_genesis_range.map as an Apex Valve 220 map with project/
+as the project base. This standalone project has no dependency on a community
+mod loader. It needs an internal Apex level build and an authorized development
+runtime for native play. It cannot be installed in a retail client.
+
+Integration
+
+1. Import the brushes and entities with +Z up, +Y north and one inch per
+   editor unit. Keep link_guid and link_to_guid_0 on paired doors and cables.
+   The GLB includes visual proxies for interactions. Do not bake those
+   meshes into collision. The underpass runs beneath the pad.
+2. Use assets/textures as the authored albedos and assets/shaders for
+   compile flags. materials/materials.json maps each surface to a BC1 DDS
+   alternative. Bind the world materials in the level pak, keeping sky
+   unlit and the shell and player clip invisible. Use branch-native material
+   and shader templates. The DDS manifest describes inputs for import.
+3. Mount project/platform as the level script source and register the level
+   in the development branch. The server script uses CodeCallback_MapInit.
+   Check the branch's JumpPad_CreateAtLocation, CreateCustomLootBin,
+   SpawnGenericLoot and SpawnNPCTrainingDummy signatures and loot references.
+   The level settings leave shared pak dependencies to that environment.
+4. Build the client and server level, lighting, cubemaps, entity partitions,
+   materials and navigation with that branch's tools. Load the level in a
+   local survival training playlist with the variables in project/level.json.
+   Expect GENESIS_RANGE_READY, six spawn locations, nine door leaves, two
+   cables, six loot ticks, one pad, one supply bin, 80 pickups and nine targets.
+   project/actors.json records the original layout. The map's named anchors
+   supply positions at runtime, so moving them requires a map rebuild.
+
+Verification boundary
+
+The installed Season 31 PC build J24 CL11700487 contains rBSP 54.1 client
+headers for the firing range and World's Edge. Its lobby still uses 52.1.
+MRVN's local compiler targets the older server and client formats. An
+internal Season 31 compiler and development server were unavailable.
+This is source for a native cook. No binary is marked as a Season 31 build.

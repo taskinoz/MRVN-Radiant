@@ -48,7 +48,7 @@ because a retail-complete map needs AI and titan navigation.
     (fixed in ARES) and an October prototype BSP that remap did not write; remap's map held 20 seconds on both
     sides of a map change in three launches. Flowstate's full map draws. The irradiance volume is opt-in, as the
     client skips it. All 216 teleports and 6 pushes of the surf maps go where the original maps say.
-  - What only people can check is in "Blocked on you": SURF-RIDE and TF2-INTRO.
+  - What only people can check is in "Blocked on you": SURF-RIDE.
 
 ### Build, process and release
 
@@ -670,8 +670,11 @@ edges.
     - The second side was soldiers, or the player moved to the other team. Real players are TF1-24.
     - Evidence: `F:/mrvn-light-ab/modes54/`, `modes54-*.log` and `flag55.log` beside it; `mode54.py`,
       `flat54.py`, `flag55.py`, `r1evac58.py` in `.local/respawn/light-ab/`.
-- [ ] **TF1-24 Human multiplayer session** `[missing]`: sustained play with
+- [ ] **TF1-24 Human multiplayer session** `[partial]`: sustained play with
   several human players.
+  - 31 December 2026: four R1Delta clients on this PC (`-multiple`) played 2 against 2 on our own map. Kills,
+    respawns, titans, evac, lobby, a level change, leaving and rejoining all work
+    ([notes](RESPAWN_MULTIPLAYER.md)). Left for people: how it plays, and real network latency.
 - [x] **TF1-25 Retail gameplay entities** `[research]`: inventory the classes
   retail maps use (ziplines, turrets, spawn types, hints, triggers) and check
   each one in game.
@@ -686,7 +689,13 @@ edges.
       drop pod and 8 start spawns on Airbase, two flag spawns on Nest 2, and up to 3 physics props.
     - **Behaviour:** on Airbase, glass, breakables, a zipline ride and out-of-bounds timers match retail, to the
       timer value. In the same probe the hurt trigger did nothing on either map.
-    - Not checked: turret fire, panel use and Marvin jobs. Client-only classes were compared in the files only.
+    - **Turret, panel and Marvins, 31 December 2026,** on a map of our own with retail Boneyard as the control: holding
+      use at the panel gives the mega turret to the player's team. It deploys, finds a grunt 700 units away and kills it
+      within 5-7 s; at 1,200 units most shots miss on both maps. On ours it did not notice a third grunt, standing
+      where it had seen the second, for 12 s; not explained. Two of five Marvins took the two `script_marvin_job`s
+      (welding, window) and moved between their steps. They need an AI graph: `build_tf1_package.py` now
+      warns when a map has no `info_node`. Evidence: `F:/mrvn-light-ab/jobs/` (`run2`, `run3`, `run3r`, `probe3.py`).
+    - Client-only classes were compared in the files only.
     - Evidence: `F:/mrvn-light-ab/ents51/`, `part52/`; `ents51.py`, `rt51.py`, `cmp51.py`, `cen51.py`,
       `func51.py`, `part52.py` in `.local/respawn/light-ab/`.
 
@@ -1502,10 +1511,19 @@ also work.
       Firing Range 88.1%.
     - The TF2 and Apex writers apply it (volume `cubemapID`, or `target`
       naming an `env_cubemap`), checked by the `tf2-envmap-volume` regression.
-  - Still open:
-    - The remaining mismatches, possibly from per-face assignment before
-      merging.
-    - No in-game reflection check of the rule.
+  - **Fixed 31 December 2026, from the first in-game check:** a volume around part of a room did nothing.
+    - remap merged the room into one mesh and only then looked for a volume, at that mesh's centre. The merge
+      of maps without `_meshcluster` also ignored the brush-side cubemaps. Now every face asks for its volume
+      (TF2 and Apex) and meshes merge only with others of the same cubemap.
+    - Northstar, two equal floor slabs in a red room, one in a volume naming the blue room's cubemap: its blue
+      went from 4.0 to 15.9 and from 4.6 to 19.7 (two views), the other slab's stayed at 3.8 and 4.5.
+    - Retail (four maps with volumes): in 85% of the meshes whose triangles lie in different volumes the
+      cubemap is one of theirs, against 59% for the centre's. The script checked its geometry decoding on
+      69% of the meshes only, so take the figures as approximate.
+    - Regressions `tf2-envmap-volume` (now with touching slabs) and `apex-envmap-volume`; the Apex change has
+      no in-game check. Evidence: `F:/mrvn-light-ab/envvol/` (`r2-*` before, `r3-*` after),
+      `.local/respawn/samples/envmap_tri.py`.
+  - Still open: the remaining mismatches with retail (about 15% inside volumes).
 - [x] **TF2-18 Probe placement** `[wrong]`: one probe per static prop plus
   environment probes. Retail placement is adaptive. Compare counts and weights
   against a retail sample.
@@ -2151,7 +2169,10 @@ shadows and trigger touch also work.
     `stage_r5_map.py`. Prop hunt and duck hunt run; six playlists stop because their shared scripts name each
     supported map, and the map editor mode is broken itself ([table](RESPAWN_APEX_S3.md#survival-and-every-playlist-27-december-2026)). Riders cannot leave the ship early
     in this install, on World's Edge either. Evidence: `F:/mrvn-light-ab/apex25`.
-- [ ] **APEX-26 Multiplayer first-person session** `[missing]`.
+- [x] **APEX-26 Multiplayer first-person session** `[done]`.
+  - Closed 31 December 2026 with two R5Reloaded clients and a dedicated server on this PC, on Coliseum: 7 deaths and
+    respawns in 150 s, leaving and rejoining ([notes](RESPAWN_MULTIPLAYER.md)). It showed that the pistol of our `tdm`
+    script could not be reloaded; fixed in `stage_r5_map.py`, Coliseum 0.2.2. Not tried in Flowstate.
 - [x] **APEX-27 Retail gameplay entities** `[done]`: ziplines, doors,
   minimap, loading screen and level RPak contents.
   - Ziplines, 3 December 2026, on Flowstate (Season 3 server, Season 30 client): five
@@ -2372,11 +2393,9 @@ otherwise.
 | Item | What's needed | Blocks |
 | --- | --- | --- |
 | Genesis S31 | Season 31 development client and server with custom level loading | Native rendering, gameplay and reload checks for the experimental 54.1 client |
-| TF1-24 | Several people to play a session on a custom TF1/TFO map together | TF1-24 |
-| APEX-26 | The same on a custom map in Apex itself (R5Reloaded or Flowstate), each player with their own account | APEX-26 |
+| TF1-24 | Several people to play a session on a custom TF1/TFO map together; four clients on one PC already work | How it plays with people and latency |
 | FS-05 | Decide whether to try signed catalog publishing (installing by hand is done) | FS-05 |
 | SURF-RIDE | Ride Surf Beginner, Me and Utopia from start to finish in Northstar, with the Surf mode | Whether every ramp can be ridden; teleports and pushes are checked |
-| TF2-INTRO | Eight players on one team in a map with two dropship starts per team | The full-team dropship intro in game; the script seats eight |
 | FS-07 | Not you: a Flowstate runtime whose server survives a level change (stock maps crash it too) | FS-07 |
 
 Agents: add new rows here when work waits on the user, and remove them when

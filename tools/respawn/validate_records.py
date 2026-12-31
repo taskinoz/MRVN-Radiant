@@ -365,7 +365,7 @@ def check_tf1_entities(path, inventory, models=None, brush_models=None):
             entity_issue('embedded entities contain more than one worldspawn')
         if any(len(names) != 1 or not names[0] for names in classnames):
             entity_issue('embedded entity lacks exactly one nonempty classname')
-        # Retail ends with one NUL; remap omits it and still loads, so warn only.
+        # Retail ends with one NUL; older remap builds omitted it and still load, so warn only.
         if not text.endswith(b'\0'):
             entity_issue('embedded entity text is not NUL-terminated like retail', 'warning')
     except FormatError as exc:

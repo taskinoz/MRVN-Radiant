@@ -79,7 +79,9 @@ namespace Titanfall2 {
     // Retail mesh cubemap rule: the highest-"priority" envmap_volume containing
     // a point gives its cubemap ("cubemapID", or "target" naming an env_cubemap
     // whose targetname is cubemapNames[i]); -1 when no volume contains it.
-    std::function<int(const Vector3 &)> EnvmapVolumeLookup(const std::vector<std::string> &cubemapNames);
+    std::function<int(const Vector3 &)> EnvmapVolumeLookup(const std::vector<std::string> &cubemapNames, bool warn = true);
+    // The same for Shared::volumeCubemap, before the cubemaps are written; empty without volumes.
+    std::function<int(const Vector3 &)> AuthoredVolumeLookup();
     void BuildVisibilityCells(const entity_t &world, const std::vector<MinMax> &objects,
                               std::vector<std::vector<std::size_t>> &cellObjects, std::vector<MinMax> &cellBounds);
 

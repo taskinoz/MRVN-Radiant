@@ -107,7 +107,11 @@ class StageR5MapTest(unittest.TestCase):
             bsp.write_bytes(minimal_bsp((-64, -64, 0), (64, 64, 128)))
             (root / "build/box_spawn.ent").write_bytes(
                 b'ENTITIES02 num_models=1\n{\n"classname" "info_player_start"\n"origin" "8 16 32"\n}\n\0')
-            manifest = stage_r5_map.build_package(bsp, root / "pkg", "mp_mrvn_unit")
+            manifest = stage_r5_map.build_package(bsp, root / "pkg", "mp_mrvn_unit", title="Unit Yard")
+            for mods in ("mods", "platform/mods"):
+                mod = root / "pkg" / mods / "mp_mrvn_unit"
+                self.assertIn('"mp_mrvn_unit" "Unit Yard"', (mod / "resource/mp_mrvn_unit_english.txt").read_text(encoding="utf-16"))
+                self.assertIn("resource/mp_mrvn_unit_english.txt", (mod / "mod.vdf").read_text())
             for part in stage_r5_map.PARTITIONS:
                 self.assertIn(f"maps/mp_mrvn_unit_{part}.ent", manifest["files"])
             self.assertIn("vpk/englishserver_mp_mrvn_unit.bsp.pak000_dir.vpk", manifest["files"])

@@ -58,7 +58,7 @@ namespace Shared {
         int                    lightmapPage = -1;
         bool                   noCollision = false;
         int                    cellKey = -1;  // visibility cell; meshes merge only within one
-        int                    cubemap = -1;  // chosen by brush side (sideCubemap); -1: by the mesh's position
+        int                    cubemap = -1;  // by envmap_volume or brush side; -1: by the mesh's position
         int                    overlayOf = -1;  // a second layer over this mesh, sharing its lightmap ("-overlays")
         std::vector<Vertex_t>  vertices;
         std::vector<uint16_t>  triangles;
@@ -79,6 +79,10 @@ namespace Shared {
     // Optional (Titanfall 1 and 2): the cubemap of a flat face, from the whole side's centre and
     // outward normal. Meshes merge only with others of the same cubemap.
     inline std::function<int(const shaderInfo_t &shader, const Vector3 &centre, const Vector3 &normal)> sideCubemap;
+
+    // Optional (Titanfall 2 and Apex): the cubemap of the envmap_volume around a point, or -1. Asked
+    // before meshes merge: a merged mesh's centre says nothing about where its parts are.
+    inline std::function<int(const Vector3 &point)> volumeCubemap;
 
     // Where an entity stands: its brushes are kept around its "origin" and turned by its "angles".
     // Lighting needs them where the game shows them. The world and an entity without keys stay put.

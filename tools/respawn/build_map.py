@@ -564,7 +564,8 @@ class Build:
                 raise BuildError('"play_area" must be "minX minY minZ maxX maxY maxZ"')
             area = numbers[:3], numbers[3:]
         stage_r5_map.build_package(self.bsp, package, self.level, tuple(dict.fromkeys((*stage_r5_map.DEFAULT_PAKS, *self.settings.get('paks', ())))),
-                                   self.minimap_folder(), screen, self.tools.get('repak'), self.materials_apex(), play_area=area)
+                                   self.minimap_folder(), screen, self.tools.get('repak'), self.materials_apex(), play_area=area,
+                                   title=self.title)
         game = self.games.get('r5reloaded')
         if game and self.tools.get('rsx'):
             from r5_dependencies import check_with_game

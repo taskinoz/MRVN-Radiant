@@ -105,8 +105,13 @@ void function MRVN_SpawnPlayers()
         wait 3
         foreach ( entity player in GetPlayerArray() )
         {{
-            if ( !IsValid( player ) || IsAlive( player ) || player.p.isSpectating )
+            if ( !IsValid( player ) || player.p.isSpectating )
                 continue
+            if ( IsAlive( player ) )
+            {{
+                MRVN_TopUpAmmo( player )
+                continue
+            }}
             // the place farthest from living players, any of them when there are none
             int best = RandomInt( places.len() )
             float bestSpace = -1.0
@@ -135,12 +140,29 @@ void function MRVN_SpawnPlayers()
             {{
                 entity pistol = player.GiveWeapon( "mp_weapon_semipistol", WEAPON_INVENTORY_SLOT_PRIMARY_0, [] )
                 pistol.SetWeaponPrimaryClipCount( pistol.GetWeaponPrimaryClipCountMax() )
-                SURVIVAL_AddToPlayerInventory( player, SURVIVAL_Loot_GetLootDataByRef( "mp_weapon_semipistol" ).ammoType, 60 )
+                MRVN_TopUpAmmo( player )
                 player.SetActiveWeaponByName( eActiveInventorySlot.mainHand, "mp_weapon_semipistol" )
             }}
             print( "MRVN_LEVEL_PLAYER_SPAWNED" )
         }}
     }}
+}}
+
+// tdm has no loot, so a player who has shot the reserve gets it back. The weapon reloads from the ammo pool and
+// the backpack only shows the rounds: set both, as PickupAmmo (sh_survival_loot_actions.gnut) does.
+void function MRVN_TopUpAmmo( entity player )
+{{
+    if ( !IsValid( player.GetNormalWeapon( WEAPON_INVENTORY_SLOT_PRIMARY_0 ) ) )
+        return
+    string ammo = SURVIVAL_Loot_GetLootDataByRef( "mp_weapon_semipistol" ).ammoType
+    int ammoType = AmmoType_GetTypeFromRef( ammo )
+    if ( player.AmmoPool_GetCount( ammoType ) >= 20 )
+        return
+    player.AmmoPool_SetCapacity( 65535 ) // only survival sets it (sh_onboarding.gnut); at 0 the pool stays empty
+    player.AmmoPool_SetCount( ammoType, 60 )
+    int missing = 60 - SURVIVAL_CountItemsInInventory( player, ammo )
+    if ( missing > 0 )
+        SURVIVAL_AddToPlayerInventory( player, ammo, missing )
 }}
 """
     return f"""global function CodeCallback_MapInit
@@ -230,10 +252,11 @@ def rename_cubemaps(bsp, level):
     return renamed
 
 
-def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscreen=None, repak=None, own_paks=(), play_area=None):
+def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscreen=None, repak=None, own_paks=(), play_area=None, title=None):
     """own_paks: RPaks of apex_materials.py; a .starpak beside one is shipped with it.
     play_area: (mins, maxs) outside which players are put back at the first spawn. Without it that is the
-    world model's box and 512 units more, which takes in sky rooms and menu stages."""
+    world model's box and 512 units more, which takes in sky rooms and menu stages.
+    title: the name players see; without it the game shows "#MP_MRVN_NAME"."""
     level = level_name(level)
     bsp = bsp.resolve()
     if minimap and not (Path(minimap) / f"{level}_minimap.rpak").is_file():
@@ -316,6 +339,18 @@ def build_package(bsp, output, level, paks=DEFAULT_PAKS, minimap=None, loadscree
     vscripts.write_text(level_script(level, mins, maxs, spawn, pad=0 if play_area else 512,
                                      spawns=player_spawns(maps / f"{level}_spawn.ent", maps / f"{level}_script.ent")))
 
+    if title:
+        # The game's own list of text files is shared by every map, so the name goes in a mod of its own.
+        # Older SDK builds look for mods in platform/mods (gamesdk.dll+0x11E3A1), newer ones in mods.
+        for mods in ("platform/mods", "mods"):
+            mod = output / mods / level
+            (mod / "resource").mkdir(parents=True)
+            (mod / "mod.vdf").write_text(
+                f'"mod"\n{{\n\t"name" "{title}"\n\t"id" "{level}"\n\t"description" "Text of the map {title}"\n\t"version" "1.0"\n'
+                f'\t"author" "MRVN-Radiant"\n\n\t"LocalizationFiles"\n\t{{\n\t\t"resource/{level}_english.txt" "1"\n\t}}\n}}\n', encoding="utf-8")
+            (mod / f"resource/{level}_english.txt").write_bytes(
+                f'\ufeff"lang"\n{{\n\t"Language" "english"\n\t"Tokens"\n\t{{\n\t\t"{level}" "{title}"\n\t}}\n}}\n'.encode("utf-16-le"))
+
     manifest = dict(level=level, source_bsp=str(bsp),
                     source_sha256=hashlib.sha256(bsp.read_bytes()).hexdigest(),
                     files=sorted(str(p.relative_to(output)).replace("\\", "/")
@@ -369,6 +404,7 @@ def main():
     parser.add_argument("--pak", action="append", help="level PakList entry (repeatable)")
     parser.add_argument("--own-pak", type=Path, action="append", default=[], help="your own RPak, from apex_materials.py (repeatable)")
     parser.add_argument("--minimap", type=Path, help="folder written by build_minimap.py for this level")
+    parser.add_argument("--title", help="name of the map that players see")
     parser.add_argument("--loadscreen", type=Path, help="1920x1080 image shown while the map loads (needs --repak)")
     parser.add_argument("--repak", type=Path, help="RePak executable")
     parser.add_argument("--game", type=Path, help="R5Reloaded folder for --install/--uninstall")
@@ -380,7 +416,8 @@ def main():
         result["removed"] = uninstall(args.game, args.level)
     if args.bsp:
         result["package"] = build_package(args.bsp, args.output, args.level, tuple(args.pak or DEFAULT_PAKS),
-                                          args.minimap, args.loadscreen, args.repak, args.own_pak)
+                                          args.minimap, args.loadscreen, args.repak, args.own_pak,
+                                          title=args.title)
     if args.install:
         result["installed"] = install(args.output, args.game)
     print(json.dumps(result, indent=2))

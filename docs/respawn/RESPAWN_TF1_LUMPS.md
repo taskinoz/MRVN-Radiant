@@ -152,7 +152,7 @@ Checked on 25 December 2026 against the 17 retail TF1 maps in the TFO dump (68 c
   titan spawn. With a slab under each, the counts were retail's. Dropship spawns don't need one.
 - **A mega turret needs a client script.** Without it the client stops with `the index 'TurretPanelChanged' does not
   exist`. Retail maps include it from their level script; a custom map ships
-  `scripts/vscripts/client/levels/cl_<map>.nut` (packager: `--assets`):
+  `scripts/vscripts/client/levels/cl_<map>.nut` (`build_tf1_package.py` writes it; yours in `--assets` wins):
 
   ```
   function main()

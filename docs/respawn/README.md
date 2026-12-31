@@ -71,6 +71,7 @@ says what was tested in game and what wasn't. The tools are indexed in
 | [RESPAWN_MP_BOX.md](RESPAWN_MP_BOX.md) | Repairing and relighting a Titanfall Online port |
 | [RESPAWN_TF2_TO_APEX.md](RESPAWN_TF2_TO_APEX.md) | TF2 to Apex geometry port |
 | [RESPAWN_R5_HARNESS.md](RESPAWN_R5_HARNESS.md) | Local R5Reloaded test harness |
+| [RESPAWN_MULTIPLAYER.md](RESPAWN_MULTIPLAYER.md) | Several game clients on one PC (`-multiple`) |
 
 The finished maps, their recipes and releases are in
 [Titanfall-2-Custom-Maps](https://github.com/taskinoz/Titanfall-2-Custom-Maps).

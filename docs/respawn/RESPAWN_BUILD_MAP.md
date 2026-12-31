@@ -58,7 +58,7 @@ from the gamepack's `default_build_menu.xml`.
 | Key | Meaning |
 | --- | --- |
 | `name`, `version` | Mod name `Author.MapName` and version `1.0.0` (default `MRVN.<Map>`, `0.0.1`) |
-| `title`, `description` | Name shown in game, and the mod's description |
+| `title`, `description` | Name shown in game, and the mod's description. For R5Reloaded the name is a small text mod in `platform/mods/<map>` (the 2.8 MB `gamesdk.dll` used here) and `mods/<map>` (newer SDK builds; not checked in game) |
 | `basepath` | Folder that holds `assets/` (default: the nearest one above the map) |
 | `remap_args` | More options for remap |
 | `allow_leak` | A leak is a warning, not an error |

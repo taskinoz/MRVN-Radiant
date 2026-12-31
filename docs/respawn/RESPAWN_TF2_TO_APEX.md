@@ -25,7 +25,13 @@ Two faults of the new build's first versions, both fixed: the floor was grey on 
 its normal maps had been converted from sRGB to linear ([notes](RESPAWN_APEX_MATERIALS.md#use)), and the dome's live sun shadow
 put dashed bands on the floor (`$compileflag noshadow` and `"shadows": false`).
 
-Differences from the original: the dome is a still picture (no scrolling scanlines or Fresnel), and there is no loading screen.
+Difference from the original: the dome is a still picture (no scrolling scanlines or Fresnel). The fine lines in the sky are
+Titanfall 2's: its dome is a hologram with a scanline layer. The loading screen is a view of the port itself.
+
+Version 0.2.1 (31 December 2026) adds the loading screen and the map's name, and was also started from the user's own
+install: loading screen with "COLISEUM", spawn on the arena, traces as below, no crash.
+Version 0.2.2 (same day) makes the pistol reload: before it, players had 14 shots and no more
+([found with two clients](RESPAWN_MULTIPLAYER.md)).
 
 Checked in R5Reloaded (isolated copy; same executables as the user's): the player spawns about 8 s after the load, respawns
 after a death on either side, comes back from below the map, and traces hit floor, dome (1024 units out) and roof (960).

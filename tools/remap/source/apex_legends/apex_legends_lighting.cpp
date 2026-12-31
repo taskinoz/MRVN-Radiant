@@ -917,10 +917,10 @@ std::vector<std::string> ApexLegends::CubemapNames() {
     AssignMeshCubemaps
     Mesh record field [2] carries the cubemap index in its high byte for lit
     meshes (retail: 0x0302 = lit bump, cubemap 3). Runs after EmitCubemaps
-    and picks the cubemap nearest the mesh's bounds centre.
+    and picks the cubemap of the envmap_volume around the mesh's faces (chosen
+    before they merged), else the one nearest the mesh's bounds centre.
 */
 void ApexLegends::AssignMeshCubemaps() {
-    const auto volumeCubemap = Titanfall2::EnvmapVolumeLookup(CubemapNames());
     for (std::size_t i = 0; i < ApexLegends::Bsp::meshes.size(); i++) {
         ApexLegends::Mesh_t &mesh = ApexLegends::Bsp::meshes[i];
         const uint16_t pool = mesh.unknown[2] & 0xFF;
@@ -928,8 +928,8 @@ void ApexLegends::AssignMeshCubemaps() {
         uint16_t index = 0xFF;
         const Vector3 centre = i < ApexLegends::Bsp::meshBounds.size() ? Vector3(ApexLegends::Bsp::meshBounds[i].origin + meshOrigins[i])
                                                                        : Vector3(0, 0, 0);
-        const int volume = i < ApexLegends::Bsp::meshBounds.size() ? volumeCubemap(centre) : -1;
-        if (volume >= 0) {
+        const int volume = i < meshVolumeCubemaps.size() ? meshVolumeCubemaps[i] : -1;
+        if (volume >= 0 && volume < int(ApexLegends::Bsp::cubemaps.size())) {
             index = static_cast<uint16_t>(volume);
         } else if (!ApexLegends::Bsp::cubemaps.empty() && i < ApexLegends::Bsp::meshBounds.size()) {
             float best = FLT_MAX;

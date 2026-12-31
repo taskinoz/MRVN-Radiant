@@ -237,7 +237,7 @@ def shaders(manifest):
     return ''.join(out)
 
 
-def build(recovered, props, exported, panorama, texconv, output):
+def build(recovered, props, exported, panorama, texconv, output, loadscreen=None):
     recovered, root = Path(recovered), Path(output).resolve()
     (root/'maps').mkdir(parents=True)
     scene = json.loads((recovered/'scene.json').read_text())
@@ -274,8 +274,11 @@ def build(recovered, props, exported, panorama, texconv, output):
                 add(kind, origin=f'{x} {y} 16', angles=f'0 {yaw} 0', teamnum=team, teamnumber=team)
     add('info_player_start', origin='0 -600 16', angles='0 90 0')
     (root/'maps/mp_mrvn_coliseum.map').write_text('\n'.join(entities), encoding='ascii')
-    settings = dict(name='MRVN.Coliseum', version='0.2.0', title='Coliseum', basepath='..', materials='../materials.json',
+    settings = dict(name='MRVN.Coliseum', version='0.2.2', title='Coliseum', basepath='..', materials='../materials.json',
                     description="Titanfall 2's Coliseum for Apex", required_hulls=['small'], play_area='-1024 -1024 -300 1024 1024 1000')
+    if loadscreen:
+        shutil.copyfile(loadscreen, root/'loadscreen.png')
+        settings['loadscreen'] = '../loadscreen.png'
     (root/'maps/mp_mrvn_coliseum.build.json').write_text(json.dumps(settings, indent=1))
     return dict(render_charts=len(meshes), render_triangles=sum(len(m['indices']) for m in meshes)//3,
                 collision_triangles=len(solid), materials=len(manifest), output=str(root))
@@ -288,6 +291,7 @@ def main():
     p.add_argument('--exported', type=Path, required=True, help='RSX folder with one <material>_wld folder of PNG files each')
     p.add_argument('--panorama', type=Path, required=True, help='dome-composite.png of build_apex_coliseum_materials.py')
     p.add_argument('--texconv', type=Path, required=True)
+    p.add_argument('--loadscreen', type=Path, help='1920x1080 picture for the loading screen')
     p.add_argument('--output', type=Path, required=True, help='new project folder')
     print(json.dumps(build(**vars(p.parse_args())), indent=1))
 

@@ -1345,12 +1345,15 @@ TF2_ENV_MENU_FIRST_FIXTURE = (
 # middle islands, "far" by the right one. An envmap_volume targeting "far"
 # encloses the middle island: retail gives a mesh the cubemap of the highest
 # priority volume around its centre, so the middle meshes must take "far"
-# although "near" is closer; the left ones keep the nearest ("near").
+# although "near" is closer; the left ones keep the nearest ("near"). A slab
+# joins those two islands, as a room's floor does: its faces stand outside the
+# volume, and merging must not mix them with the ones inside.
 TF2_ENVMAP_VOLUME_FIXTURE = (
     # One visibility cell: split meshes would take a cubemap by the way each face looks.
     '{\n"classname" "worldspawn"\n"_bouncescale" "0"\n"_viewportals" "0"\n'
     + box((-700, -128, -16), (-400, 128, 0), "bump") + "\n"
     + box((-600, -32, 0), (-536, 32, 64), "bump") + "\n"
+    + box((-400, -128, -16), (-150, 128, 0), "bump") + "\n"
     + box((-150, -128, -16), (150, 128, 0), "bump") + "\n"
     + box((-32, -32, 0), (32, 32, 64), "bump") + "\n"
     + box((1850, -128, -16), (2150, 128, 0), "bump") + "\n"
@@ -1363,8 +1366,10 @@ TF2_ENVMAP_VOLUME_FIXTURE = (
 )
 
 
-def tf2_envmap_volume_checks(bsp):
-    """Mesh cubemaps follow envmap_volume before distance."""
+def envmap_volume_checks(bsp, apex=False):
+    """Mesh cubemaps follow envmap_volume before distance, also where meshes touch.
+    In Titanfall 2 the right island's faces towards "near" have it in front of them and "far"
+    behind; Apex takes the nearest whichever way a face looks."""
     with bsp.open("rb") as stream:
         def lump(index):
             stream.seek(16 + index * 16)
@@ -1380,9 +1385,9 @@ def tf2_envmap_volume_checks(bsp):
         if cubemap < 0:
             continue
         x = struct.unpack_from("<f", bounds, i * 32)[0]
-        region = "left" if x < -300 else "middle" if x < 1000 else "right"
+        region = "left" if x < -200 else "middle" if x < 1000 else "right"
         seen.setdefault(region, set()).add(cubemap)
-    expected = {"left": {0}, "middle": {1}, "right": {1}}
+    expected = {"left": {0}, "middle": {1}, "right": {1} if apex else {0, 1}}
     if seen != expected:
         raise RuntimeError(f"envmap-volume fixture cubemaps by region {seen}, expected {expected}")
     return seen
@@ -2478,6 +2483,18 @@ def apex_bake_fixture(folder, command, reports, game):
     reports.append({'game': game, 'fixture': 'apex-brush-lightmap', 'issues': []})
 
 
+def apex_envmap_volume_fixture(folder, command, reports, game):
+    path = folder / 'apex-envmap-volume.map'
+    path.write_text(TF2_ENVMAP_VOLUME_FIXTURE + entity(classname='info_player_start', origin='0 0 80'), encoding='utf-8')
+    with path.with_suffix('.log').open('wb') as log:
+        subprocess.run(command[:-1] + [str(path)], stdout=log, stderr=subprocess.STDOUT, check=True)
+    issues = inspect(path.with_suffix('.bsp'))['issues']
+    if issues:
+        raise RuntimeError(f'Apex envmap volume: {issues}')
+    envmap_volume_checks(path.with_suffix('.bsp'), apex=True)
+    reports.append({'game': game, 'fixture': 'apex-envmap-volume', 'issues': []})
+
+
 def apex_vertex_alpha_fixture(folder, command, reports, game):
     """"$vertexalpha" gives brush faces and patches the vertex alpha that blends a two-layer material:
     evenly, by slope, and inside volume brushes, which draw nothing."""
@@ -3130,6 +3147,7 @@ textures/compat/trigger
             apex_probe_light_fixture(folder, command, reports, game)
             apex_shadow_casters_fixture(folder, command, reports, game)
             apex_vertex_alpha_fixture(folder, command, reports, game)
+            apex_envmap_volume_fixture(folder, command, reports, game)
             apex_shadow_environments_fixture(folder, command, reports, game)
             apex_bake_fixture(folder, command, reports, game)
             apex_slot_overflow_fixture(folder, command, reports, game)
@@ -3592,7 +3610,7 @@ textures/compat/trigger
                 envmap_report = validate(envmap_bsp)
                 if envmap_report["issues"]:
                     raise RuntimeError(f"envmap-volume fixture: {envmap_report['issues']}")
-                tf2_envmap_volume_checks(envmap_bsp)
+                envmap_volume_checks(envmap_bsp)
                 reports.append({"game": game, "fixture": "tf2-envmap-volume", "issues": []})
             rotated_bounds_fixture(folder, command, reports, game)
             many_textures_fixture(folder, command, reports, game)

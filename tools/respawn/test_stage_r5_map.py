@@ -64,6 +64,8 @@ class StageR5MapTests(unittest.TestCase):
         text = stage_r5_map.level_script("mp_x", (0, 0, 0), (1, 1, 1), (0, 0, 0), spawns=places)
         self.assertIn("places = [ <1.0,2.0,3.0>, <4.0,5.0,6.0> ]", text)
         self.assertIn("thread MRVN_SpawnPlayers()", text)
+        # without the capacity the ammo pool stays empty in tdm and the pistol never reloads
+        self.assertLess(text.index("AmmoPool_SetCapacity( 65535 )"), text.index("AmmoPool_SetCount( ammoType, 60 )"))
         self.assertEqual(text.count("{"), text.count("}"))
 
 

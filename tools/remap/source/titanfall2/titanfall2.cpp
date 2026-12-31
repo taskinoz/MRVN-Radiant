@@ -99,6 +99,9 @@ void WriteR2BSPFile(const char *filename) {
 
     /* Write lumps */
 
+    // Retail entity text ends with exactly one NUL.
+    if (Titanfall::Bsp::entities.empty() || Titanfall::Bsp::entities.back() != char(0))
+        Titanfall::Bsp::entities.push_back(char(0));
     AddLump(file, header.lumps[R2_LUMP_ENTITIES],          Titanfall::Bsp::entities);
     AddLump(file, header.lumps[R2_LUMP_PLANES],            Titanfall::Bsp::planes);
     AddLump(file, header.lumps[R2_LUMP_TEXTURE_DATA],      Titanfall::Bsp::textureData);
@@ -279,6 +282,7 @@ void CompileR2BSPFile() {
     }
 
     Shared::sideCubemap = Titanfall2::SideCubemapLookup();
+    Shared::volumeCubemap = Titanfall2::AuthoredVolumeLookup();
     REMAP_STAGE("CompileR2BSPFile (total)");
     for (entity_t &entity : entities) {
         const char *pszClassname = entity.classname();

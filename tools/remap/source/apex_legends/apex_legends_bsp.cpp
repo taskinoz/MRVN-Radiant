@@ -293,6 +293,7 @@ void CompileR5BSPFile() {
         // the _spawn.ent entities (TF2-31). The final graph re-adds them.
         Titanfall::Bsp::planes.resize(planeCount);
     }
+    Shared::volumeCubemap = Titanfall2::AuthoredVolumeLookup();
     {
         int modelIndex = 0;
         int brushEntityCount = 0;

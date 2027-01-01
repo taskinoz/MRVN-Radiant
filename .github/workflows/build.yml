@@ -103,7 +103,7 @@ jobs:
       run: cmake . -G "Unix Makefiles"
 
     - name: Build
-      run: cmake --build . --parallel
+      run: cmake --build . --parallel "$(nproc)"
 
     - name: Add the map build scripts
       run: |

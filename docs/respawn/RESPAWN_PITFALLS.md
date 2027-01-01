@@ -132,11 +132,10 @@ mod id.
 - **remap says a shader is missing though its `.shader` file is there.** A `shaderlist.txt` in
   the assets makes remap read only the files it names.
 
-The ARES harnesses (`../ARES/harnesses/adapters/`) are the ones to run. MRVN-Radiant's
-`tools/respawn/r1_harness.py`, `tfo_harness.py`, `r5_harness.py` and `r5_harnessctl.py`
-are older forks that drifted, and agents kept fixing the wrong copy. ARES commit `ab503c6`
-(3 December 2026) ported their drop options, so nothing is lost by using ARES. It also
-fixed the following:
+The game harnesses are in ARES (`../ARES/harnesses/adapters/`). MRVN-Radiant's older copies in
+`tools/respawn/` were removed on 1 January 2027: they had drifted, and agents kept fixing the wrong
+one. `r5_harnessctl.py` stays because `apex_native_regression.py` uses it. ARES commit `ab503c6`
+(3 December 2026) also fixed the following:
 
 | Was | Now |
 | --- | --- |

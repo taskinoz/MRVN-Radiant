@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Decode and audit Respawn realtime-light (RTL) lightmap planes.
 
 Copyright (C) 2026 MRVN-Radiant contributors. GPL-2.0-or-later.
@@ -19,7 +19,6 @@ maps can be compared. Offline statistics only: nothing here proves a shader.
 import argparse
 from collections import Counter, defaultdict
 import json
-import math
 from pathlib import Path
 import struct
 import sys
@@ -33,7 +32,6 @@ L_LIT_FLAT, L_LIT_BUMP = 0x48, 0x49
 L_MESH_INDICES, L_MESHES, L_MATERIAL_SORT = 0x4F, 0x50, 0x52
 L_LIGHTMAP_HEADERS, L_SKY, L_RTL, L_RTL_PAGES = 0x53, 0x62, 0x69, 0x7A
 
-LIGHT_TYPES = {0: "surface", 1: "point", 2: "spot", 3: "sun", 4: "quake", 5: "ambient"}
 UNUSED_TF1 = 255
 UNUSED_TF2_SLOT = 63
 UNUSED_TF2_WORD = 0xFFFFFFFF

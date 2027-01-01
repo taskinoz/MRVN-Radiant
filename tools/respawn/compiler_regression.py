@@ -3038,10 +3038,14 @@ def apex_record_checks(folder, reports, game):
     reports.append({'game': game, 'fixture': 'apex-records', 'maps': len(maps), 'issues': []})
 
 
+GAMES = ("titanfallonline", "titanfall2", "apexlegends")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--remap", required=True, type=Path)
     parser.add_argument("--work-dir", required=True, type=Path)
+    parser.add_argument("--game", action="append", choices=GAMES, help="only this game (repeatable; default: all three)")
     args = parser.parse_args()
     root = args.work_dir.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -3127,7 +3131,7 @@ textures/compat/trigger
         brush(512.625, False, ["overlap"] * 6),
     ]) + "\n}\n"
     reports = []
-    for game in ("titanfallonline", "titanfall2", "apexlegends"):
+    for game in args.game or GAMES:
         folder = root / game
         folder.mkdir()
         path = folder / "regression.map"

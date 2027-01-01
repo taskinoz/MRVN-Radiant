@@ -2105,10 +2105,6 @@ def inside_volumes(point, volumes):
     return any(all(sum(nv[a] * point[a] for a in range(3)) <= d for nv, d in v) for v in volumes)
 
 
-def load_world_only(bsp, roots):
-    return load_world(bsp, roots)[0]
-
-
 def unpickle_world(blob):
     """A worker's copy of the world the main process decoded (decoding the BSP again takes
     tens of seconds on a large map, unpickling about one)."""

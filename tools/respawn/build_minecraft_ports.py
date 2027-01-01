@@ -24,7 +24,7 @@ import sys
 import zipfile
 
 from PIL import Image, ImageChops
-from build_northstar_test_mod import box_brush, enclosure
+from build_northstar_test_mod import box_brush
 from build_quake_materials import mip_chain, write_dds, solid
 from compiler_regression import entity
 from pack_vpk import pack_files

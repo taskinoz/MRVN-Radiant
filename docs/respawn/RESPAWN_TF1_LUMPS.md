@@ -4,7 +4,7 @@ remap's `-game titanfallonline` writes Titanfall 1 v29 BSPs. Titanfall Online
 (TFORevive) loads TF1 maps directly, so it is the test bed. Layouts below were
 checked against retail Angel City (`.local/respawn/samples/tf-angel-city`) and
 TFO's own `mp_lobby_02`. Compiled maps were tested in game with
-`tools/respawn/tfo_harness.py`.
+`tfo_harness.py` in [ARES](https://github.com/taskinoz/ARES/tree/main/harnesses/adapters).
 
 TFORevive can also mount retail Titanfall 1 maps. For example, the installed
 `Titanfall1.Content.Shared` mod includes Colony (`mp_colony.bsp` and its
@@ -20,7 +20,7 @@ were produced by earlier builds and have not been replayed under that exact hash
 ## Testing in Titanfall Online
 
 ```powershell
-python tools/respawn/tfo_harness.py --game "D:/Games/Titanfall Online" `
+python ../ARES/harnesses/adapters/tfo_harness.py --game "D:/Games/Titanfall Online" `
     --maps BUILD_DIR --map mp_name --checks checks.json --output REPORT_DIR
 ```
 
@@ -61,11 +61,11 @@ Things learned getting it to run:
 
 ## Testing in R1Delta (Titanfall 1)
 
-`tools/respawn/r1_harness.py` tests maps in R1Delta unattended, with the TFO
+ARES `r1_harness.py` tests maps in R1Delta unattended, with the TFO
 harness's checks schema, event lines and report, so both TF1 runtimes compare
 line for line:
 
-    python tools/respawn/r1_harness.py --maps BUILD_DIR --map mp_name         --checks checks.json --output REPORT_DIR
+    python ../ARES/harnesses/adapters/r1_harness.py --maps BUILD_DIR --map mp_name         --checks checks.json --output REPORT_DIR
 
 Omit `--maps` for a retail map. The game and R1Delta paths default to R1Delta's
 registry `InstallPath` and its newest `%LOCALAPPDATA%/R1Delta/app-*`.

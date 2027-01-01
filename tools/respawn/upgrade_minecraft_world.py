@@ -19,7 +19,6 @@ import argparse
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
-import shutil
 import subprocess
 import tempfile
 import time

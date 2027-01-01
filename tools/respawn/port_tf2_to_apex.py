@@ -7,7 +7,6 @@ docs/respawn/RESPAWN_TF2_TO_APEX.md. No input is modified.
 """
 import argparse
 import collections
-import itertools
 import json
 import math
 import re

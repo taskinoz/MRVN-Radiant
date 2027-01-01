@@ -246,31 +246,81 @@ class Occluders {
         return std::clamp(out + 1e-6, 0.0, 1.0);
     }
 
-    int buildModels(int first, int count) {
-        Node node;
-        node.mins = {1e300, 1e300, 1e300};
-        node.maxs = {-1e300, -1e300, -1e300};
+    /*
+        Builds the tree over order[first, first + count) and returns its root. Splits where the
+        surface area heuristic expects a ray to test the fewest boxes, over 16 bins per axis; at
+        the median when the centres coincide or the tree gets deep, which bounds the traversal
+        stacks. `item(i)` has the bounds of element i.
+    */
+    template<typename Item>
+    static int buildTree(std::vector<Node>& nodes, std::vector<int>& order, const Item& item,
+                         int first, int count, int leaf, int depth = 0) {
+        constexpr V3 none{1e300, 1e300, 1e300};
+        Node node{none, none * -1.0};
+        V3 low = node.mins, high = node.maxs;  // of the centres, doubled
         for (int i = first; i < first + count; ++i) {
-            node.mins = vmin(node.mins, m_models[m_modelOrder[i]].mins);
-            node.maxs = vmax(node.maxs, m_models[m_modelOrder[i]].maxs);
+            const auto& box = item(order[i]);
+            node.mins = vmin(node.mins, box.mins);
+            node.maxs = vmax(node.maxs, box.maxs);
+            low = vmin(low, box.mins + box.maxs);
+            high = vmax(high, box.mins + box.maxs);
         }
-        const int index = static_cast<int>(m_modelNodes.size());
+        const int index = static_cast<int>(nodes.size());
         node.first = first;
         node.count = count;
-        m_modelNodes.push_back(node);
-        if (count <= 2) return index;
-        const V3 size = node.maxs - node.mins;
-        const int axis = size.x >= size.y && size.x >= size.z ? 0 : (size.y >= size.z ? 1 : 2);
-        const auto centre = [&](int m) {
-            const V3 c = m_models[m].mins + m_models[m].maxs;
-            return axis == 0 ? c.x : (axis == 1 ? c.y : c.z);
+        nodes.push_back(node);
+        if (count <= leaf) return index;
+
+        const auto along = [](V3 v, int axis) { return axis == 0 ? v.x : (axis == 1 ? v.y : v.z); };
+        const auto centre = [&](int i, int axis) { return along(item(i).mins + item(i).maxs, axis); };
+        constexpr int bins = 16;
+        const auto bin = [&](int i, int axis) {
+            const double from = along(low, axis), size = along(high, axis) - from;
+            return std::clamp(static_cast<int>((centre(i, axis) - from) / size * bins), 0, bins - 1);
         };
-        const int middle = first + count / 2;
-        std::nth_element(m_modelOrder.begin() + first, m_modelOrder.begin() + middle, m_modelOrder.begin() + first + count,
-                         [&](int a, int b) { return centre(a) < centre(b); });
-        const int left = buildModels(first, middle - first), right = buildModels(middle, first + count - middle);
-        m_modelNodes[index].left = left;
-        m_modelNodes[index].right = right;
+        struct Bin { V3 mins, maxs; int count = 0; };
+        const auto grow = [](Bin& to, const Bin& by) {
+            to.mins = vmin(to.mins, by.mins);
+            to.maxs = vmax(to.maxs, by.maxs);
+            to.count += by.count;
+        };
+        const auto cost = [](const Bin& b) {
+            const V3 d = b.maxs - b.mins;
+            return b.count ? (d.x * d.y + d.y * d.z + d.z * d.x) * b.count : 0.0;
+        };
+        double best = 1e300;
+        int bestAxis = -1, bestBin = 0;
+        for (int axis = 0; axis < 3 && depth < 64; ++axis) {
+            if (!(along(high, axis) - along(low, axis) > 1e-6)) continue;
+            std::array<Bin, bins> binned, after;
+            binned.fill({none, none * -1.0});
+            for (int i = first; i < first + count; ++i)
+                grow(binned[bin(order[i], axis)], {item(order[i]).mins, item(order[i]).maxs, 1});
+            after[bins - 1] = binned[bins - 1];
+            for (int b = bins - 1; b-- > 0;) { after[b] = binned[b]; grow(after[b], after[b + 1]); }
+            Bin before{none, none * -1.0};
+            for (int b = 0; b + 1 < bins; ++b) {
+                grow(before, binned[b]);
+                if (!before.count || !after[b + 1].count) continue;
+                const double total = cost(before) + cost(after[b + 1]);
+                if (total < best) { best = total; bestAxis = axis; bestBin = b; }
+            }
+        }
+        const auto begin = order.begin() + first;
+        int half = count / 2;
+        if (bestAxis >= 0) {
+            half = static_cast<int>(std::partition(begin, begin + count,
+                [&](int i) { return bin(i, bestAxis) <= bestBin; }) - begin);
+        } else {
+            const V3 size = node.maxs - node.mins;
+            const int axis = size.x >= size.y && size.x >= size.z ? 0 : (size.y >= size.z ? 1 : 2);
+            std::nth_element(begin, begin + half, begin + count,
+                             [&](int a, int b) { return centre(a, axis) < centre(b, axis); });
+        }
+        const int left = buildTree(nodes, order, item, first, half, leaf, depth + 1);
+        const int right = buildTree(nodes, order, item, first + half, count - half, leaf, depth + 1);
+        nodes[index].left = left;
+        nodes[index].right = right;
         return index;
     }
 
@@ -303,37 +353,6 @@ public:
     }
 
 private:
-    int build(int first, int count) {
-        Node node;
-        node.mins = {1e300, 1e300, 1e300};
-        node.maxs = {-1e300, -1e300, -1e300};
-        for (int i = first; i < first + count; ++i) {
-            node.mins = vmin(node.mins, m_brushes[m_order[i]].mins);
-            node.maxs = vmax(node.maxs, m_brushes[m_order[i]].maxs);
-        }
-        const int index = static_cast<int>(m_nodes.size());
-        m_nodes.push_back(node);
-        if (count <= 4) {
-            m_nodes[index].first = first;
-            m_nodes[index].count = count;
-            return index;
-        }
-        const V3 size = node.maxs - node.mins;
-        const int axis = size.x >= size.y && size.x >= size.z ? 0 : (size.y >= size.z ? 1 : 2);
-        auto centre = [&](int b) {
-            const V3 c = (m_brushes[b].mins + m_brushes[b].maxs) * 0.5;
-            return axis == 0 ? c.x : (axis == 1 ? c.y : c.z);
-        };
-        const int middle = first + count / 2;
-        std::nth_element(m_order.begin() + first, m_order.begin() + middle, m_order.begin() + first + count,
-                         [&](int a, int b) { return centre(a) < centre(b); });
-        const int left = build(first, middle - first);
-        const int right = build(middle, first + count - middle);
-        m_nodes[index].left = left;
-        m_nodes[index].right = right;
-        return index;
-    }
-
     static bool segmentHitsBox(V3 a, V3 d, V3 mins, V3 maxs) {
         double t0 = 0, t1 = 1;
         const double o[3] = {a.x, a.y, a.z}, dir[3] = {d.x, d.y, d.z};
@@ -374,7 +393,8 @@ public:
     explicit Occluders(std::vector<Brush> brushes = {}) : m_brushes(std::move(brushes)) {
         m_order.resize(m_brushes.size());
         for (std::size_t i = 0; i < m_order.size(); ++i) m_order[i] = static_cast<int>(i);
-        if (!m_brushes.empty()) build(0, static_cast<int>(m_brushes.size()));
+        if (!m_brushes.empty())
+            buildTree(m_nodes, m_order, [&](int i) -> const Brush& { return m_brushes[i]; }, 0, static_cast<int>(m_brushes.size()), 4);
     }
 
     // Drawn models that block light in blocked() and end bounce rays. Brushes marked `standIn` then only answer
@@ -384,7 +404,8 @@ public:
         m_modelOrder.resize(m_models.size());
         for (std::size_t i = 0; i < m_modelOrder.size(); ++i) m_modelOrder[i] = static_cast<int>(i);
         m_modelNodes.clear();
-        if (!m_models.empty()) buildModels(0, static_cast<int>(m_models.size()));
+        if (!m_models.empty())
+            buildTree(m_modelNodes, m_modelOrder, [&](int i) -> const MeshInstance& { return m_models[i]; }, 0, static_cast<int>(m_models.size()), 2);
     }
 
     // Surfaces where the world ends for sun and sky rays (reachesSky()): brushes and thin prisms.
@@ -535,16 +556,17 @@ public:
 
     // Any brush blocking a -> b. Nearer children are searched first, which finds a blocker
     // sooner; the answer is the same in any order. Brushes listed in `ignore` do not block, nor
-    // does model m when it lists ~m.
-    bool blocked(V3 a, V3 b, const std::vector<int>* ignore = nullptr) const {
-        return brushBlocks(a, b, ignore) || modelBlocks(a, b, ignore);
+    // does model m when it lists ~m. `recent` remembers the last blocking brush (-1: none) and tries it
+    // first: rays of neighbouring texels to one light mostly end at the same brush.
+    bool blocked(V3 a, V3 b, const std::vector<int>* ignore = nullptr, int* recent = nullptr) const {
+        return brushBlocks(a, b, ignore, nullptr, recent) || modelBlocks(a, b, ignore);
     }
 
     // Whether a sun or sky ray gets from `a` to `b`, a point past the world. It ends at the first sky surface, as
     // Source's vrad has it: a room behind another room's sky does not shadow that room.
-    bool reachesSky(V3 a, V3 b, const std::vector<int>* ignore = nullptr) const {
+    bool reachesSky(V3 a, V3 b, const std::vector<int>* ignore = nullptr, int* recent = nullptr) const {
         double fraction = 1;
-        if (!brushBlocks(a, b, ignore, &fraction) && !modelBlocks(a, b, ignore, &fraction)) return true;
+        if (!brushBlocks(a, b, ignore, &fraction, recent) && !modelBlocks(a, b, ignore, &fraction)) return true;
         // Nearly always the blocker found stands inside the sky, which the short way to it shows at once.
         if (!m_sky || !m_sky->blocked(a, a + (b - a) * fraction)) return false;
         V3 normal;
@@ -552,24 +574,28 @@ public:
     }
 
 private:
-    bool brushBlocks(V3 a, V3 b, const std::vector<int>* ignore, double* past = nullptr) const {
+    bool brushBlocks(V3 a, V3 b, const std::vector<int>* ignore, double* past = nullptr, int* recent = nullptr) const {
         if (m_nodes.empty()) return false;
         const Ray ray(a, b);
         if (ray.enter(m_nodes[0].mins, m_nodes[0].maxs) < 0) return false;
+        const auto stops = [&](int index) {
+            const Brush& brush = m_brushes[index];
+            if (brush.standIn || ray.enter(brush.mins, brush.maxs) < 0 || !segmentHitsBrush(a, b, brush) ||
+                (ignore && std::find(ignore->begin(), ignore->end(), index) != ignore->end()))
+                return false;
+            if (past) *past = boxExit(a, b - a, brush.mins, brush.maxs);
+            if (recent) *recent = index;
+            return true;
+        };
+        if (recent && *recent >= 0 && stops(*recent)) return true;
         int stack[128];
         int top = 0;
         stack[top++] = 0;
         while (top) {
             const Node& node = m_nodes[stack[--top]];
             if (node.left < 0) {
-                for (int i = node.first; i < node.first + node.count; ++i) {
-                    const Brush& brush = m_brushes[m_order[i]];
-                    if (!brush.standIn && ray.enter(brush.mins, brush.maxs) >= 0 && segmentHitsBrush(a, b, brush) &&
-                        !(ignore && std::find(ignore->begin(), ignore->end(), m_order[i]) != ignore->end())) {
-                        if (past) *past = boxExit(a, b - a, brush.mins, brush.maxs);
-                        return true;
-                    }
-                }
+                for (int i = node.first; i < node.first + node.count; ++i)
+                    if (stops(m_order[i])) return true;
                 continue;
             }
             const double tl = ray.enter(m_nodes[node.left].mins, m_nodes[node.left].maxs);
@@ -1154,7 +1180,8 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
 
     // Unshadowed fraction of a texel, 0..255: four sub-texel rays, and sixteen where
     // those disagree (retail's penumbras hold sixteenths).
-    auto visibility = [&](const detail::Sample& s, std::size_t l) {
+    // `recent` holds one last blocker per light (Occluders::blocked).
+    auto visibility = [&](const detail::Sample& s, std::size_t l, std::vector<int>& recent) {
         const Light& light = lights[l];
         const V3 n{s.nx, s.ny, s.nz};
         const V3 start = V3{s.px, s.py, s.pz} + n * options.rayOffset;
@@ -1162,8 +1189,8 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
         detail::basis(n, t, b);
         const auto open = [&](double u, double v) {
             const V3 from = start + t * (u * options.luxelSize) + b * (v * options.luxelSize);
-            if (light.type == LightType::Sun) return occluders.reachesSky(from, from - light.direction * far, &holders[l]);
-            return !occluders.blocked(from, light.origin, &holders[l]);
+            if (light.type == LightType::Sun) return occluders.reachesSky(from, from - light.direction * far, &holders[l], &recent[l]);
+            return !occluders.blocked(from, light.origin, &holders[l], &recent[l]);
         };
         const int coarse = open(-0.25, -0.25) + open(0.25, -0.25) + open(-0.25, 0.25) + open(0.25, 0.25);
         if (coarse == 0 || coarse == 4) return static_cast<std::uint8_t>(coarse ? 255 : 0);
@@ -1211,6 +1238,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
         const std::size_t width = pages[p].width, height = pages[p].height;
         std::vector<std::vector<Reach>> rows(height);
         detail::parallelFor(height, options.threads, [&](std::size_t y) {
+            std::vector<int> recent(lights.size(), -1);
             for (std::size_t x = 0; x < width; ++x) {
                 const std::size_t i = y * width + x;
                 const auto& s = samples[p][i];
@@ -1225,7 +1253,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                     if (light.type == LightType::Sun) score = dot(n, -light.direction) > 0 ? 1.0 : 0.0;
                     else score = contribution(light, pos, n);
                     if (!(score > (light.type == LightType::Sun ? 0.0 : leastScore))) continue;
-                    const std::uint8_t visible = visibility(s, l);
+                    const std::uint8_t visible = visibility(s, l, recent);
                     if (visible)
                         rows[y].push_back({std::uint32_t(i), std::int16_t(l), visible, float(score * visible / 255.0)});
                 }
@@ -1326,6 +1354,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
     // filtered: the four lights with the highest contribution x visibility win.
     for (std::size_t p = 0; p < pages.size() && !options.sunSlots; ++p) {
         detail::parallelFor(pages[p].height, options.threads, [&](std::size_t y) {
+            std::vector<int> recent(lights.size(), -1);
             for (std::size_t x = 0; x < pages[p].width; ++x) {
                 const std::size_t i = y * pages[p].width + x;
                 const auto& s = samples[p][i];
@@ -1354,7 +1383,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                     if (!(score > 0)) continue;
                     if (out.light[3] >= 0 && score <= out.score[3]) continue;  // cannot make the top four
                     // Lights that cannot reach the texel give up their slot.
-                    const std::uint8_t visible = visibility(s, l);
+                    const std::uint8_t visible = visibility(s, l, recent);
                     if (!visible) continue;
                     score *= visible / 255.0;
                     // Insert into the sorted top four.
@@ -1471,6 +1500,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
             skyLit = skyLit || luminance(colour) > 0;
         if (skyLit) {
             detail::parallelFor(pages[p].height, options.threads, [&](std::size_t y) {
+                std::vector<int> recent(ambientSamples, -1);
                 for (std::size_t x = 0; x < pages[p].width; ++x) {
                     const std::size_t i = y * pages[p].width + x;
                     const auto& s = samples[p][i];
@@ -1490,7 +1520,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                         const double phi = 2 * 3.14159265358979323846 * std::fmod(k * 0.6180339887498949 + rotate, 1.0);
                         const double r = std::sqrt(1 - cosine * cosine);
                         const V3 dir = t * (r * std::cos(phi)) + b * (r * std::sin(phi)) + n * cosine;
-                        if (skyOccluders.reachesSky(start, start + dir * far)) {
+                        if (skyOccluders.reachesSky(start, start + dir * far, nullptr, &recent[k])) {
                             visible += 1;
                             light += 2 * cosine;
                             openDirection = openDirection + dir * cosine;
@@ -1515,6 +1545,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
         std::uint8_t* rtlA = result.rtl.data() + rtlOffset[p];
         std::uint8_t* rtlB = rtlA + texels * 4;
         detail::parallelFor(pages[p].height, options.threads, [&](std::size_t y) {
+            std::vector<int> recent(lights.size(), -1);
             for (std::size_t x = 0; x < pages[p].width; ++x) {
                 const std::size_t i = y * pages[p].width + x;
                 std::uint32_t word = RtlUnusedTexel;
@@ -1561,7 +1592,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                         if (!(scale > 0)) continue;
                         // Four sub-texel rays, as for realtime shadow masks: one ray
                         // from the texel centre leaves stair-stepped shadow edges.
-                        scale *= visibility(s, l) / 255.0;
+                        scale *= visibility(s, l, recent) / 255.0;
                         if (!(scale > 0)) continue;
                         baked = baked + light.intensity * scale;
                         directLight[i] = directLight[i] + light.intensity * scale;
@@ -1580,7 +1611,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                             const Light& light = lights[l];
                             if (!light.realtime || light.type != LightType::Sun || !litBy(light, environment)) continue;
                             bd[3] = dot(n, -light.direction) <= 0 ? 255
-                                  : static_cast<std::uint8_t>(255 - visibility(s, l));
+                                  : static_cast<std::uint8_t>(255 - visibility(s, l, recent));
                             break;
                         }
                     }
@@ -1637,7 +1668,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                             if (!light.realtime || light.type != LightType::Sun || !litBy(light, environment)) continue;
                             const double reach = std::max(0.0, dot(n, -light.direction));
                             if (!(reach > 0)) continue;
-                            const V3 arriving = light.intensity * (reach * visibility(s, l) / 255.0);
+                            const V3 arriving = light.intensity * (reach * visibility(s, l, recent) / 255.0);
                             directLight[i] = directLight[i] + arriving;
                             if (!sunLight.empty()) sunLight[i] = sunLight[i] + arriving;
                         }
@@ -1669,6 +1700,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
         std::vector<V3> arriving(surfaces.size());
         std::vector<std::uint8_t> open(surfaces.size(), 0);
         detail::parallelFor(surfaces.size(), options.threads, [&](std::size_t i) {
+            std::vector<int> recent(lights.size(), -1);
             const V3 pos = surfaces[i].position, n = surfaces[i].normal;
             // Hidden where it touches the world or another piece.
             if (occluders.inside(pos + n * std::max(1.0, options.rayOffset))) return;
@@ -1683,7 +1715,7 @@ inline Result bake(const std::vector<Chart>& charts, const std::vector<PageSize>
                 const double lit = light.type == LightType::Sun ? luminance(light.intensity) * std::max(0.0, dot(n, -light.direction))
                                                                 : contribution(light, pos, n);
                 if (!(lit > leastScore)) continue;
-                arriving[i] = arriving[i] + light.intensity * (lit / luminance(light.intensity) * visibility(s, l) / 255.0);
+                arriving[i] = arriving[i] + light.intensity * (lit / luminance(light.intensity) * visibility(s, l, recent) / 255.0);
             }
             const V3 ambientHere = ambientAt(environment);
             if (luminance(ambientHere) > 0) {

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from entity_text import parse_entities, parse_partition
-from inspect_bsp import FormatError, HEADER_SIZE, inspect
+from inspect_bsp import HEADER_SIZE, inspect
 from validate_records import check_tf1_entities
 
 

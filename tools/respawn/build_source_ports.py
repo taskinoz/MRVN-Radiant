@@ -7,7 +7,6 @@ compiles and packages it like the Minecraft ports.
 import argparse
 from collections import Counter
 import hashlib
-import io
 import json
 import math
 from pathlib import Path

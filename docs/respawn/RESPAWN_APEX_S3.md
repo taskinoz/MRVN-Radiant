@@ -40,7 +40,7 @@ Changes made while porting (commits on branch `apex-s3-compiler`):
 | `tools/respawn/r5_dependencies.py` | Check an installed level: every world material, static prop and entity model is in a loaded pak, every reference of a custom pak resolves, its pak and asset versions are Season 3's, and which GUIDs two loaded paks share. `--strict` fails on a missing asset |
 | `tools/respawn/cast_to_obj.py` | Convert RSX Cast model exports into OBJ editor copies for props |
 | `tools/respawn/apex_native_regression.py` | Compile a fixture room, install it, load it on a dedicated R5 server through `r5_harness.py` and check traces against the fixture geometry |
-| `tools/respawn/r5_harness.py` | The existing headless R5 controller ([RESPAWN_R5_HARNESS.md](RESPAWN_R5_HARNESS.md)) |
+| ARES `r5_harness.py` | The headless R5 controller ([RESPAWN_R5_HARNESS.md](RESPAWN_R5_HARNESS.md)) |
 
 ```powershell
 # editor copies for props (RSX 2.4 CLI)
@@ -50,7 +50,7 @@ python tools/respawn/cast_to_obj.py --tree EXPORT ASSETS        # writes ASSETS/
 # compile, stage and test
 remap.exe -game apexlegends -fs_basepath BASE -bsp BASE/mp_mrvn_x.map   # BASE/assets holds shaders/ and models/
 python tools/respawn/stage_r5_map.py --bsp BASE/mp_mrvn_x.bsp --level mp_mrvn_x --output PKG --game R5R --install
-python tools/respawn/r5_harness.py --game R5R --state-dir .local/h      # leave running
+python ../ARES/harnesses/adapters/r5_harness.py --game R5R --state-dir .local/h      # leave running
 python tools/respawn/apex_native_regression.py --remap install/Release/remap.exe --game R5R `
     --connection .local/h/connection.json --work-dir NEW_FOLDER --assets ASSETS
 ```

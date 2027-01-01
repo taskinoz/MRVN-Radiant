@@ -4,7 +4,7 @@ import tempfile
 import struct
 import unittest
 
-from build_northstar_test_mod import adapt_map, remove_foreign_lighting, MATERIAL
+from build_northstar_test_mod import adapt_map, remove_foreign_lighting
 from pack_vpk import pack_files
 
 

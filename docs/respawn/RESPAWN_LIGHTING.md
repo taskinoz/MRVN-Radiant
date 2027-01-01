@@ -1782,3 +1782,15 @@ probe indices, the TF1 bake, and baked maps loading in Northstar).
 
 1. Add Apex season profiles. No cross-game bake equivalence is assumed from
    shared lump numbers.
+
+## Bake time (1 January 2027)
+
+Almost all of a slow bake is shadow rays to static lights: 48 of 57 seconds on Minecraft Glitch
+(8,132 brushes, 64 lights, 2.1 million texels). Two changes in `Occluders` (`lightbake.h`) bring that
+map's whole compile from 60 to 21 seconds, and every lump stays the same on Glitch and Quake E1M1:
+
+- The ray trees split where the surface area heuristic expects the fewest box tests, not at the median.
+- Each row of texels remembers the last brush that blocked each light and tries it first.
+
+`lightbake_tests.cpp` (`checkRayTree`) compares the tree with testing every brush. Link-time
+optimisation gained nothing on Windows. On Linux, `-O2` compiles Glitch in 65 seconds where `-Os` took 100.

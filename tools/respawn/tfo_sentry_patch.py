@@ -14,7 +14,7 @@ Examples:
   python tools/respawn/tfo_sentry_patch.py --game "D:/Games/Titanfall Online" apply
   python tools/respawn/tfo_sentry_patch.py --game "D:/Games/Titanfall Online" revert
   python tools/respawn/tfo_sentry_patch.py --game "D:/Games/Titanfall Online" run -- \
-      python tools/respawn/tfo_harness.py --game "D:/Games/Titanfall Online" ...
+      python ../ARES/harnesses/adapters/tfo_harness.py --game "D:/Games/Titanfall Online" ...
 """
 import argparse
 import hashlib

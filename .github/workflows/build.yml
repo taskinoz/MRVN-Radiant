@@ -57,6 +57,11 @@ jobs:
     - name: Deploy Qt6 DLLs
       run: windeployqt --release install/radiant.exe
 
+    # install.7z brings Qt 5, which only its own old style plugin uses.
+    - name: Remove unused Qt 5 files
+      shell: bash
+      run: rm install/Qt5*.dll install/styles/qwindowsvistastyle.dll
+
     - name: Add the map build scripts
       shell: bash
       run: |
@@ -98,7 +103,7 @@ jobs:
       run: cmake . -G "Unix Makefiles"
 
     - name: Build
-      run: cmake --build .
+      run: cmake --build . --parallel
 
     - name: Add the map build scripts
       run: |

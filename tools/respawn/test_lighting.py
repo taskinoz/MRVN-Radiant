@@ -5,7 +5,7 @@ import struct
 import tempfile
 import unittest
 
-from bake_direct import BrushTree, evaluate, convex_segment
+from bake_direct import BrushTree, evaluate
 from inspect_bsp import HEADER_SIZE, inspect
 from lighting import (append_lumps, encode_point_lights, records, WORLD_FORMATS,
                       png_rgba, write_atlas_probe, inspect_lighting, payload)

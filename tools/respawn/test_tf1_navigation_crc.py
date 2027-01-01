@@ -1,12 +1,10 @@
 """Original synthetic navigation-CRC fixtures; no native or retail assets."""
-import json
 from pathlib import Path
 import struct
 import tempfile
 import unittest
-import zlib
 
-from inspect_bsp import HEADER_SIZE, FormatError
+from inspect_bsp import HEADER_SIZE
 from tf1_navigation_crc import calculate, graph_copy, navigation_spans, raw_crc
 
 

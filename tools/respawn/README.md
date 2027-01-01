@@ -28,6 +28,9 @@ These produce a Northstar mod folder and ZIP, an editable `.map`, and JSON repor
 | `minecraft_scenery.py` | Sky dome and menu stage used by the converter | |
 | `build_source_ports.py` | Source 1 BSP (Half-Life 2, Team Fortress 2) | [RESPAWN_SOURCE_PORTS.md](../../docs/respawn/RESPAWN_SOURCE_PORTS.md) |
 | `source_engine.py` | VPK, BSP v19-21, VMT, VTF and PHY readers | |
+| `source_coverage.py` | Visible faces of a Source map that its port has no geometry for | |
+| `convex_carve.py` | Cut convex brushes out of others (Genesis range) | |
+| `minecraft_doors.py` | Iron doors and their hinges, for the Apex Minecraft port | |
 | `build_source2_ports.py` | Counter-Strike 2 map, through Source2Viewer-CLI | [RESPAWN_SOURCE_PORTS.md](../../docs/respawn/RESPAWN_SOURCE_PORTS.md) |
 | `source2_engine.py` | KV3, physics and glTF readers | |
 | `build_northstar_test_mod.py` | Quake `.map` (E1M1 test) | [RESPAWN_NORTHSTAR_TEST.md](../../docs/respawn/RESPAWN_NORTHSTAR_TEST.md) |
@@ -90,9 +93,8 @@ commands, environment and limits of the resulting evidence.
 | `build_tf1_navigation.py` | Owned native AIN export and CRC packaging; requires ARES and pinned runtime ([guide](../../docs/respawn/RESPAWN_TF1_NAVIGATION.md)) |
 | `tf1_navigation_crc.py` | Scoped v29 map/entity CRC and exclusive graph-copy adjustment; route acceptance remains separate |
 | `compiler_regression.py` | Compiles the regression set with a given `remap` and compares, including the TF2 one-light-class-per-room world-light/flag fixture, paired opaque/alpha shadow-mesh emission, and two-environment shadow/probe isolation |
-| `tfo_harness.py` | Loads a compiled TF1 map in Titanfall Online and runs traces, views and physics drops ([RESPAWN_TF1_LUMPS.md](../../docs/respawn/RESPAWN_TF1_LUMPS.md)) |
 | `tfo_sentry_patch.py` | Applies/reverts a local, hash-checked patch that stops sentry-native 0.7.8 from overflowing NVIDIA D3D worker threads before TFO map load ([SOW_TF1_TFO.md](../../docs/respawn/SOW_TF1_TFO.md)) |
-| `r5_harness.py`, `r5_harnessctl.py`, `r5_harness_smoke.py` | Local R5Reloaded map harness ([RESPAWN_R5_HARNESS.md](../../docs/respawn/RESPAWN_R5_HARNESS.md)) |
+| `r5_harnessctl.py` | Sends requests to ARES's `r5_harness.py`, for `apex_native_regression.py`. The harnesses that load a map in each game are in [ARES](https://github.com/taskinoz/ARES/tree/main/harnesses/adapters) |
 | `stage_r5_map.py`, `cast_to_obj.py`, `apex_native_regression.py` | Package/install compiled Apex maps for R5Reloaded, make prop editor copies from RSX Cast exports, and run the native S3 fixture checks ([RESPAWN_APEX_S3.md](../../docs/respawn/RESPAWN_APEX_S3.md)) |
 | `test_*.py` | Unit tests: `python -m unittest discover -s tools/respawn -p "test_*.py"` |
 | `CMakeLists.txt`, `*_tests.cpp` | C++ tests for the BSP reader, encodings, lightmap packing, bake and CSG; `relight_bridge.cpp` feeds `repair_tf1_port.py` into the native baker |

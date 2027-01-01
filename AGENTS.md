@@ -199,7 +199,7 @@ which refuses a mod that ships files outside its own id.
 | Job | Tool |
 | --- | --- |
 | All steps for one map | `build_map.py MAP --target TARGET [--stage]`, targets `r1delta`, `tfo`, `northstar`, `r5reloaded`, `flowstate` ([notes](docs/respawn/RESPAWN_BUILD_MAP.md)) |
-| Compile | `install/Release/remap.exe`; regression: `tools/respawn/compiler_regression.py` |
+| Compile | `install/Release/remap.exe`; regression: `tools/respawn/compiler_regression.py` (128 checks; run `--game titanfallonline`, `titanfall2` and `apexlegends` side by side, each with its own `--work-dir`: about a minute) |
 | TF1/TF2 VPKs | `tf2vpk` (list, get); write with `tools/respawn/pack_vpk.py`. R1Delta's repacked TF1 VPKs (zstd, shared `delta_common` archive, BSPs in `mp_common`): tf2vpk with `tools/respawn/tf2vpk/r1delta.patch`, which also adds `pack --r1delta` |
 | TF2 RPaks (v7) | `rpak.py` and RSX read, RePak (r-ex, `adc52f7`) writes |
 | Apex RPaks (v8) | [RSX](https://github.com/r-ex/rsx) reads Season 3 and Flowstate. LegionPlus is the older fallback and crashed on Season 3 models. `rpak_apex.py` reads; `apex_materials.py` (through RePak) writes Season 3; `flowstate_materials.py` and `build_flowstate_map.py` write Season 30 |
@@ -214,7 +214,7 @@ which refuses a mod that ships files outside its own id.
 | Missing assets | TF2: `tf2_dependencies.py MOD MAP --rsx ... --strict`, for any Northstar map mod; Apex S3: `r5_dependencies.py LEVEL --rsx ... --tf2vpk ... --strict`; TF1: `build_tf1_package.py --strict` |
 | Test a finished zip | TF2: `tf2_cold_load.py MOD.zip MAP --rsx ... --output NEW` (new profile, two loads) |
 | Package | `build_northstar_test_mod.py` and the port builders (TF2), `build_tf1_package.py`, `stage_r5_map.py` (R5R), `build_flowstate_map.py` |
-| Check in game | ARES `harnesses/adapters/*` (R1Delta, TFO, Northstar, Flowstate), `r5_harness.py`. Use their isolated runtimes; leave the user's installs alone |
+| Check in game | ARES `harnesses/adapters/*` (R1Delta, TFO, Northstar, R5Reloaded, Flowstate). Use their isolated runtimes; leave the user's installs alone |
 
 ### Tool chain per game
 
@@ -268,10 +268,8 @@ The full list, with the error text each one prints, is
 - **Python packages:** no `zstandard` (decompress a pak with RSX before `rpak.py`); scipy is
   broken by numpy 2; PIL cannot read BC6H/BC7 DDS (use `texconv`). Read JSON written by
   PowerShell as `utf-8-sig`; `r1/addonlist.txt` must have no BOM.
-- **Use the ARES harnesses** (`../ARES/harnesses/adapters/`). The copies in
-  `tools/respawn/` (`r1_harness.py`, `tfo_harness.py`, `r5_harness.py`, `r5_harnessctl.py`)
-  are older forks; ARES has everything they had. Pass `--game` (and `--runtime` for
-  Flowstate) every time. The harnesses empty `startupvids.txt` to skip the intro videos
+- **The game harnesses are in ARES** (`../ARES/harnesses/adapters/`), not here. Pass `--game` (and
+  `--runtime` for Flowstate) every time. The harnesses empty `startupvids.txt` to skip the intro videos
   (`--keep-startup-videos` opts out), split `;` chains into single console commands, and
   write `report.json` even when a run fails before it starts.
 - **Northstar needs a signed-in EA app.** Without one the client leaves the map with

@@ -14,7 +14,7 @@ the expected answer. Steps:
    hull traces and entity queries, and write a JSON report;
 4. uninstall the level again.
 
-    python tools/respawn/r5_harness.py --game R5R --state-dir .local/h &
+    python ../ARES/harnesses/adapters/r5_harness.py --game R5R --state-dir .local/h &
     python tools/respawn/apex_native_regression.py --remap install/Release/remap.exe \\
         --game R5R --connection .local/h/connection.json --work-dir .local/apex-regress
 

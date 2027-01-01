@@ -585,26 +585,26 @@ struct plane_t {
 
 
 struct side_t {
-    int           planenum;
+    int           planenum = 0;
 
-    int           outputNum;           /* set when the side is written to the file list */
+    int           outputNum = 0;                         /* set when the side is written to the file list */
 
-    Vector3       texMat[2];           /* brush primitive texture matrix */
-    Vector4       vecs[2];             /* old-style texture coordinate mapping */
+    Vector3       texMat[2] {{0, 0, 0}, {0, 0, 0}};      /* brush primitive texture matrix */
+    Vector4       vecs[2] {{0, 0, 0, 0}, {0, 0, 0, 0}};  /* old-style texture coordinate mapping */
 
-    Plane3        plane {0, 0, 0, 0};  /* optional plane in double precision for building windings */
+    Plane3        plane {0, 0, 0, 0};                    /* optional plane in double precision for building windings */
     winding_t     winding;
-    winding_t     visibleHull;         /* convex hull of all visible fragments */
+    winding_t     visibleHull;                           /* convex hull of all visible fragments */
 
-    shaderInfo_t *shaderInfo;
+    shaderInfo_t *shaderInfo = nullptr;
 
-    int           contentFlags;        /* from shaderInfo */
-    int           surfaceFlags;        /* from shaderInfo */
-    int           compileFlags;        /* from shaderInfo */
-    int           value;               /* from shaderInfo */
+    int           contentFlags = 0;                      /* from shaderInfo */
+    int           surfaceFlags = 0;                      /* from shaderInfo */
+    int           compileFlags = 0;                      /* from shaderInfo */
+    int           value = 0;                             /* from shaderInfo */
 
-    bool          bevel;               /* don't ever use for bsp splitting, and don't bother making windings for it */
-    bool          culled;              /* ydnar: face culling */
+    bool          bevel = false;                         /* don't ever use for bsp splitting, and don't bother making windings for it */
+    bool          culled = false;                        /* ydnar: face culling */
 };
 
 

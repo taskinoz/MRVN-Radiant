@@ -23,7 +23,6 @@ import struct
 import sys
 from pathlib import Path
 
-import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -36,7 +35,6 @@ BLOCK_FORMATS = {13: (71, 72, 8), 20: (71, 72, 8), 14: (74, 75, 16), 15: (77, 78
 # Opacity of converted water (TF1 refracts the floor through it; TF2 blends it). Tuned by eye against
 # R1Delta's Lagoon: the retail translucent water shader weakens the albedo alpha considerably.
 WATER_ALPHA = 230
-TEXTURE_KEYS = ('$basetexture', '$bumpmap', '$normalmap', '$reflectiontint', '$shininess')
 
 
 def norm(s):

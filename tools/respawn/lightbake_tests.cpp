@@ -36,8 +36,61 @@ static std::uint32_t rtlWord(const Result& r, std::size_t texel) {
     return w;
 }
 
+// The ray tree must answer as testing every brush does, with and without the last blocker tried first.
+static void checkRayTree() {
+    std::uint32_t state = 1;
+    const auto random = [&](double from, double to) {
+        state = state * 1664525u + 1013904223u;
+        return from + (to - from) * (state >> 8) / 16777216.0;
+    };
+    std::vector<Brush> brushes;
+    for (int i = 0; i < 300; ++i) {
+        const V3 c{random(-1000, 1000), random(-1000, 1000), random(-200, 200)};
+        const V3 h{random(1, 90), random(1, 90), random(1, 90)};
+        brushes.push_back(box(c - h, c + h));
+    }
+    // Equal centres, and sizes that double: neither can be binned evenly.
+    for (int i = 1; i <= 40; ++i) brushes.push_back(box(V3{-1, -1, -1} * i, V3{1, 1, 1} * i));
+    for (int i = 0; i < 40; ++i) {
+        const double s = std::ldexp(1e-3, i / 2);
+        brushes.push_back(box({1200 + s, 0, 0}, {1200 + s * 1.5, s, s}));
+    }
+    brushes[7].standIn = true;
+    std::shared_ptr<const Occluders> sky = std::make_shared<Occluders>(std::vector<Brush>{box({-3000, -3000, 900}, {3000, 3000, 1000})});
+    Occluders tree(brushes);
+    tree.setSky(sky);
+    std::vector<Occluders> single;
+    for (const Brush& brush : brushes) single.emplace_back(std::vector<Brush>{brush});
+    int recent = -1, recentSky = -1, stopped = 0;
+    for (int r = 0; r < 4000; ++r) {
+        const V3 a{random(-1300, 1300), random(-1100, 1100), random(-300, 300)};
+        const V3 b{random(-1300, 1300), random(-1100, 1100), random(-300, 300)};
+        const V3 up = a + (b - a) * 0.3 + V3{0, 0, 2000};
+        const std::vector<int> ignore{r % int(brushes.size())};
+        bool blocked = false, inside = false, open = true;
+        double nearest = 2, f = 0, atSky = 1;
+        V3 n;
+        require(sky->firstHit(a, up, atSky, n), "ray to the sky");
+        for (std::size_t i = 0; i < single.size(); ++i) {
+            inside = inside || single[i].inside(a);
+            if (single[i].firstHit(a, b, f, n)) nearest = std::min(nearest, f);
+            if (int(i) == ignore[0]) continue;
+            blocked = blocked || single[i].blocked(a, b);
+            open = open && !single[i].blocked(a, a + (up - a) * atSky);
+        }
+        const bool hit = tree.firstHit(a, b, f, n);
+        require(hit == (nearest <= 1) && (!hit || f == nearest), "ray tree: first hit");
+        require(tree.inside(a) == inside, "ray tree: inside");
+        require(tree.blocked(a, b, &ignore) == blocked && tree.blocked(a, b, &ignore, &recent) == blocked, "ray tree: blocked");
+        require(tree.reachesSky(a, up, &ignore) == open && tree.reachesSky(a, up, &ignore, &recentSky) == open, "ray tree: sky");
+        stopped += blocked;
+    }
+    require(stopped > 400 && stopped < 3600, "ray tree: rays both open and blocked");
+}
+
 int main() {
     try {
+        checkRayTree();
         // Encodings measured from retail maps.
         for (double v : {0.004, 0.02, 0.2, 1.0, 3.5}) {
             const V3 d = decodeRGBM(encodeRGBM({v, v * 0.5, v * 0.25}));

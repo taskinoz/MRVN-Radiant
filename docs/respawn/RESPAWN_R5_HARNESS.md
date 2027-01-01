@@ -1,6 +1,6 @@
 # Local R5 map harness
 
-`tools/respawn/r5_harness.py` controls the installed R5Reloaded SDK 2.3 through
+`r5_harness.py` in [ARES](https://github.com/taskinoz/ARES/tree/main/harnesses/adapters) controls the installed R5Reloaded SDK 2.3 through
 its native netconsole. It launches the dedicated executable without a game
 window, loads maps, selects game modes and playlists, runs console/Squirrel
 commands, and returns structured readiness results over local HTTP.
@@ -14,7 +14,7 @@ separate visual check.
 From the repository root, with Python 3.10 or newer:
 
 ```powershell
-python tools/respawn/r5_harness.py --game "F:/Games/Apex Detours/R5Reloaded" --state-dir .local/respawn/apex-port/harness
+python ../ARES/harnesses/adapters/r5_harness.py --game "F:/Games/Apex Detours/R5Reloaded" --state-dir .local/respawn/apex-port/harness
 ```
 
 HTTP binds to `127.0.0.1:39300`; legacy netconsole binds to `[::1]:37025`.
@@ -39,7 +39,7 @@ does not itself prove that its title-screen connection gate was passed.
 ## Repeatable native checks
 
 ```powershell
-python tools/respawn/r5_harness_smoke.py --connection .local/respawn/apex-port/harness/connection.json --map mp_mrvn_coliseum_s3 --playlist mrvn_coliseum --gamemode tdm --report .local/respawn/apex-port/harness/native-smoke.json --boot --reload --coliseum-checks
+python ../ARES/harnesses/adapters/r5_harness_smoke.py --connection .local/respawn/apex-port/harness/connection.json --map mp_mrvn_coliseum_s3 --playlist mrvn_coliseum --gamemode tdm --report .local/respawn/apex-port/harness/native-smoke.json --boot --reload --coliseum-checks
 ```
 
 Omit `--boot` when the owned server is already running. `--reload` requests a

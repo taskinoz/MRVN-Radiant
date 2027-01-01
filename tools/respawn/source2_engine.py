@@ -228,4 +228,3 @@ class GLTF:
 
 
 # glTF is Y up in metres; Source2Viewer exports Source units scaled by this.
-GLTF_TO_SOURCE = np.array([[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], float)

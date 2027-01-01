@@ -2,7 +2,6 @@
 
 Original implementation, GPL-2.0-or-later.
 """
-import json
 import struct
 import tempfile
 import unittest

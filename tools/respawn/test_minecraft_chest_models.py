@@ -1,5 +1,4 @@
 """Geometry and scoped native-hook regression checks. GPL-2.0-or-later."""
-import math
 import unittest
 
 from build_minecraft_chest_models import cube

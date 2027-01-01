@@ -92,6 +92,11 @@ commands, environment and limits of the resulting evidence.
 | --- | --- |
 | `build_tf1_navigation.py` | Owned native AIN export and CRC packaging; requires ARES and pinned runtime ([guide](../../docs/respawn/RESPAWN_TF1_NAVIGATION.md)) |
 | `tf1_navigation_crc.py` | Scoped v29 map/entity CRC and exclusive graph-copy adjustment; route acceptance remains separate |
+| `preflight.py` | Before a push: all Python and C++ tests, GCC on changed sources, the regression set for three games and the links in the docs, side by side in about a minute |
+| `check_map.py` | Defects of a compiled map that a picture would show: view past the map's edge, bad spawn points, missing sky camera, sun from below, cubemaps the game does not find. `build_map.py` runs it |
+| `compare_bsp.py` | Two BSPs: identical or not, by lump and entity; what makes them unfit for a comparison of light; change in baked light |
+| `compare_images.py` | Contact sheet of captures, with brightness ratios and warnings for missing materials, black pictures, other geometry and pixels that keep old frames |
+| `capture_parity.py` | Two or more builds of a TF2 map, captured in Northstar from the same views at fixed exposure (needs the ARES checkout) |
 | `compiler_regression.py` | Compiles the regression set with a given `remap` and compares, including the TF2 one-light-class-per-room world-light/flag fixture, paired opaque/alpha shadow-mesh emission, and two-environment shadow/probe isolation |
 | `tfo_sentry_patch.py` | Applies/reverts a local, hash-checked patch that stops sentry-native 0.7.8 from overflowing NVIDIA D3D worker threads before TFO map load ([SOW_TF1_TFO.md](../../docs/respawn/SOW_TF1_TFO.md)) |
 | `r5_harnessctl.py` | Sends requests to ARES's `r5_harness.py`, for `apex_native_regression.py`. The harnesses that load a map in each game are in [ARES](https://github.com/taskinoz/ARES/tree/main/harnesses/adapters) |

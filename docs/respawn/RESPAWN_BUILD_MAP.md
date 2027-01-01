@@ -103,7 +103,8 @@ Building the same map again gives the same files, except for the compile time, w
 header and RePak into its paks. So a BSP's hash changes with every build although its lumps do not.
 
 The build stops on a leak (a player spawn that sees out of the world; the log gives the hole's position, and the
-`.lin` file beside the map shows the way there in the editor), a compile error or a BSP that fails `validate_records.py`. Missing spawns are warnings.
+`.lin` file beside the map shows the way there in the editor), a compile error or a BSP that fails `validate_records.py`. Missing spawns are warnings, and so is
+what `check_map.py` finds: a view past the edge of the map, spawn points in walls or over nothing, a missing sky camera, a sun from below.
 For Northstar it writes the level script from the map's entities: no dropship intro without dropship points, no
 evacuation without its points, no Titans without a Titan navmesh and spawn.
 

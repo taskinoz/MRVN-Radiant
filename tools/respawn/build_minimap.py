@@ -51,8 +51,8 @@ POOL = {0: 72, 0x200: 73, 0x400: 71, 0x600: 74}
 PIXELS = {29: 1024, 37: 1024, 47: 4096}  # image pixels that `scale` counts in
 
 
-def world_triangles(bsp, inventory):
-    """Drawn triangles of the world model without its sky, as an (N, 3, 3) array."""
+def world_triangles(bsp, inventory, sky=False):
+    """Drawn triangles of the world model as an (N, 3, 3) array, without its sky unless SKY."""
     version = inventory['version_raw']
     if version not in VERTEX_SIZE:
         raise FormatError(f'unsupported BSP version {version}')
@@ -69,7 +69,7 @@ def world_triangles(bsp, inventory):
     for mesh in meshes[first:first + count]:
         sort = sorts[mesh['sort']]
         kind = int(mesh['flags']) & 0x600
-        if texture_flags[sort['texture']] & SKY or not mesh['count']:
+        if not mesh['count'] or not sky and texture_flags[sort['texture']] & SKY:
             continue
         if kind not in pools:
             layout = np.dtype({'names': ['p'], 'formats': ['<u4'], 'offsets': [0], 'itemsize': VERTEX_SIZE[version][kind]})

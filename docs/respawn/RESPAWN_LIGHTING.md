@@ -518,7 +518,7 @@ for both. Evidence: `.local/respawn/four-gates-20261201/rebake-summary.json`,
 
 ## Rebake against retail (Stacks, 3 December 2026)
 
-The same method on `mp_lf_stacks` (`recompile_retail.py`, `parity_capture.py`,
+The same method on `mp_lf_stacks` (`recompile_retail.py`, `capture_parity.py`,
 `measure_parity.py`; seven cameras, five looking down). Stacks is open to the sky and
 crowded with props, so the sun dominates. Mean sRGB error per camera against the
 byte-identical BSP, both under new names (repeat captures of either build: 0.001-0.006):
@@ -863,7 +863,7 @@ Evidence: `.local/respawn/parity/mp_lf_stacks/` (`albedo_20261219.sh`,
 variables that switch off one term each: `mat_sun_scale`, `mat_sky_scale` (the
 `c_skyColor` term) and `mat_envmap_scale` (cubemap reflection). `mat_disable_lightmaps`
 had no visible effect. A term's share of a frame is the luminance lost when it is
-switched off (`parity_capture.py` with `PARITY_SETS`, then `parity/terms.py`; a last
+switched off (an earlier form of `capture_parity.py`, which could repeat the views under other console settings; a last
 "again" pass confirms the resets restore the frame, drift at most 1.6%). Summed over the
 seven poses, remap against retail, retail albedo:
 

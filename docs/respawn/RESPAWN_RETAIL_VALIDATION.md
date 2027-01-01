@@ -67,7 +67,7 @@ Each test edits one thing in a retail map, using
 `.bsp_lump` sidecar.
 
 - **Setup:** the edited map loads under a new name in Northstar. It is captured from seven
-  fixed views at locked exposure (`parity_capture.py`) and compared with the unedited map
+  fixed views at locked exposure (`capture_parity.py`) and compared with the unedited map
   (`measure_parity.py`).
 - **Reading the numbers:** an unedited copy captured in its own session sets the noise:
   mean sRGB error 0.0014–0.0086 and luminance ratio 0.996–1.009. That noise is mostly
@@ -95,7 +95,7 @@ What follows:
 `materials/maps/<level>/cubemaps.hdr.vtf` in the pakfile. Under the test name
 (`mp_mrvn_parc`), the retail `mp_lf_stacks` entry was never found.
 
-- This affected every `parity_capture.py` run before 6 December, retail baselines
+- This affected every `capture_parity.py` run before 6 December, retail baselines
   included.
 - The first round of cubemap tests looked like "no effect", even with every mesh's cubemap
   removed. Those results are void.

@@ -361,6 +361,14 @@ class Build:
                         e.get('teamnum'), e.get('teamnumber')) for e in entities):
                     self.warn(f'no {name} with teamnum {team}: {side} has nowhere to spawn')
 
+    def check_map(self):
+        """Defects that a picture of the game would show. Warnings: a test map may want them."""
+        from check_map import check
+        report = check(self.bsp, self.level)
+        self.map_facts = report['facts']
+        for item in report['problems']:
+            self.warn(f"{item['check']}: {item['message']}")
+
     # -- packages ------------------------------------------------------------------------------
 
     def package_tf1(self, package):
@@ -668,6 +676,7 @@ class Build:
             self.step(f'Compiling and baking {self.level} for {self.target}', self.compile)
             self.step('Checking the BSP', self.validate)
             self.check_spawns()
+            self.step('Checking spawns, sky and sun', self.check_map)
             package = {'r1delta': self.package_tf1, 'tfo': self.package_tf1, 'northstar': self.package_tf2,
                        'r5reloaded': self.package_r5, 'flowstate': self.package_flowstate}[self.target]
             self.step('Packaging', package, self.out / 'package')
@@ -681,7 +690,7 @@ class Build:
         finally:
             settings = self.map.with_name(self.level + '.build.json')
             manifest.update(level=self.level_in_game, settings=self.settings, steps=self.steps, warnings=self.warnings,
-                            validation=getattr(self, 'validation', {}), navigation=getattr(self, 'navigation', []),
+                            validation=getattr(self, 'validation', {}), map_check=getattr(self, 'map_facts', {}), navigation=getattr(self, 'navigation', []),
                             inventory_source=getattr(self, 'inventory_source', None),
                             command=getattr(self, 'command', None),
                             inputs={str(p): sha256(p) for p in (self.map, settings) if p.is_file()},

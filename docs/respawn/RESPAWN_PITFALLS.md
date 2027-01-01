@@ -9,6 +9,9 @@ per game.
 
 ## Shell and quoting
 
+**Out of date since 11 December 2026:** the Bash tool no longer changes backslashes, and commands of 12,000 characters
+arrive whole ([survey of 1 January 2027](#survey-of-1-january-2027)). The table stays for the messages.
+
 | Count | Message | Cause | Fix |
 | --- | --- | --- | --- |
 | 28 | hook denies the command (backslash) | The Bash tool on Git Bash turns `\\` into `\`, even inside `<<'EOF'` | Write the script to the scratchpad with the Write tool and run `python FILE` |
@@ -17,9 +20,8 @@ per game.
 | 9 | MSVC `error C2001: newline in constant` | A Python patch script turned `\n` inside C++ strings into real newlines | Edit C++ with the Edit tool, never a shell-quoted script |
 | many | `AssertionError` from a patch script: old string not found | CRLF in the file, or collapsed backslashes in the pattern | Normalise `\r\n` before matching; prefer the Edit tool |
 
-Run `uname -s; printf '%s' '\\' | wc -c` once per session. `1` means the rewriting
-described in AGENTS.md is in effect. After a failure, change the method instead of adding
-escapes. Chain dependent steps with `&&`, so a failed edit never leads to a test of old code.
+If a script arrives damaged, `printf '%s' '\\' | wc -c` prints `1` when the tool rewrites backslashes and `2` when it
+does not. After a failure, change the method instead of adding escapes. Chain dependent steps with `&&`, so a failed edit never leads to a test of old code.
 
 `sleep` is blocked in the Bash tool. Wait on a game or a long build with a background task or
 a monitor.
@@ -241,7 +243,7 @@ Still to watch:
   - Every renamed parity capture before 6 December 2026 had this, retail baselines
     included. Edits to cubemaps or mesh cubemap bytes seemed to do nothing as a result.
   - Rename the zip entry too: same length in place, or rebuild the pakfile.
-    `parity_capture.py` now does this. remap names the entry after the `.map` file, so
+    `capture_parity.py` does this. remap names the entry after the `.map` file, so
     compile under the final level name.
 - **TFO needs the Sentry patch.** Unpatched, TFORevive overflows its stack in
   `nvwgf2umx.dll` right after the game window appears (exit `0xC00000FD`), before any map
@@ -356,3 +358,66 @@ first survey. Most of the waste came from how the work was run, not from failed 
   silently falls back to the nearest cubemap.
 - **A TFO run with many checks hung** after `_mapspawn`; the same map with trace checks
   only finished. Start a new map with a small check set and add to it.
+
+## Survey of 1 January 2027
+
+The third survey covered 16 Claude Code and Codex transcripts of this project, from October 2026 on: 22,061 tool calls,
+750 failures and 291 user messages. The calls took about 137 hours.
+
+### Where the time went
+
+| Hours | Calls | What | Do instead |
+| --- | --- | --- | --- |
+| 40 | 902 | Waiting and polling; 61 calls lasted over ten minutes, mostly `sleep 400` to `sleep 590` | Background task; its end is reported |
+| 20 | | Searches | Name a sub-folder |
+| 9.9 | 1,218 | Compiles | |
+| 9.6 | 1,299 | Game harness runs | `check_map.py` and `compare_bsp.py` first: they answer in seconds what several of these runs were for |
+| 5.9 | 1,071 | Python tests and the regression set, one after the other | `preflight.py` runs both side by side in about a minute |
+
+### Defects the user had to find
+
+Each of these passed the tests of its time. The right column is what finds it now.
+
+| Seen | Defect | Found by |
+| --- | --- | --- |
+| Seven times, 12 October to 31 December | Smeared old frames around the map: no sky or shell, or a hole in it; Coliseum in Apex also spawned players outside | `check_map.py` (`void`, `spawn`). On the old Coliseum build it reports 41% of the view; on the fixed one none |
+| Surf maps, Minecraft Glitch and UMA | Published at another brightness | `compare_bsp.py PUBLISHED NEW`. Between two Surf Utopia builds of November it reports 4.28 times the mean sky light |
+| Several | Checkerboard, black pictures | `compare_images.py` |
+| Several | Sun from below, black sky, no reflections | `check_map.py` |
+| Several | Flickering surfaces, menu stage in view, opaque water, props without collision, `#mp_map_name`, old loading screens | Nothing automatic: "Before calling a map done" in AGENTS.md |
+
+`check_map.py` was run on 12 retail maps. Eleven have a closed view from every spawn point. Coliseum (TF2) is reported because its dome is a
+static prop, which the tool does not read. It also names one or two spawn points each on Homestead, Lagoon, Relic (TF2) and Aqueduct (Apex) as having no world floor or being inside
+geometry. Props may explain them; nobody has looked in the game.
+
+### Comparisons that were not alike
+
+| When | What differed | Cost |
+| --- | --- | --- |
+| Before 6 December | The renamed map had lost its cubemaps, retail baseline included | Every capture until then |
+| 27 and 28 December | The test copy had no sky or fog, one placeholder cubemap where retail has six, and six lamps fewer. The user noticed each one | Two days |
+| 19 November, 22 December | The edit had not applied, or the link had failed, and the run measured the old program | "Another baseline" taken for a result |
+| December | A bright floor in Kodai was treated as a lighting error; it was missing geometry | Two days |
+| 5 December | A constant fitted to a rebuild with placeholder albedo | Undone later |
+
+The order of work in AGENTS.md ("Comparing with retail, and finding a fault") comes from this table.
+
+### A rule that outlived its reason
+
+The largest single cause of failures was our own hook. It refused commands with backslashes because the Bash tool used to change them.
+That ended around 11 December; sessions ran the probe, read `2` (sound), and obeyed the hook all the same. 161 refusals
+followed after 18 December. The rule is gone. When a workaround has a test, act on its result, and write the date of the
+measurement beside the rule.
+
+The same happened with a document: three notes told agents to use `parity_capture.py`, which existed only in one
+working folder. `preflight.py` now checks that the scripts AGENTS.md and the tool list name are in the repository or in ARES.
+
+### Smaller ones
+
+| Count | Failure | Fix |
+| --- | --- | --- |
+| 1,089 edits, 93 failed | Python scripts that replace text | Edit tool; or assert that each old string occurs once |
+| 70 | `No such file`: a guessed evidence path, or a shell in a sub-folder | List the folder; `cd` to the root first |
+| 366 sheets, 176 lump readers, 120 brightness scripts | Written again each time | `compare_images.py`, `inspect_bsp.py`, `compare_bsp.py` |
+| 24 | `t3_background_wait` on a finished task | Read its output instead |
+| 2 | CI's Linux build: `--parallel` without a number used up the memory, and `-O2` for everything broke assimp and the editor | Give a number; set flags on one target; see the limits of `preflight.py` |

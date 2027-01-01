@@ -2,38 +2,21 @@
 
 ## Shell commands on Windows
 
-Check once per session, before the first multi-line command:
+**Claude Code's Bash tool (Git Bash) passes commands on as written**, backslashes, quotes and heredocs
+included: measured on eight days from 11 December 2026 to 1 January 2027, up to 12,000
+characters. Until 9 December it turned every `\\` into `\`, and the rules written for that were kept three
+weeks too long: 161 commands were refused for nothing. If a script arrives with text missing, test the shell
+before you blame the script: `printf '%s' '\\' | wc -c` prints `2` when it is sound.
 
-```
-uname -s; printf '%s' '\\' | wc -c
-```
-
-`2` means the shell is sound. `1` means the tool rewrites commands before bash sees them
-(Claude Code's Bash tool on Git Bash, measured December 2026):
-
-- **Every `\\` becomes `\`**, also inside `<<'EOF'` and single quotes. Python then gets
-  `'\'`, real newlines or NUL bytes, and exact-match edits fail or silently write the
-  wrong text.
-- **Commands over about 7,500 characters fail** with `unexpected EOF while looking for
-  matching`. Each `'` counts as 5 characters.
-
-If it prints `1`, choose by what the command contains:
-
-| Content | Use |
-| --- | --- |
-| Changing a file in the repository | Edit or Write tool |
-| A script with a backslash, or over about 30 lines | Write it to the scratchpad, then run it with `python FILE` or `bash FILE` |
-| Short script, no backslashes | a heredoc is fine |
-| Commit message | `git commit -F FILE`, or a heredoc without backslashes |
-
-This overrides any general advice to use heredocs for multi-line text. On the maintainer's
-machine a Claude Code hook (`~/.claude/hooks/check_bash_command.py`) denies both cases
-before they run; follow its message instead of rephrasing the command.
-
-After a failure, change the method; do not retry with more escaping. A script that replaces
-text must check that each old string occurs exactly once and that the write finished before
-anything runs on the result: chain with `&&`, not `;`, so a failed edit never leads to
-testing old code.
+- Use Edit or Write for repository files and for scripts over about 30 lines. A hook
+  (`~/.claude/hooks/check_bash_command.py`) refuses commands over 12,000 characters.
+- **Codex runs PowerShell:** no `uname`, `head`, `&&` or heredocs there. Write a file and run it.
+- A script that replaces text checks that each old string occurs exactly once. Chain with `&&`, not `;`, so a
+  failed edit never leads to testing old code. Some documents have CRLF line endings: keep them.
+- Set `PYTHONIOENCODING=utf-8` when a script prints non-ASCII text.
+- Name a file only after listing its folder: 70 recent failures were guessed paths, or a shell still in
+  a sub-folder. Start a command with `cd` to the repository root.
+- After a failure, change the method; do not retry with more escaping.
 
 ## Running the work
 
@@ -57,11 +40,35 @@ Learned from the user's repeated requests (survey in
   `git log -1 -- tools/remap` before an in-game test. Finish and test an edit before
   starting background builds on it.
 
-- **Run what CI runs before pushing.** All Python tests, not a chosen few:
-  `python -m unittest discover -s tools/respawn -p "test_*.py"`. CI also builds with GCC, which
-  rejects code MSVC accepts, such as a name used in a template before it is declared. WSL's
-  `g++ -std=c++17 -fsyntax-only` finds that. After pushing, check `gh run list`; `main` was red
-  for two days in December 2026 without anyone noticing.
+- **Run `python tools/respawn/preflight.py` before pushing** (about a minute). It runs what CI runs (all Python
+  and C++ tests), GCC on the changed compiler sources, the regression set of the three games and the links in the
+  docs, side by side. It does not build the editor: a change to `CMakeLists.txt`, compiler flags, `libs/` or
+  `radiant/` is only proven by CI, which failed twice on 1 January 2027 after a local check that had built remap alone.
+  After pushing, look at `gh run list -R taskinoz/MRVN-Radiant`.
+- **Do not wait with `sleep`.** Waiting took 40 of 137 tool hours. Run long work in the background and do
+  something else: its end is reported. Run independent parts side by side.
+- **Measure before you optimise.** Sample the running process or profile it, then change the slowest part.
+
+## Comparing with retail, and finding a fault
+
+Most wrong conclusions in this project came from comparing things that were not alike, or from testing something other
+than the last edit. In this order:
+
+1. **Prove that the game runs your edit.** The build succeeded, and the SHA-256 or date of the file in the game's
+   folder is the one you just built. A result equal to the last one means "not applied" until shown otherwise.
+2. **Prove that the two maps are alike:** `compare_bsp.py RETAIL OURS`. It lists other sky, fog, lights, props and cubemaps,
+   and cubemaps under another level's name. Each of these has spoiled a comparison here. Fix what it
+   lists, or say it next to the result.
+3. **Capture both sides the same way:** `capture_parity.py` for TF2. Same views, fixed exposure, both renamed. Never one
+   picture from today against one from last week.
+4. **Look at the pictures before you measure them** (`compare_images.py` makes the sheet). Something missing, doubled
+   or out of place is geometry or an asset, not light. A floor that looked too bright for two days was a hole.
+5. **Change one thing, predict the result, then run.** If the prediction fails twice, the theory is wrong: go back to
+   the game's code (next section) instead of fitting a constant.
+6. **Check the rule on other retail maps** before you call it general.
+
+Before a map is shown or released, compare it with the published build too (`compare_bsp.py PUBLISHED NEW`): two
+surf maps and two Minecraft maps went out at another brightness, unnoticed.
 
 ## Read the game's code before fitting to data
 
@@ -199,6 +206,10 @@ which refuses a mod that ships files outside its own id.
 | Job | Tool |
 | --- | --- |
 | All steps for one map | `build_map.py MAP --target TARGET [--stage]`, targets `r1delta`, `tfo`, `northstar`, `r5reloaded`, `flowstate` ([notes](docs/respawn/RESPAWN_BUILD_MAP.md)) |
+| **Before a game test** | `check_map.py BSP`: can a spawn see past the map's edge (old frames on screen), spawns in walls or over nothing, missing `sky_camera`, sun pointing up, cubemaps under another name. Seconds; `build_map.py` runs it |
+| **Two builds, or ours and retail** | `compare_bsp.py OLD NEW`: identical or not, by lump and entity; what makes them unfit to compare; change in baked light |
+| **Captures** | `compare_images.py --row A ... --row B ... --output sheet.png`: contact sheet, brightness ratio, missing materials, black pictures; `--again` finds stale pixels. TF2 retail and rebuild from the same views: `capture_parity.py` |
+| **Before a push** | `preflight.py` |
 | Compile | `install/Release/remap.exe`; regression: `tools/respawn/compiler_regression.py` (128 checks; run `--game titanfallonline`, `titanfall2` and `apexlegends` side by side, each with its own `--work-dir`: about a minute) |
 | TF1/TF2 VPKs | `tf2vpk` (list, get); write with `tools/respawn/pack_vpk.py`. R1Delta's repacked TF1 VPKs (zstd, shared `delta_common` archive, BSPs in `mp_common`): tf2vpk with `tools/respawn/tf2vpk/r1delta.patch`, which also adds `pack --r1delta` |
 | TF2 RPaks (v7) | `rpak.py` and RSX read, RePak (r-ex, `adc52f7`) writes |
@@ -283,8 +294,7 @@ The full list, with the error text each one prints, is
 - **Scripts that delete their output folder** lose earlier evidence; keep evidence elsewhere.
 - **remap ignores `surfaceparm`.** Use `$compileflag` and `$contentflag`; a trigger shader
   is `$compileflag nodraw`.
-- **Searches:** use the Grep tool, not `grep` with escaped `\|` in Bash (the most common
-  hook denial). Never search all of `.local/` or a game install; name a sub-folder.
+- **Searches:** never search all of `.local/` or a game install; name a sub-folder.
 - **`t3_background_wait`** only takes a task started in this session that is still
   running. After its completion notice, read the output instead.
 - **Gravemind:** read the document before updating, copy the section heading exactly, and
@@ -346,11 +356,14 @@ The full list, with the error text each one prints, is
 
 ### Before calling a map done
 
+- `check_map.py` finds nothing, or you can say why each finding is harmless.
 - Compile log has no leak, no missing model and no lightmap overflow;
   `validate_records.py` passes (v29, v37, v47).
 - Nothing is missing (`--strict` of the packager, `tf2_dependencies.py` for TF2, or `r5_dependencies.py` for Apex S3).
 - It loads twice in one session, and another map loads after it (`tf2_cold_load.py` does this for TF2).
 - Traces hit the floor, walls and props; both teams spawn; a pilot can't leave the map.
-- Looked at from several places: no holes, no checkerboard, no black or white props.
+- Looked at from several places and from every spawn, up and down as well: no holes, no smeared old frames, no checkerboard, no
+  black or white props, no flickering where two surfaces share a plane, no menu stage in sight. Put the pictures on one sheet and open it.
+- No placeholder text (`#mp_...`) in the menus, and the loading screen, icon and descriptions show this version.
 - The mod works on a clean profile with only its listed dependencies, and contains nothing
   extracted from a game. Add the AI disclosure when publishing.
